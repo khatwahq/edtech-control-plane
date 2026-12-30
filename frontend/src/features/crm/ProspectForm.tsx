@@ -1,4 +1,4 @@
-import { SquarePlus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
@@ -13,6 +13,7 @@ import { useMe } from "@/features/auth/useMe";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 import { type Draft, useVersionedDraft } from "@/features/fleet/versionedDraft";
 import { fieldErrors } from "@/lib/api/errorMessages";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { CONTACT_LABEL, crmErrorText } from "./codes";
 import {
@@ -46,6 +47,8 @@ function toDraft(prospect?: ProspectDetail): Draft {
  */
 function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onDone: (created?: string) => void }) {
   const me = useMe();
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
   const canAssign = hasPermission(me, "crm.assign", "all");
   const form = useVersionedDraft(prospect, toDraft);
   const { base, draft, changes, set } = form;
@@ -74,7 +77,7 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
       if (canAssign && draft.assignee !== ME) body.assignee = draft.assignee || null;
       const result = await create(body);
       if (result.error) setError(result.error);
-      else { toast.success("Lead added."); onDone(result.data.id); }
+      else { toast.success(tx("Lead added.")); onDone(result.data.id); }
       return;
     }
     const result = await update({ id: base.id, version: base.version, ...payload(changes) });
@@ -84,35 +87,35 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
       if (current) form.rebase(current); // someone else's change is shown, this person's edits stay on top
       return;
     }
-    toast.success("Lead updated.");
+    toast.success(tx("Lead updated."));
     onDone();
   }
 
-  const fieldError = (name: string) => <FormError message={fields[name]?.join(" ")} />;
+  const fieldError = (name: string) => <FormError message={fields[name] && tx(fields[name].join(" "))} />;
   const choose = (name: string) => (value: string) => set(name)({ target: { value } });
   const sources = (options?.sources ?? []).filter((source) => source.is_active || source.slug === base?.source);
   const changed = Object.keys(changes).filter((key) => key !== "assignee").length > 0;
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Field label="Name"><Input required maxLength={200} value={draft.name} onChange={set("name")} /></Field>
+      <Field label={tx("Name")}><Input required maxLength={200} value={draft.name} onChange={set("name")} /></Field>
       {fieldError("name")}
-      <Field label="Brand" hint="How the teacher is known to students; it becomes the client's name on conversion.">
+      <Field label={tx("Brand")} hint={tx("How the teacher is known to students; it becomes the client's name on conversion.")}>
         <Input maxLength={200} value={draft.brand_name} onChange={set("brand_name")} />
       </Field>
       {fieldError("brand_name")}
-      <Field label="Subject" hint="The subject or field taught, for example “Physics, secondary stage”.">
+      <Field label={tx("Subject")} hint={tx("The subject or field taught, for example “Physics, secondary stage”.")}>
         <Input maxLength={100} value={draft.subject} onChange={set("subject")} />
       </Field>
       {fieldError("subject")}
-      <LabeledSelect label="Source" value={draft.source ?? ""} onValueChange={choose("source")}
-        options={[{ value: "", label: "No source" }, ...sources.map((source) => ({ value: source.slug, label: source.name }))]} />
+      <LabeledSelect label={tx("Source")} value={draft.source ?? ""} onValueChange={choose("source")}
+        options={[{ value: "", label: tx("No source") }, ...sources.map((source) => ({ value: source.slug, label: tx(source.name) }))]} />
       {fieldError("source")}
       {CONTACTS.map((name) => {
         const current = prospect?.contacts[name];
         return (
           <div key={name} className="grid gap-4">
-            <Field label={CONTACT_LABEL[name]}
-              hint={editing ? (current ? `Leave empty to keep the current one (${current}).` : "Not set.") : name === "email" ? undefined : "Egypt (+20) is assumed when no country code is typed."}>
+            <Field label={tx(CONTACT_LABEL[name])}
+              hint={editing ? (current ? fill("Leave empty to keep the current one ({current}).", { current }) : tx("Not set.")) : name === "email" ? undefined : tx("Egypt (+20) is assumed when no country code is typed.")}>
               <Input type={name === "email" ? "email" : "tel"} dir="ltr" autoComplete="off" spellCheck={false}
                 maxLength={name === "email" ? 254 : 40} value={draft[name]} onChange={set(name)} />
             </Field>
@@ -120,22 +123,22 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
           </div>
         );
       })}
-      <Field label="Notes" hint="A short standing summary. Dated notes go in the Notes tab.">
+      <Field label={tx("Notes")} hint={tx("A short standing summary. Dated notes go in the Notes tab.")}>
         <Textarea rows={3} maxLength={1000} value={draft.notes} onChange={set("notes")} />
       </Field>
       {fieldError("notes")}
       {!editing && canAssign && (
         <>
-          <LabeledSelect label="Assignee" value={draft.assignee ?? ME} onValueChange={choose("assignee")}
-            options={[{ value: ME, label: "Me" }, { value: "", label: "Unassigned" },
+          <LabeledSelect label={tx("Owner · section")} value={draft.assignee ?? ME} onValueChange={choose("assignee")}
+            options={[{ value: ME, label: tx("Me") }, { value: "", label: tx("Unassigned") },
               ...people.filter((person) => person.id !== me?.id).map((person) => ({ value: person.id, label: person.name }))]} />
           {fieldError("assignee")}
         </>
       )}
-      <FormError message={error && !Object.keys(fields).length ? crmErrorText(error) : null} />
+      <FormError message={error && !Object.keys(fields).length ? tx(crmErrorText(error)) : null} />
       <DialogFooter>
         <Button type="submit" disabled={saving || !draft.name?.trim() || (editing && !changed)}>
-          {editing ? "Save changes" : "Add lead"}
+          {tx(editing ? "Save changes" : "Add lead")}
         </Button>
       </DialogFooter>
     </form>
@@ -145,20 +148,22 @@ function ProspectFormBody({ prospect, onDone }: { prospect?: ProspectDetail; onD
 /** "New prospect" (no `prospect`) or "Edit": the same form, in a dialog. crm.manage only; the server checks again. */
 export function ProspectEditor({ prospect, onCreated }: { prospect?: ProspectDetail; onCreated?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        {prospect ? <Button type="button">Edit</Button>
-          : <Button type="button" size="lg"><SquarePlus className="w-4 h-4 me-2" /><span>New lead</span></Button>}
+        {prospect ? <Button type="button">{tx("Edit")}</Button>
+          : <Button type="button"><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add lead")}</Button>}
       </DialogTrigger>
       {open && (
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{prospect ? `Edit ${prospect.name}` : "New lead"}</DialogTitle>
+            <DialogTitle>{prospect ? fill("Edit {name}", { name: prospect.name }) : tx("Add lead")}</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">
-            {prospect ? "Saved on the version you opened; if someone else changed it meanwhile you will see their change first."
-              : "A new lead starts at the first stage of the pipeline."}
+            {tx(prospect ? "Saved on the version you opened; if someone else changed it meanwhile you will see their change first."
+              : "A new lead starts at the first stage of the pipeline.")}
           </DialogDescription>
           <ProspectFormBody prospect={prospect} onDone={(created) => { setOpen(false); if (created) onCreated?.(created); }} />
         </DialogContent>

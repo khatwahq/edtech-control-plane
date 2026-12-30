@@ -83,6 +83,9 @@ x-backend-env: &backend_env
   FINANCE_ISSUING_ENABLED: ${FINANCE_ISSUING_ENABLED:-}
   SALES_RECEIVER_ENABLED: ${SALES_RECEIVER_ENABLED:-}
   SALES_BATCHES_PER_HOUR: ${SALES_BATCHES_PER_HOUR:-}
+  LEARNING_RECEIVER_ENABLED: ${LEARNING_RECEIVER_ENABLED:-}
+  LEARNING_DOCUMENTS_PER_HOUR: ${LEARNING_DOCUMENTS_PER_HOUR:-}
+  VIDEO_BILLING_ENABLED: ${VIDEO_BILLING_ENABLED:-}
   # W-2: editing an existing client's brand (the panel pushes and merges on the platform repository). Off unless true;
   # web shows the switch, the worker's bot (below) does the work.
   CLIENT_BRAND_EDIT: ${CLIENT_BRAND_EDIT:-}
@@ -170,6 +173,8 @@ services:
       <<: *backend_env
       # P10: an Owner's "accept a rebuilt release" verifies release.json.sig here, in the backend (rehearsal BUG-7)
       RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
+      # "Prepare server", the sites step: Let's Encrypt's contact address. The ssh-worker gets it too (below).
+      ACME_CONTACT_EMAIL: ${ACME_CONTACT_EMAIL:-}
       # R27: the company recovery key's PUBLIC half; uploads of sealed env backups are checked against it (decision 51)
       ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
       ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}
@@ -283,6 +288,9 @@ services:
       # GAP 15: the panel's own values, checked again just before "panel-endpoints set" sends them (not secrets)
       PANEL_REGISTRY_HOST: ${REGISTRY_DOMAIN:?set REGISTRY_DOMAIN in deploy/.env}/edtech
       PANEL_HOOKS_BASE_URL: https://${HOOKS_DOMAIN:?set HOOKS_DOMAIN in deploy/.env}
+      ACME_CONTACT_EMAIL: ${ACME_CONTACT_EMAIL:-}
+      # Prepare's env step seals the new env files to the company recovery key: its PUBLIC half (decision 51)
+      ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
       # The image registry (decision 34; backend/remote/registry.py): the one writer of Zot's htpasswd and generated
       # config.json, on the zot-auth volume; Zot's internal address for the login check; the base config from git.
       REGISTRY_INTERNAL_URL: http://zot:5000

@@ -3,9 +3,9 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { AlertTriangle, Lock, RefreshCw, Search, Users } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Num } from "@/components/ds/Num";
 import { Button } from "@/components/ui/button";
@@ -58,8 +58,8 @@ function Soon({ children, className }: { children: ReactNode; className?: string
 
 const ICON = { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, className: "shrink-0" } as const;
 export const DownloadIcon = () => <svg {...ICON}><path d="M12 4v11M7 11l5 5 5-5M4 20h16" /></svg>;
-const FilterIcon = () => <svg {...ICON}><path d="M4 5h16l-6 8v6l-4-2v-4z" /></svg>;
-const ColumnsIcon = () => <svg {...ICON}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>;
+export const FilterIcon = () => <svg {...ICON}><path d="M4 5h16l-6 8v6l-4-2v-4z" /></svg>;
+export const ColumnsIcon = () => <svg {...ICON}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>;
 const MoreIcon = () => <svg {...ICON}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>;
 const GripIcon = () => <svg {...ICON}><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" /></svg>;
 
@@ -92,8 +92,10 @@ export function StatusTabs({ tabs, value, onChange, label, dim }: {
 }
 
 /** The search box: a 280 px field with the "/" key cap. It searches as you type (300 ms), or on Enter; "/" focuses it. */
-export function SearchBox({ value, onSearch, label, placeholder, className }: {
+export function SearchBox({ value, onSearch, label, placeholder, className, mayType = () => true }: {
   value: string; onSearch: (value: string) => void; label: string; placeholder: string; className?: string;
+  /** Whether this text may be searched while it is typed; other text waits for Enter (the start of a phone number). */
+  mayType?: (text: string) => boolean;
 }) {
   const [text, setText] = useState(value);
   const input = useRef<HTMLInputElement>(null);
@@ -128,7 +130,7 @@ export function SearchBox({ value, onSearch, label, placeholder, className }: {
           const next = event.target.value;
           setText(next);
           clearTimeout(timer.current);
-          if (next.trim() !== value) timer.current = setTimeout(() => send(next.trim()), 300);
+          if (next.trim() !== value && mayType(next)) timer.current = setTimeout(() => send(next.trim()), 300);
         }}
         className="h-auto min-w-0 flex-1 appearance-none rounded-none border-0 bg-transparent p-0 text-[13.5px] ar:text-[14px] text-t1 shadow-none placeholder:text-t3 focus-visible:ring-0 [&::-webkit-search-cancel-button]:hidden" />
       <Kbd>/</Kbd>
@@ -308,11 +310,12 @@ function HealthCell({ client }: { client: ClientSummary }) {
 }
 
 function VersionCell({ client }: { client: ClientSummary }) {
+  const tx = useBoardText();
   if (client.version_running.hidden) return <NotAllowed />;
   const { running, versions } = client.version_running;
-  const more = versions.length - 1;
-  if (!running) return DASH;
-  return <span title={more > 0 ? versions.join(", ") : undefined} className="inline-flex items-baseline gap-1"><Mono className="text-[12px] text-t2">{running}</Mono>{more > 0 && <Mono className="text-[11px] text-t3">{`+${more}`}</Mono>}</span>;
+  // running is the one version they all run: null when they run several, which is not the same as none
+  if (!running) return versions.length > 1 ? <span title={versions.join(", ")} className="truncate text-[12px] text-t2">{tx("Several versions")}</span> : DASH;
+  return <span title={running} className="flex min-w-0 max-w-full"><Mono className="min-w-0 truncate text-[12px] text-t2">{running}</Mono></span>;
 }
 
 function SupportCell({ client }: { client: ClientSummary }) {
@@ -413,12 +416,12 @@ export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, s
   );
 }
 
-export function ClientRow({ client, order, shown, selectable, selected, onSelect, onQuickView }: {
+export function ClientRow({ client, order, shown, selectable, selected, onSelect }: {
   client: ClientSummary; order: ColumnId[]; shown: ColumnId[]; selectable: boolean; selected: boolean; onSelect: (on: boolean) => void;
-  onQuickView: (client: Client) => void;
 }) {
   const tx = useBoardText();
   const { language } = useT();
+  const navigate = useNavigate();
   const cells: Record<ColumnId, ReactNode> = {
     client: (
       <div className="flex min-w-0 items-center gap-2.5">
@@ -430,7 +433,7 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
           <PendingSuspension client={client} />
           <span className="flex flex-wrap items-center gap-x-2 min-[1180px]:hidden">
             <span className="min-[640px]:hidden"><HealthCell client={client} /></span>
-            {shown.includes("version") && !client.version_running.hidden && client.version_running.running && <VersionCell client={client} />}
+            {shown.includes("version") && !client.version_running.hidden && client.version_running.versions.length > 0 && <VersionCell client={client} />}
             {shown.includes("package") && !client.package.hidden && (client.package.package || client.package.custom) && <PackageCell client={client} />}
           </span>
         </div>
@@ -447,8 +450,15 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
     domain: client.domain ? <Mono className="min-w-0 truncate text-[12px] text-t2">{client.domain}</Mono> : DASH,
     created: <span className="text-[12.5px] text-t2">{formatInstantDayIn(client.created_at, language)}</span>,
   };
+  /** Anywhere on the row opens the client, as its name does; its own controls, and text being selected, do not. */
+  const open = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    if (!event.currentTarget.contains(target) || target.closest("a, button, label, [role=checkbox]")) return; // a menu's click arrives here too
+    if (event.metaKey || event.ctrlKey || event.shiftKey || window.getSelection()?.toString()) return;
+    void navigate(clientPagePath(client.id));
+  };
   return (
-    <div role="row" aria-selected={selectable ? selected : undefined} className={cn(GRID, "min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[1180px]:py-2.5", selected && "bg-blue-tint")}
+    <div role="row" onClick={open} aria-selected={selectable ? selected : undefined} className={cn(GRID, "cursor-pointer hover:bg-soft min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[1180px]:py-2.5", selected && "bg-blue-tint")}
       style={gridOf(order, shown, selectable)}>
       {selectable && <div className="flex items-center"><Checkbox checked={selected} onCheckedChange={(next) => onSelect(next === true)} aria-label={`Select ${client.name}`} /></div>}
       {order.filter((id) => shown.includes(id)).map((id) => <div key={id} role="cell" className={cn("flex min-w-0 items-center [&>*]:min-w-0", dropped(id))}>{cells[id]}</div>)}
@@ -459,7 +469,6 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem asChild><Link to={clientPagePath(client.id)}>{tx("Open client")}</Link></DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onQuickView(client)}>{tx("Quick details")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -538,13 +547,13 @@ export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "
 }
 
 /** The list could not be loaded: the board's red card with the way to try again; the last good rows stay under it, dimmed. */
-export function ClientsError({ detail, retry }: { detail: string; retry: () => void }) {
+export function ClientsError({ title, detail, retry }: { title?: string; detail: string; retry: () => void }) {
   const tx = useBoardText();
   return (
     <div role="alert" className="flex items-start gap-3.5 rounded-lg bg-bad-tint p-4">
       <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-bad-tint text-bad"><AlertTriangle strokeWidth={1.75} className="size-[18px]" /></span>
       <div className="flex flex-1 flex-col gap-[5px]">
-        <span className="text-[14.5px] font-semibold text-bad">{tx("We could not load clients")}</span>
+        <span className="text-[14.5px] font-semibold text-bad">{title ?? tx("We could not load clients")}</span>
         <span className="text-[12.5px] leading-[1.65] text-t2">{tx("Your data is safe. This is a connection problem on our side.")}</span>
         {detail ? <span className="text-[12px] text-t3">{detail}</span> : null}
       </div>

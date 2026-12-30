@@ -11,20 +11,30 @@ export function shortTime(value: string | null | undefined): string {
   return value ? value.slice(0, 5) : "";
 }
 
-/** Looks like a phone number or an email address: such a search goes through the POST lookup, never the URL. */
-export function looksLikeContact(text: string): boolean {
-  const value = text.trim();
-  if (value.includes("@")) return true;
-  // any run of phone characters with a digit, however short: a partial number is looked up (and refused) by POST,
-  // never put in the URL
-  return /^[+\d\s().-]+$/.test(value) && /\d/.test(value);
+/** Arabic and Persian digits as 0-9, and without the marks that only set a text's direction: how a number is typed never hides it. */
+function plainDigits(text: string): string {
+  return text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf));
 }
 
 /**
- * Whether the list may search while the text is still being typed. Never while it holds a digit, an "@" or a dot:
- * the text may be the start of a phone number or an email address, which must not reach the URL, the browser history
- * or a cache key. Such text is searched only on Enter (and then by POST if it looks like a contact).
+ * The phone number or the email in a search, or null for plain words. Such a search goes through the POST lookup, never
+ * the address: any "@"; any text made only of phone characters, however short (a partial number is refused by the
+ * server, never put in the address); and a longer number written beside a name ("Ali 010..."), which is then looked up
+ * by itself.
+ */
+export function contactIn(text: string): { phone: string } | { email: string } | null {
+  const value = plainDigits(text).trim();
+  if (value.includes("@")) return { email: value.split(/\s+/).find((word) => word.includes("@"))! };
+  if (/^[+\d\s()./_,،–—-]+$/.test(value) && /\d/.test(value)) return { phone: value };
+  const number = /\+?\d(?:[\s()./_,،–—-]*\d){4,}/.exec(value);
+  return number && { phone: number[0] };
+}
+
+/**
+ * Whether the list may search while the text is still being typed. Never while it holds a digit (of any script), an "@"
+ * or a dot: the text may be the start of a phone number or an email address, which must not reach the URL, the browser
+ * history or a cache key. Such text is searched only on Enter (and then by POST if it holds a contact).
  */
 export function maySearchAsYouType(text: string): boolean {
-  return !/[\d@.]/.test(text);
+  return !/[\p{Nd}@.]/u.test(text.normalize("NFKC"));
 }

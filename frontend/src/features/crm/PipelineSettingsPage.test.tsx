@@ -294,13 +294,14 @@ describe("the CRM screens follow the pipeline", () => {
     sources: OPTIONS.sources.map((source) => source.slug === "referral" ? { ...source, is_active: false } : source),
   });
 
-  it("the list shows a renamed stage, hides an inactive empty stage's pill, still names an inactive source on a lead", async () => {
+  it("the list shows a renamed stage, leaves out an inactive stage with no lead in it, still names an inactive source on a lead", async () => {
     const options = changed();
     renderApp("/crm/leads", LEAD, crmServer((_request, url) => (url.pathname === "/api/crm/options/" ? Response.json(options) : undefined)));
-    const pills = within(await screen.findByRole("group", { name: "Lead views" }));
-    expect(await pills.findByRole("button", { name: /Reached/ })).toBeVisible();
-    expect(pills.queryByRole("button", { name: /Qualified/ })).toBeNull(); // inactive, and no lead in it (COUNTS)
-    const table = within(screen.getByRole("table", { name: "Leads" }));
-    expect(await table.findByText("Referral")).toBeVisible(); // the lead's own source, inactive now
+    const table = within(await screen.findByRole("table", { name: "Leads" }));
+    await userEvent.setup().click(screen.getByRole("combobox", { name: "Stage" }));
+    const names = within(await screen.findByRole("listbox")).getAllByRole("option").map((option) => option.textContent);
+    expect(names).toContain("Reached");
+    expect(names).not.toContain("Qualified"); // inactive, and no lead in it (COUNTS)
+    expect(await table.findByText("Referral")).toBeInTheDocument(); // the lead's own source, inactive now
   });
 });
