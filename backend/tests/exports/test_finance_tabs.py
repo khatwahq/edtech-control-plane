@@ -231,3 +231,9 @@ def test_a_column_is_wide_enough_for_its_texts():
     ) as made:
         sheet = made.read("xl/worksheets/sheet1.xml").decode()
     assert 'min="1" max="1" width="47"' in sheet and 'min="2" max="2" width="12"' in sheet
+
+
+def test_a_column_is_wide_enough_for_its_numbers():
+    made = xlsxfile.render(["a"], ["a"], [{"a": Decimal("-1500000.000")}, {"a": 5}], sheet="x", right_to_left=False)
+    with zipfile.ZipFile(io.BytesIO(made)) as archive:
+        assert 'width="16"' in archive.read("xl/worksheets/sheet1.xml").decode()  # -1,500,000.000 and 2 more

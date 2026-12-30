@@ -71,9 +71,15 @@ def _cell(place: str, value) -> str:
     return _text(place, str(value))
 
 
+def _length(value) -> int:
+    if isinstance(value, Decimal | int) and not isinstance(value, bool):
+        return len(f"{value:,f}" if isinstance(value, Decimal) else f"{value:,}")
+    return 10 if isinstance(value, date) else len(value) if isinstance(value, str) else 0
+
+
 def _width(heading: str, column: str, rows: list[dict]) -> int:
-    """Wide enough for the heading and the texts under it, up to a limit."""
-    longest = max((len(row[column]) for row in rows if isinstance(row.get(column), str)), default=0)
+    """Wide enough for the heading and what is under it, up to a limit. A number that does not fit shows as ####."""
+    longest = max((_length(row.get(column)) for row in rows), default=0)
     return max(12, min(60, max(len(heading) + 4, longest + 2)))
 
 

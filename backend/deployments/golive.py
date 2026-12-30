@@ -31,6 +31,7 @@ from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.text import Truncator
 from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
@@ -283,12 +284,14 @@ PARTIAL_ALERT = "clients.golive_partial"
 
 
 def _partial_text(name: str, servers: list[str]) -> str:
-    """In both languages: whoever reads it has to act. A check alone can find it too, with no go-live before it."""
-    labels = ", ".join(servers)
+    """In both languages: whoever reads it has to act. It claims no earlier go-live, because a check alone can find such
+    a server. Long names are cut, so that both sentences fit an alert whole."""
+    client, labels = Truncator(name).chars(45), Truncator(", ".join(servers)).chars(80)
     return (
-        f"العميل {name} لسه في UAT، بس السيرفرات دي متعلّمة Live أو ممكن تكون: {labels}. اطلب الانتقال لـ Live "
-        f"تاني عشان يكمل. | Client {name} is still in UAT, but these servers are or may be marked Live: {labels}. "
-        "Ask for go-live again to finish it."
+        f"العميل {client} لسه في UAT، بس السيرفرات دي متعلّمة Live أو ممكن تكون: {labels}. "
+        "اطلب الانتقال لـ Live عشان العميل كله يبقى Live. | "
+        f"Client {client} is still in UAT, but these servers are or may be marked Live: {labels}. "
+        "Ask for go-live, so that the whole client becomes Live."
     )
 
 
