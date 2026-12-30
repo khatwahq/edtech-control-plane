@@ -3,6 +3,7 @@
  * The key is the English on the screen; a suffix such as " · section" keeps apart two uses of one English word.
  */
 export const FINANCE_LISTS_AR: Record<string, string> = {
+  "Margin · section": "الهامش", // the revenue pages and Profit and loss
   "1 invoice · {days} late": "فاتورة · متأخرة {days}",
   "A contract records what a client agreed to pay. Add one when you convert a lead, or start it here.": "العقد بيسجّل اللي العميل وافق يدفعه. ضيفه لما تحوّل عميل محتمل، أو ابدأه من هنا.",
   "A draft for one client and one closed month.": "مسودة لعميل واحد وشهر واحد مقفول.",

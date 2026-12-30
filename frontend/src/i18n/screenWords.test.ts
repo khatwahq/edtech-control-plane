@@ -6,7 +6,26 @@ import { BOARD_AR } from "./designBoards";
 import { FINANCE_PAGE_AR } from "./designBoardsFinancePage";
 
 const sources = import.meta.glob<string>(["../features/**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { eager: true, query: "?raw", import: "default" });
-const ARABIC: Record<string, string> = { ...AI_AR, ...BOARD_AR, ...FINANCE_PAGE_AR };
+const code = (file: string) => sources[`../features/${file}`]!.replace(/\/\*[\s\S]*?\*\//g, ""); // a comment may name the phrase
+
+/** The Arabic a file's own words come from: Khatwa AI's list, the finance pages' over the board's, or the board's alone. */
+function readBy(file: string): ((key: string) => string | undefined)[] {
+  const source = code(file);
+  return [
+    source.includes("useAiText") && ((key: string) => AI_AR[key]),
+    source.includes("useFinanceText") && ((key: string) => FINANCE_PAGE_AR[key] ?? BOARD_AR[key]),
+    /use(Filled)?BoardText/.test(source) && ((key: string) => BOARD_AR[key]),
+  ].filter((read) => read !== false);
+}
+
+/** Words kept beside the screens, and a screen that shows them. */
+const SHOWN_BY: Record<string, string> = {
+  "crm/codes.ts": "crm/leads/LogSheet.tsx",
+  "finance/codes.ts": "finance/Payments.tsx",
+  "finance/expenses/helpers.ts": "finance/expenses/VendorForm.tsx",
+  "onboarding/wizardSteps.ts": "onboarding/OnboardingPage.tsx",
+  "packages/signerLabels.ts": "packages/FeaturesFile.tsx",
+};
 
 /**
  * Where a screen means something else by a phrase than the others do, it uses a key of its own. This reads the screen
@@ -56,8 +75,26 @@ it.each([
   ["khatwa-ai/ProvidersTab.tsx", "Model · control", "الموديل"],
   ["khatwa-ai/ClientsTab.tsx", "No plan yet · control", "مفيش اشتراك لسه"],
 ])("%s says “%s” in its own Arabic", (file, key, arabic) => {
-  const source = sources[`../features/${file}`]!.replace(/\/\*[\s\S]*?\*\//g, ""); // a comment may name the phrase
+  const source = code(file);
   expect(source).toContain(`"${key}"`);
   expect(source).not.toContain(`"${key.replace(/ · \w+$/, "")}"`);
-  expect(ARABIC[key]).toBe(arabic);
+  const read = readBy(SHOWN_BY[file] ?? file);
+  expect(read).not.toHaveLength(0);
+  expect(read.map((arabicOf) => arabicOf(key))).toContain(arabic);
+});
+
+it("no screen uses a key of its own that is missing from the list it reads: the key itself would show", () => {
+  const lost: string[] = [];
+  let keys = 0;
+  for (const path of Object.keys(sources)) {
+    const file = path.replace("../features/", "");
+    const read = readBy(file);
+    if (read.length === 0) continue; // words kept beside the screens: each is read where it is shown
+    for (const [, key] of code(file).matchAll(/"([^"\n]+ · (?:section|state|control|rule))"/g)) {
+      keys += 1;
+      if (!read.some((arabicOf) => arabicOf(key!))) lost.push(`${file}: ${key}`);
+    }
+  }
+  expect(keys).toBeGreaterThan(300);
+  expect(lost).toEqual([]);
 });
