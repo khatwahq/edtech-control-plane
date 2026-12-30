@@ -41,6 +41,8 @@ describe("the Arabic of the server's own status words", () => {
     ["last live report 7 Dec 2026, 11:58 Cairo time · the agent reports every 60 s", "آخر تقرير مباشر 7 ديسمبر 2026، 11:58 بتوقيت القاهرة · الإيجنت بيبعت تقرير كل 60 ثانية"],
     ["celery: 200 MB of 512 MB", "celery: 200 MB من 512 MB"],
     ["12 s behind", "متأخرة بـ 12 ثانية"],
+    ["3 failures", "3 مرات فشل"],
+    ["images 6.4 GB · volumes 4.1 GB · build cache 819.2 MB", "الـ images 6.4 GB · الـ volumes 4.1 GB · كاش البناء 819.2 MB"],
     // what someone typed, a name and an address stay as they came
     ["Moving the disk", "Moving the disk"],
     ["https://a.example.test/ · HTTP 200 · 180 ms", "https://a.example.test/ · HTTP 200 · 180 ms"],
