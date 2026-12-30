@@ -38,7 +38,7 @@ export function Identity({ data, action }: { data: ServerPageData; action?: Reac
         <Line label={tx("Label · section")}><Value>{server.label}</Value></Line>
         <Line label={tx("Hostname")}>{server.hostname ? <Value>{server.hostname}</Value> : <Missing>Not collected yet</Missing>}</Line>
         <Line label={tx("IP address")}>{server.address ? <Value>{server.address}</Value> : <Missing />}</Line>
-        <Line label={tx("Contabo instance ID")}>{instance ? <Value>{instance}</Value> : <Missing />}</Line>
+        <Line label={tx("Provider's server ID")}>{instance ? <Value>{instance}</Value> : <Missing />}</Line>
         <Line label={tx("Plan")}>{plan || specs ? <>{plan && <Words><span dir="auto">{plan}</span></Words>}{specs && <Mono className="whitespace-normal text-[12px] text-t3">{specs}</Mono>}</> : <Missing />}</Line>
         <Line label={tx("Region")}>{region ? <Words><span dir="auto">{regionText(region, language)}</span></Words> : <Missing />}</Line>
         <Line label={tx("Operating system")}>{server.reported_os ?? server.os ? <Words><span dir="auto">{server.reported_os ?? server.os}</span></Words> : <Missing />}</Line>

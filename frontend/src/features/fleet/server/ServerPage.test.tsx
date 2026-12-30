@@ -129,6 +129,18 @@ describe("Server page: overview", () => {
     }
   });
 
+  it.each([["en", "Identity", "Provider's server ID", /The provider keeps billing for it while it is stopped\./], ["ar", "الهوية", "رقم السيرفر عند المزوّد", /المزوّد بيفضل يحاسب على السيرفر وهو واقف/]] as const)("names no provider in the words that every server shares (%s)", async (language, heading, label, billing) => {
+    const other = { ...DATA, server: { ...DATA.server, provider: "Hetzner", provider_ref: "hz-77" } };
+    renderApp("/servers/s1", { ...VIEWER, language }, serve(other));
+    const identity = await card(heading);
+    expect(identity.getByText(label).parentElement).toHaveTextContent("hz-77");
+    expect(document.body.textContent).not.toContain("Contabo");
+    cleanup();
+    renderApp("/servers/s1?tab=danger", { ...VIEWER, language }, serve(other));
+    expect(await screen.findByText(billing)).toBeVisible();
+    expect(document.body.textContent).not.toContain("Contabo");
+  });
+
   it("a server that cannot be loaded offers to try again", async () => {
     renderApp("/servers/s1", VIEWER, () => apiError(503, "unavailable"));
     expect(await screen.findByText("This server could not be loaded")).toBeVisible();

@@ -258,7 +258,7 @@ export function ActivityTab({ id }: { id: string }) {
 
 const DANGER = [
   ["Restart the server", "Everything on this server stops for about a minute and starts again. Students see an outage and any live lesson is cut. Nothing is lost.", "Restart server…"],
-  ["Stop the server", "The platform goes fully offline until someone starts it again. Students cannot sign in or watch. Contabo keeps billing for it while it is stopped.", "Stop server…"],
+  ["Stop the server", "The platform goes fully offline until someone starts it again. Students cannot sign in or watch. The provider keeps billing for it while it is stopped.", "Stop server…"],
   ["Rebuild the server", "This wipes everything on the server and installs it again from scratch, then restores the latest backup. Anything after the last backup is lost.", "Rebuild server…"],
 ] as const;
 
