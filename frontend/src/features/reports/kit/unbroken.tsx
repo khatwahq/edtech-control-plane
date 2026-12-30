@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-/** A number of an invoice, a server's label, a version: parts of Latin letters and digits held together by hyphens. */
-const CODE = /([A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)+)/;
+/** A number of an invoice, a server's label, a version: parts of Latin letters and digits held together by hyphens, with a digit in it ("top-up" is a word). */
+const CODE = /((?=[\w.-]*\d)[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)+)/;
 
 /** A sentence whose codes stay on one line: "DEMO-SEED-H01-12" never ends one line and begins the next. */
 export function unbroken(text: ReactNode): ReactNode {
