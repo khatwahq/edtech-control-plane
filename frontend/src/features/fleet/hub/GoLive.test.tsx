@@ -249,7 +249,7 @@ describe("Go live: the servers' own check", () => {
     const user = userEvent.setup();
     renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => (url.pathname === "/api/clients/c1/go-live/" ? Response.json(unproven({ server_checks: [SERVER_CHECK("failed", "lost")] })) : serve(true)(request, url)));
     const dialog = await open(user);
-    expect(dialog.getByText("The server did not answer. Nothing was changed on it.")).toBeVisible();
+    expect(dialog.getByText("The server did not answer. The check itself changes nothing on it.")).toBeVisible();
   });
 });
 
@@ -378,21 +378,18 @@ describe("Go live: the demo data", () => {
     expect(screen.getAllByLabelText("Passed")).toHaveLength(6);
   });
 
-  it.each(["lost", "no_backup_id", "worker_error", "unexpected_result", "a_code_from_later"])("a failure that is not known to come before the deletion (%s) says the data may be gone, also when another server failed first", async (code) => {
+  it.each([
+    ["yes", "Demo data was already removed from at least one server."], ["no", "No demo data was removed."], ["maybe", "Demo data may already be gone from a server"],
+    [undefined, "Demo data may already be gone from a server"], ["a_word_from_later", "Demo data may already be gone from a server"],
+  ])("a failed attempt tells what the server knows of all attempts (%s), and speaks of itself alone", async (demo_data_removed, text) => {
     const user = userEvent.setup();
-    const row = RUNNING.servers[0]!;
-    const failed = { ...RUNNING, state: "failed", failure_code: "not_uat", servers: [{ ...row, state: "failed", failure_code: "not_uat" }, { ...row, server: "s2", label: "client-a-2", state: "failed", failure_code: code }] };
-    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_purge: failed }).handler);
+    const failed = { ...RUNNING, state: "failed", failure_code: "backup_failed", servers: [{ ...RUNNING.servers[0]!, state: "failed", failure_code: "backup_failed" }] };
+    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_data_removed, demo_purge: failed }).handler);
     await user.click(await screen.findByRole("button", { name: "Go live" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Demo data may already be gone from a server");
-  });
-
-  it("a refusal from before the deletion does not claim that data may be gone", async () => {
-    const user = userEvent.setup();
-    const failed = { ...RUNNING, state: "failed", failure_code: "host_hold", servers: [{ ...RUNNING.servers[0]!, state: "failed", failure_code: "host_hold" }] };
-    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_purge: failed }).handler);
-    await user.click(await screen.findByRole("button", { name: "Go live" }));
-    expect(await screen.findByRole("alert")).not.toHaveTextContent(/gone|removed/);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(text);
+    expect(alert).toHaveTextContent("so this attempt deleted nothing");
+    expect(alert).not.toHaveTextContent(/nothing was deleted/);
   });
 
   it.each([["is still on its way", "hang", "Reading the checks again…"], ["failed", "fail", "The checks could not be loaded"]])("reopened while the new read %s: the old passing checks do not allow Go live", async (_name, how, text) => {
@@ -422,16 +419,6 @@ describe("Go live: the demo data", () => {
     await vi.waitFor(() => expect(told).toHaveBeenCalledWith("Client is live"), { timeout: 10000 });
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   }, 20000);
-
-  it("a run that failed after the removal says that the data is gone, never that it could not be removed", async () => {
-    const user = userEvent.setup();
-    const failed = { ...RUNNING, state: "failed", failure_code: "offsite_backup_missing", servers: [{ ...RUNNING.servers[0], state: "done", deleted: { "accounts.user": 12 } }] };
-    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_purge: failed }).handler);
-    await user.click(await screen.findByRole("button", { name: "Go live" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Demo data was already removed from at least one server.");
-    expect(alert).not.toHaveTextContent(/could not be removed/);
-  });
 
   it("a second try after a failure is sent once: the progress takes the form's place with the answer", async () => {
     const user = userEvent.setup();

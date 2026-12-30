@@ -45,7 +45,7 @@ const GO_LIVE_TEXT: Record<string, string> = {
   offsite_backup_missing: REFUSAL_TEXT.offsite_backup_missing!,
   client_busy: "A deployment of this client is unfinished or unclear. Settle it before the client goes live.",
   golive_running: "Go live is already running for this client: its servers are removing the demo data.",
-  golive_scripts_too_old: "A server has not proven in the last 24 hours that it can be marked live. Nothing was removed. Check the servers, then try again.",
+  golive_scripts_too_old: "A server has not proven in the last 24 hours that it can be marked live. This request removed nothing. Check the servers, then try again.",
   server_busy: "Another deployment or job is running on a server of this client. Wait for it to end.",
   confirmation_mismatch: REFUSAL_TEXT.confirmation_mismatch!,
   reader_required: "You also need to be able to see clients and servers to take a client live.",
@@ -63,15 +63,14 @@ const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_p
 const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", ready: "Checked, waiting for the other servers", purged: "Demo data removed", done: "Done", failed: "Failed" };
 
 /**
- * The failures that are known to come before any deletion, or to have undone it (`apply_failed` is rolled back whole).
- * After every other one, a code from later included, the screen says that the data may be gone: never the reverse.
+ * What a failed go-live says of the demo data, from the server's answer over all the client's attempts. One attempt cannot
+ * tell: a second try finds nothing left to delete. Without that answer, or with one from later, the data may be gone.
  */
-const NOTHING_REMOVED = new Set([
-  "aborted", "requester_not_allowed", "server_not_of_client", "server_archived", "server_state", "host_key_not_pinned", "host_key_unknown",
-  "host_key_mismatch", "host_hold", "no_ssh_key", "scripts_too_old", "wrong_client", "bad_request", "unknown_rows", "staff_in_registry",
-  "users_would_change", "plan_changed", "backup_failed", "busy", "deploy_running", "command_missing", "not_uat", "real_lock_rule",
-  "plan_failed", "apply_failed", "config_error",
-]);
+const DATA_REMOVED: Record<string, string> = {
+  no: "No demo data was removed.",
+  yes: "Demo data was already removed from at least one server.",
+  maybe: "Demo data may already be gone from a server: the panel cannot be sure.",
+};
 
 const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "queued" || purge?.state === "running";
 
@@ -82,7 +81,7 @@ const CHECK_STATE: Record<string, string> = { none: "Not checked yet", queued: "
 function ServerChecks({ clientId, rows, tx }: { clientId: string; rows: GoLiveServerCheck[]; tx: (en: string) => string }) {
   const { language } = useT();
   const [ask, asking] = useCheckGoLiveServersMutation();
-  const failure = (code: string) => (code === "timeout" || code === "lost" ? tx("The server did not answer. Nothing was changed on it.") : describePurgeCode(code, language));
+  const failure = (code: string) => (code === "timeout" || code === "lost" ? tx("The server did not answer. The check itself changes nothing on it.") : describePurgeCode(code, language));
   return (
     <section aria-label={tx("The servers' own check")} className="flex flex-col gap-2 rounded-lg border border-line p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -180,8 +179,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
 
   const latest = state.currentData?.demo_purge ?? null;
   const running = isRunning(latest);
-  const unsure = latest?.servers.some((row) => row.may_have_removed || (row.state === "failed" && !NOTHING_REMOVED.has(row.failure_code)));
-  const removed = latest?.servers.some((row) => Object.values(row.deleted ?? {}).some((count) => count > 0));
+  const dataRemoved = DATA_REMOVED[state.currentData?.demo_data_removed ?? "maybe"] ?? DATA_REMOVED.maybe!;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -198,9 +196,8 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
             {latest?.state === "failed" && (
               <p role="alert" className="m-0 rounded-lg bg-bad-tint p-3 text-[13px] leading-[1.6] text-bad">
                 {tx("The last go-live stopped. The client is still in UAT, and you can try again.")}
-                {!removed && unsure && <> {tx("Demo data may already be gone from a server: the panel cannot be sure.")}</>}
-                {removed && <> {tx("Demo data was already removed from at least one server.")}</>}
                 {latest.failure_code ? <> {describePurgeCode(latest.failure_code, language)}</> : null}
+                {" "}{tx(dataRemoved)}
               </p>
             )}
             <ul aria-label={tx("Checks")} className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">

@@ -10,11 +10,11 @@ import { SUSPENSION_AR } from "./designBoardsSuspension";
 const BASE_AR: Record<string, string> = {
  // go live (UAT to Live)
  "Every server can be marked live (checked in the last 24 hours)": "كل سيرفر جاهز يتحوّل لايف (اتفحص في آخر 24 ساعة)",
- "A server has not proven in the last 24 hours that it can be marked live. Nothing was removed. Check the servers, then try again.": "فيه سيرفر لسه ما أكدش في آخر 24 ساعة إنه يقدر يتحوّل لايف. مفيش حاجة اتمسحت. افحص السيرفرات وجرّب تاني.",
+ "A server has not proven in the last 24 hours that it can be marked live. This request removed nothing. Check the servers, then try again.": "فيه سيرفر لسه ما أكدش في آخر 24 ساعة إنه يقدر يتحوّل لايف. الطلب ده ما مسحش حاجة. افحص السيرفرات وجرّب تاني.",
  "The servers' own check": "فحص السيرفرات نفسها",
  "Check the servers": "افحص السيرفرات",
  "Checking now": "بيتفحص دلوقتي",
- "The server did not answer. Nothing was changed on it.": "السيرفر ما ردش. مفيش حاجة اتغيّرت عليه.",
+ "The server did not answer. The check itself changes nothing on it.": "السيرفر ما ردش. الفحص نفسه ما بيغيّرش حاجة عليه.",
  "The panel cannot ask the servers yet whether they can be marked live, so go live is off.": "اللوحة لسه متقدرش تسأل السيرفرات إذا كانت جاهزة تتحوّل لايف، فالتشغيل الفعلي مقفول.",
  "Demo data may already be gone from a server: the panel cannot be sure.": "ممكن تكون الداتا التجريبية اتمسحت من سيرفر: اللوحة مش قادرة تتأكد.",
  "Reading the checks again…": "بنقرا الفحوصات تاني…",
@@ -51,6 +51,7 @@ const BASE_AR: Record<string, string> = {
  "Go live started": "بدأنا التشغيل الفعلي",
  "Go live is already running for this client: its servers are removing the demo data.": "التشغيل الفعلي بدأ بالفعل للعميل ده: السيرفرات بتمسح الداتا التجريبية.",
  "The last go-live stopped. The client is still in UAT, and you can try again.": "آخر محاولة وقفت. العميل لسه في UAT، وتقدر تحاول تاني.",
+ "No demo data was removed.": "مفيش داتا تجريبية اتمسحت.",
  "Demo data was already removed from at least one server.": "الداتا التجريبية اتمسحت بالفعل من سيرفر واحد على الأقل.",
  "The latest state could not be loaded. The panel keeps trying; the work on the servers goes on.": "مقدرناش نحمّل آخر حالة. اللوحة بتحاول تاني، والشغل على السيرفرات مكمّل.",
  "You also need to be able to see clients and servers to take a client live.": "لازم كمان يكون معاك صلاحية تشوف العملاء والسيرفرات علشان تبدأ التشغيل الفعلي.",

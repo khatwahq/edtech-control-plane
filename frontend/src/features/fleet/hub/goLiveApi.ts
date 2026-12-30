@@ -15,8 +15,7 @@ export interface DemoPurge {
   failure_code: string;
   created_at: string;
   finished_at: string | null;
-  /** `deleted`: what the server says it removed, by model (empty when nothing was, or when its answer was lost). */
-  servers: { server: string; label: string; state: string; failure_code: string; deleted?: Record<string, number>; /** The answer to the removal was lost: the data may be gone. */ may_have_removed?: boolean }[];
+  servers: { server: string; label: string; state: string; failure_code: string }[];
 }
 
 /** The latest read-only question to a server: can it be marked live? (`none`: never asked). */
@@ -29,6 +28,8 @@ export interface GoLiveState {
   checklist: GoLiveCheck[];
   /** Absent from a server that cannot ask: go-live then stays off, since the demo data would be removed for nothing. */
   server_checks?: GoLiveServerCheck[];
+  /** Whether demo data was removed in ANY attempt, on any server: no, yes, maybe. Absent: not known, so maybe. */
+  demo_data_removed?: string;
   /** The latest demo-data purge of this client's go-live, or null if none was asked. */
   demo_purge?: DemoPurge | null;
   record: { signed_off_on: string; signoff_note: string; offsite_backup: string; override_reason: string; actor: string; created_at: string } | null;
