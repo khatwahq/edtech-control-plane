@@ -66,7 +66,7 @@ export const INVOICE_SETTINGS_AR: Record<string, string> = {
   "Give the month as YYYY-MM.": "اختار الشهر.",
   "A rate is entered for this month or an earlier one.": "السعر بيتدخّل للشهر ده أو لشهر قبله.",
   "Give each currency as its three-letter ISO code, in capitals.": "اكتب كل عملة بكودها، 3 حروف كبيرة.",
-  "Write the rate in digits with at most one dot: above zero, at most 10 significant digits and 10 decimals.": "اكتب السعر بالأرقام وبنقطة واحدة بالكتير: أكبر من صفر، و10 أرقام بالكتير.",
+  "Write the rate in digits with at most one dot: above zero, at most 10 significant digits and 10 decimals.": "اكتب السعر بالأرقام وبنقطة واحدة بالكتير: أكبر من صفر، وبالكتير 10 أرقام.",
   "The source note is at most 100 characters.": "مصدر السعر 100 حرف بالكتير.",
   "Someone else entered a rate for this month and pair meanwhile, so nothing was saved. The list is reloaded: check it and enter yours again if it is still needed.": "حد تاني دخّل سعر لنفس الشهر والعملتين في نفس الوقت، فمفيش حاجة اتحفظت. القايمة اتحمّلت من جديد: راجعها ودخّل سعرك تاني لو لسه محتاجه.",
 };
