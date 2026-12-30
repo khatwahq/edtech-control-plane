@@ -63,6 +63,8 @@ describe("Feature packages page", () => {
     const row = await screen.findByRole("row", { name: /Courses only/ });
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Package", "Modules", "Clients", "Status", "Last change", ""]);
     expect(row).toHaveTextContent("1 client needs the update");
+    // a heading and its values both start at the column's start edge
+    for (const cell of [...screen.getAllByRole("columnheader"), ...within(row).getAllByRole("cell")]) expect(cell.className).not.toMatch(/text-(center|right|end)/);
     expect(within(row).getByRole("button", { name: "Update all: Courses only" })).toBeEnabled();
     expect(within(row).getByRole("link", { name: "Courses only" })).toHaveAttribute("href", "/packages/p1");
     // no export of any kind (decision 22)

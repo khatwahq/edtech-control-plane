@@ -215,7 +215,7 @@ export function ProspectsPage() {
       meta: { label: "Name" },
       header: "Name",
       cell: ({ row: { original: prospect } }) => (
-        <div className="text-left w-40 font-medium">
+        <div className="text-start w-40 font-medium">
           <Link to={`/crm/leads/${prospect.id}`} className="text-primary-text hover:underline break-words">{prospect.name}</Link>
         </div>
       ),

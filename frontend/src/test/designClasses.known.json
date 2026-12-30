@@ -236,8 +236,7 @@
   "bg-blue-50": 1,
   "border-blue-200": 1,
   "text-blue-700": 1,
-  "text-gray-500": 2,
-  "text-left": 1
+  "text-gray-500": 2
  },
  "features/crm/look.tsx": {
   "bg-amber-50": 1,
