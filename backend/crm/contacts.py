@@ -212,8 +212,8 @@ def mask(field: str, value: str | None) -> str | None:
 
 def hide_in_text(text: str) -> str:
     """``text`` with every phone number and email address in it, one spelled out ("name [at] site [dot] com") too,
-    replaced by ``•••``: for a list of many leads, where a contact somebody typed into a note would be read outside the reveal, its
-    budget and its audit event."""
+    replaced by ``•••``: for a list of many leads, where a contact somebody typed into a note would be read outside the
+    reveal, its budget and its audit event."""
     # all of them on the text as written: one that hides first would leave half of what another finds (0100@555@0123)
     spans, kept = [], []
     for one in (_ADDRESS_IN_TEXT, _SPELLED_ADDRESS):
