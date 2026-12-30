@@ -8,6 +8,7 @@ from datetime import datetime, time, timedelta
 import pytest
 from django.utils import timezone
 
+from fleet.models import Client
 from monitoring.models import BusinessDay
 from tests.exports.conftest import events, export, table
 from tests.exports.conftest import unthrottled as unthrottled  # the same fixture: several codes in one session
@@ -109,11 +110,16 @@ def test_a_silent_clients_old_totals_are_not_added(two, reader):
     assert (then["totals"]["students_total"], then["stale_clients"]) == (1_000, 0)
 
 
-def test_an_internal_client_only_when_asked(two, reader):
+def test_an_internal_and_an_archived_client_are_in_no_total(two, reader):
     add(make_client(name="Our staging", kind="internal"), 0, students_total=1_000)
-    assert reader.get(URL).json()["totals"]["students_total"] == 154
-    assert reader.get(f"{URL}?internal=true").json()["totals"]["students_total"] == 1_154
-    assert reader.get(f"{URL}?internal=yes").status_code == 400
+    gone = live_client(name="Gone")
+    add(gone, 0, students_total=1_000)
+    assert reader.get(URL).json()["totals"]["students_total"] == 1_154
+    Client.objects.filter(pk=gone.pk).update(status="archived")  # guard: unscoped-ok: test
+    for query in ("", "?internal=true"):  # nobody can ask for them any more
+        body = reader.get(f"{URL}{query}").json()
+        assert body["totals"]["students_total"] == 154
+        assert {row["name"] for row in body["clients"]}.isdisjoint({"Our staging", "Gone"})
 
 
 def test_a_client_that_is_not_counted_changes_no_number(two, reader):

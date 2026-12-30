@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from django.db import connection
@@ -13,6 +14,7 @@ from crm.models import FollowUp, Prospect, ProspectActivity
 from features.models import Package
 from finance import services as finance
 from reports import sales, views
+from reports.money import Amount
 from tests.accounts.conftest import clock  # noqa: F401  (the shared fixture)
 from tests.crm.conftest import make_followup, make_prospect, staff
 from tests.expenses.test_profit_loss import Books
@@ -207,6 +209,31 @@ def test_by_source_package_and_subject(reader, clock):  # noqa: F811
     left = [{"currency": "USD", "amount_minor": 9_000, "exponent": 2}]  # no rate: beside the figure, not a silent zero
     assert [(row["collected_minor"], row["without_rate"]) for row in found["rows"]] == [(52_000, left), (0, [])]
     assert found["total"]["without_rate"] == left and first["without_rate"] is None
+
+
+def test_what_clients_paid_is_the_same_added_up_by_the_database(clock, reader):  # noqa: F811
+    """EGP is one row a client; every other payment keeps its own rate and rounding, as in the revenue report."""
+    books, held = Books(reader.user), []
+    books.rate(date(2026, 11, 1), "48.333333", source="USD")
+    for _ in range(3):
+        books.client = make_client()
+        held.append(books.client.pk)
+        books.pay(date(2026, 11, 3), 12_345)
+        books.pay(date(2026, 12, 4), 700)
+        books.pay(date(2026, 12, 5), 1_045, kind="refund")
+        for amount in (101, 103, 107):  # by the month's rate, each rounded alone
+            books.pay(date(2026, 11, 6), amount, currency="USD")
+        books.pay(date(2026, 12, 7), 333, currency="USD", fx_rate=Decimal("50.55555"))
+        books.pay(date(2026, 12, 8), 95, currency="USD", kind="refund")  # no rate that month
+        books.pay(TODAY + timedelta(days=1), 9_999)  # not collected yet
+    rich = sign_in(clock, "rich@example.test", dict.fromkeys(MONEY, "all")).user
+    every = finance.money_in_egp(rich, date(2026, 1, 1), TODAY)
+    found = finance.money_from(rich, held[:2], TODAY)
+    assert set(found) == set(held[:2])
+    for pk, rows in found.items():
+        assert Amount(rows).data() == Amount(row for row in every if row.client_id == pk).data()
+        assert Amount(rows).data()["without_rate"] and len(rows) == 6
+    assert finance.money_from(rich, [], TODAY) == {}
 
 
 def test_the_overview_tells_the_week(clock, reader):  # noqa: F811

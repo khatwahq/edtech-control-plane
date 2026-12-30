@@ -560,6 +560,7 @@ def money_received(user):
 INCOME_KINDS = report_money.INCOME_KINDS
 first_money_day = report_money.first_day
 money_in_egp = report_money.received
+money_from = report_money.received_from
 billed_in_egp = report_money.billed
 open_in_egp = report_money.still_open
 days_to_pay = report_money.days_to_pay
