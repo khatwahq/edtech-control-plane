@@ -29,7 +29,7 @@ const TABS: { value: FollowUpTab; name: string; empty: string }[] = [
   { value: "overdue", name: "Overdue", empty: "Nothing overdue." },
   { value: "today", name: "Today · section", empty: "Nothing due today." },
   { value: "upcoming", name: "Upcoming", empty: "Nothing coming up." },
-  { value: "done", name: "Done · state", empty: "Nothing done yet." },
+  { value: "done", name: "Done · section", empty: "Nothing done yet." },
 ];
 
 /**

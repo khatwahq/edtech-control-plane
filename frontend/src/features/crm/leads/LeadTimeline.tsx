@@ -100,7 +100,7 @@ export function LeadTimeline({ prospectId, stages }: { prospectId: string; stage
   const [kind, setKind] = useState("");
   const [pages, setPages] = useState(1);
   return (
-    <LeadCard title={tx("Timeline")} end={(
+    <LeadCard title={tx("Timeline · section")} end={(
       <div className="max-w-full overflow-x-auto [scrollbar-width:none]"><StatusTabs label={tx("Show in the timeline")} value={kind} onChange={(next) => { setKind(next); setPages(1); }} tabs={FILTERS.map(({ value, name }) => ({ value, name: tx(name), count: undefined }))} /></div>
     )}>
       {Array.from({ length: pages }, (_, index) => (

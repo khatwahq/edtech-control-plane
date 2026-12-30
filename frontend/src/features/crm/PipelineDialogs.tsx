@@ -86,7 +86,7 @@ export function LostDialog({ prospect, open: shown, onOpenChange, onLost }: {
             options={[{ value: "", label: tx("Choose a reason"), disabled: true }, ...reasons.map((item) => ({ value: item.slug, label: tx(item.name) }))]} />
           <FormError message={fields.reason?.map(tx).join(" ")} />
           {needsDescription && (
-            <Field label={tx("Description")} hint={tx("This reason needs a few words.")}>
+            <Field label={tx("Description · section")} hint={tx("This reason needs a few words.")}>
               <Textarea rows={3} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />
             </Field>
           )}

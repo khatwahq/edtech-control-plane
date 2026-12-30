@@ -64,7 +64,7 @@ export const CRM_AR: Record<string, string> = {
   "Someone else changed this follow-up meanwhile. It has been reloaded: try again.": "حد تاني عدّل المتابعة في الوقت ده. اتحمّلت تاني، جرّب.", "Could not load the follow-ups": "معرفناش نحمّل المتابعات", "No follow-ups yet. Set the next one when you log an action.": "مفيش متابعات لسه. حدّد الجاية وإنت بتسجّل إجراء.", "Show the older ones": "اعرض الأقدم",
   "Snooze": "أجّل", "Snooze “{title}”": "أجّل «{title}»", "Now due {day}.": "ميعادها دلوقتي {day}.", "Due day · control": "يوم المتابعة", "Due time": "الساعة", "Optional, Cairo time.": "اختياري، بتوقيت القاهرة.", "Follow-up moved.": "ميعاد المتابعة اتغيّر.",
   "Contact": "بيانات التواصل", "Lead details": "تفاصيل العميل", "Added by": "ضافه", "Estimate": "التقدير", "Summary": "ملخص", "Showing a number or an email is recorded.": "إظهار الرقم أو الإيميل بيتسجّل.",
-  "Timeline": "كل اللي حصل", "Show in the timeline": "اعرض من اللي حصل", "Calls": "مكالمات", "Meetings": "مقابلات", "The system": "النظام", "{n} min": "{n} دقيقة", "Contact shown": "بيان اتعرض", "Number shown": "الرقم اتعرض", "Email shown": "الإيميل اتعرض",
+  "Timeline · section": "كل اللي حصل", "Show in the timeline": "اعرض من اللي حصل", "Calls": "مكالمات", "Meetings": "مقابلات", "The system": "النظام", "{n} min": "{n} دقيقة", "Contact shown": "بيان اتعرض", "Number shown": "الرقم اتعرض", "Email shown": "الإيميل اتعرض",
   "Lead added": "العميل اتضاف", "Stage changed": "المرحلة اتغيّرت", "Assigned": "اتوزّع على مسؤول", "Marked lost": "اتسجّل خسارة", "Reopened": "اتفتح تاني", "Personal data erased": "البيانات الشخصية اتمسحت",
   "Could not load the timeline": "معرفناش نحمّل اللي حصل", "Nothing of this kind yet.": "مفيش حاجة من النوع ده لسه.", "Nothing logged yet.": "مفيش حاجة متسجّلة لسه.",
   "Lost on {day}": "خسرناه يوم {day}", "Converted to {client} on {day}. Its stage is final.": "بقى عميل فعلي يوم {day}: {client}. مرحلته نهائية.", "the client": "العميل", "a client": "عميل",
@@ -73,7 +73,7 @@ export const CRM_AR: Record<string, string> = {
   "After you save, press “Convert to client” above.": "بعد الحفظ، دوس «حوّل لعميل» اللي فوق.",
   // marking it lost
   "Mark as lost": "علّمه إنه خسارة", "Mark lost": "سجّل الخسارة", "Mark {name} lost": "سجّل إننا خسرنا {name}", "Its open follow-ups are cancelled. It can be reopened later.": "المتابعات المفتوحة هتتلغي. وتقدر تفتحه تاني بعدين.", "Lead marked lost.": "اتسجّل إننا خسرناه.",
-  "Reason": "السبب", "Choose a reason": "اختار سبب", "Description": "التفاصيل", "This reason needs a few words.": "السبب ده محتاج كلمتين توضيح.",
+  "Reason": "السبب", "Choose a reason": "اختار سبب", "Description · section": "التفاصيل", "This reason needs a few words.": "السبب ده محتاج كلمتين توضيح.",
   // the conversion
   "Convert to client": "حوّل لعميل", "Convert {name} to a client": "حوّل {name} لعميل", "Convert": "حوّله", "Converting…": "بنحوّله…", "{name} is now a client": "{name} بقى عميل", "Record the contract": "سجّل العقد", "Open {name}": "افتح {name}", "Open the client": "افتح صفحة العميل",
   "{name} was created as a customer client in UAT. The lead stays converted and keeps its history.": "اتعمل عميل باسم {name} على بيئة UAT. وصفحة العميل المحتمل فضلت زي ما هي بكل اللي حصل فيها.", "No contract was recorded: the price and terms belong to the client's finance page.": "العقد لسه متسجّلش: السعر والشروط مكانهم صفحة مالية العميل.",
@@ -96,7 +96,7 @@ export const CRM_AR: Record<string, string> = {
   // the activity of all leads
   "Every action on every lead, newest first": "كل إجراء على أي عميل، الأحدث فوق", "Every action on your leads, newest first": "كل إجراء على عملاءك إنت، الأحدث فوق", "Salesperson": "المسؤول", "Salespeople": "المسؤولين", "Calls today": "مكالمات النهارده", "{n} answered": "{n} ردّوا",
   "Calls this week": "مكالمات الأسبوع", "Calls this week · section": "مكالمات الأسبوع ده", "Week starts Saturday": "الأسبوع من السبت", "Leads contacted": "عملاء اتكلّموا", "this week": "الأسبوع ده", "Follow-ups done": "متابعات خلصت", "{n} still overdue": "{n} لسه متأخرين", "None overdue": "مفيش متأخر",
-  "Follow-ups: done · overdue": "المتابعات: خلصت · متأخرة", "Done · state": "خلصت", "Custom · control": "مخصّص", "Salesperson: all": "المسؤول: الكل", "Kind: all": "النوع: الكل", "Result: all": "النتيجة: الكل",
+  "Follow-ups: done · overdue": "المتابعات: خلصت · متأخرة", "Done · section": "خلصت", "Custom · control": "مخصّص", "Salesperson: all": "المسؤول: الكل", "Kind: all": "النوع: الكل", "Result: all": "النتيجة: الكل",
   "When": "الساعة", "Who": "مين", "Stage change": "تغيير المرحلة", "Stage move": "نقل مرحلة",
   "We could not load the figures": "معرفناش نحمّل الأرقام", "We could not load the activity": "معرفناش نحمّل النشاط", "Nothing was done in this period": "مفيش إجراءات في الفترة دي", "Choose a longer period, or clear the filters.": "اختار فترة أطول، أو امسح الفلاتر.",
   "Calls, messages, meetings and notes show here once they are logged.": "المكالمات والرسايل والمقابلات والملاحظات هتظهر هنا أول ما تتسجّل.",

@@ -29,7 +29,7 @@ function FollowUps({ seller: { followups_done_week: done, followups_overdue: lat
       <span aria-hidden="true" className="flex h-1.5 min-w-0 max-w-[200px] flex-1 overflow-hidden rounded-full bg-track">
         {done + late > 0 && <><span className="bg-primary" style={{ width: `${share}%` }} /><span className="flex-1 bg-bad" /></>}
       </span>
-      <span className="sr-only">{tx("Done · state")}</span><Num className="font-mono font-semibold text-t1">{done}</Num>
+      <span className="sr-only">{tx("Done · section")}</span><Num className="font-mono font-semibold text-t1">{done}</Num>
       <span aria-hidden="true" className="text-t3">·</span>
       <span className="sr-only">{tx("Overdue")}</span><Num className={cn("font-mono font-semibold", late ? "text-bad" : "text-t3")}>{late}</Num>
     </span>
