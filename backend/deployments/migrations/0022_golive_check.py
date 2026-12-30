@@ -32,6 +32,11 @@ class Migration(migrations.Migration):
             name='ready',
             field=models.BooleanField(default=False),
         ),
+        migrations.AddField(
+            model_name='demopurgeserver',
+            name='none_left',
+            field=models.BooleanField(default=False),
+        ),
         migrations.AlterField(
             model_name='demopurgeserver',
             name='state',

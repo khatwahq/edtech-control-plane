@@ -2,7 +2,8 @@
 
 The argument is the id of one server's row, nothing else; no result. ``ready``: ``set-stage check``, before anything is
 deleted on any server; ``check``: the same, asked for by a person before go-live. ``run``, sent once every server is
-ready: a dry run, then the apply with its digest. ``set_live``, sent once every server is purged: ``set-stage live``.
+ready: a dry run, the apply with its digest, then a dry run that must find nothing left. ``set_live``, sent once every
+server is purged: ``set-stage live``.
 ``deployments.purge`` claims the row, reads each result line and keeps what happened; this module only calls
 ``remote.services``. Nothing here retries: the Owner asks for go-live again."""
 
@@ -19,7 +20,10 @@ from .actions import RemoteAction
 
 logger = logging.getLogger(__name__)
 
-SOFT_LIMIT = services.TIMEOUTS[RemoteAction.PURGE_DEMO_DRY_RUN] + services.TIMEOUTS[RemoteAction.PURGE_DEMO_APPLY] + 120
+DRY_RUN, APPLY = (services.TIMEOUTS[step] for step in (RemoteAction.PURGE_DEMO_DRY_RUN, RemoteAction.PURGE_DEMO_APPLY))
+SOFT_LIMIT = 2 * DRY_RUN + APPLY + 120
+    2 * services.TIMEOUTS[RemoteAction.PURGE_DEMO_DRY_RUN] + services.TIMEOUTS[RemoteAction.PURGE_DEMO_APPLY] + 120
+)
 
 
 def _call(claim, session):
@@ -65,7 +69,9 @@ def run(row_id: str) -> None:
     outcome, refusal = _call(claim, services.purge_demo_dry_run)
     if purge.record_dry_run(claim.row_id, outcome, refusal=refusal):
         outcome, refusal = _call(claim, services.purge_demo_apply)
-        purge.record_apply(claim.row_id, outcome, refusal=refusal)
+        if purge.record_apply(claim.row_id, outcome, refusal=refusal):
+            outcome, refusal = _call(claim, services.purge_demo_dry_run)
+            purge.record_left(claim.row_id, outcome, refusal=refusal)
 
 
 @shared_task(

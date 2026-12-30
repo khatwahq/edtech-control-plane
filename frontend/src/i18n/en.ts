@@ -402,6 +402,7 @@ export const en = {
   "purge.code.command_failed": "The server's command gave no usable answer.",
   "purge.code.config_error": "The server's setup is incomplete, so it did nothing. Check its edtech-ops setup.",
   "purge.code.write_failed": "The server could not record that it is now live.",
+  "purge.code.demo_data_left": "The demo data was removed, but the server did not confirm that none is left, so it was not marked live. Ask for go-live again.",
   "purge.code.stage_not_live": "A server did not confirm that it is marked live, so the client was not made live.",
   "purge.code.invalid_stage_request": "The request to mark the server live could not be built.",
   "purge.code.unlisted": "The demo data removal stopped ({code}).",

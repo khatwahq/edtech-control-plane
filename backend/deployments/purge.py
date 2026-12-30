@@ -10,6 +10,10 @@ older than the command).
 script that has ``set-stage live``; no purge starts, on any server, before each of them answered ``ready``. Go-live is
 refused without such an answer of the last 24 hours (``golive_scripts_too_old``), and the run asks again.
 
+**After the apply, the server proves that nothing is left**: a second dry run must answer ``nothing``, which it does
+only with no demo row to remove (demo courses that real users use stay, counted in ``kept``). Only that makes a row
+``purged``, and only purged rows are told ``set-stage live``, which itself does not look for demo data.
+
 **Then the server is marked Live** (contract v1.1). Only when every server of the run has removed its demo data,
 ``set-stage live`` goes to each (``{"schema":"edtech-set-stage/1",...}`` on stdin, one line with ``"step":
 "set_stage"`` back). From then on the server refuses a purge (``not_uat``).
@@ -318,17 +322,35 @@ def record_dry_run(row_id, outcome, *, refusal: str = "") -> bool:
             return False
         row.planned, row.kept, row.plan_sha256 = result.counts, result.kept, result.plan_sha256
         if result.status == "nothing":
+            row.none_left = True
             _purged(row)
             return False
         row.save()
         return True
 
 
-def record_apply(row_id, outcome, *, refusal: str = "") -> None:
+def record_left(row_id, outcome, *, refusal: str = "") -> None:
+    """The dry run after the apply: only ``nothing`` says that the demo data is gone."""
+    with transaction.atomic():
+        row = _lock(row_id)
+        if row is None or row.state != S.RUNNING or row.purged:
+            return
+        code, result = _failure(outcome, refusal, mode="dry-run", request_id=str(row.pk))
+        if not code and result.status != "nothing":
+            code = "demo_data_left"
+        if code:
+            _end(row, S.FAILED, code)
+            return
+        row.none_left, row.kept = True, max(row.kept, result.kept)
+        _purged(row)
+
+
+def record_apply(row_id, outcome, *, refusal: str = "") -> bool:
+    """True when the server says it is done: what is left is asked next."""
     with transaction.atomic():
         row = _lock(row_id)
         if row is None or row.state != S.RUNNING:
-            return
+            return False
         code, result = _failure(outcome, refusal, mode="apply", request_id=str(row.pk))
         # not sent, not known there, or refused: nothing was deleted. Any other failure leaves it open
         told = result is not None and (result.status == "refused" or result.reason in _BEFORE_DELETING)
@@ -342,10 +364,11 @@ def record_apply(row_id, outcome, *, refusal: str = "") -> None:
             row.may_have_removed = maybe
             row.backup_id = result.backup_id if result is not None else ""
             _end(row, S.FAILED, code)
-            return
+            return False
         if result.status == "applied":
             row.applied, row.deleted, row.kept, row.backup_id = True, result.counts, result.kept, result.backup_id
-        _purged(row)
+        row.save()
+        return True
 
 
 _BEFORE_DELETING = ("backup_failed", "config_error")  # the server's reasons of a failure before the deletion
@@ -486,7 +509,7 @@ def tick(now=None) -> int:
             if row is None or row.state not in DemoPurgeServer.ACTIVE:
                 continue
             # its plan is known and its purge was running: the apply may have been sent
-            row.may_have_removed = row.state == S.RUNNING and bool(row.plan_sha256) and not row.purged
+            row.may_have_removed = row.state == S.RUNNING and bool(row.plan_sha256) and not (row.applied or row.purged)
             _end(row, S.FAILED, "timeout")
             done += 1
     # guard: unscoped-ok: purges with no server left to run that were never finished

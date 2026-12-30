@@ -433,6 +433,7 @@ export const ar: Record<MessageKey, string> & Record<`${string}.${"zero" | "two"
   "purge.code.command_failed": "الأمر على السيرفر ما رجعش رد ينفع.",
   "purge.code.config_error": "إعداد السيرفر ناقص، فما عملش حاجة. راجع إعداد edtech-ops عليه.",
   "purge.code.write_failed": "السيرفر ما قدرش يسجّل إنه بقى Live.",
+  "purge.code.demo_data_left": "البيانات التجريبية اتمسحت، بس السيرفر ما أكدش إن مفيش حاجة فاضلة، فما اتعلّمش Live. اطلب الإطلاق تاني.",
   "purge.code.stage_not_live": "فيه سيرفر ما أكدش إنه اتعلّم Live، فالعميل ما اتنقلش لـ Live.",
   "purge.code.invalid_stage_request": "مقدرناش نجهّز طلب تعليم السيرفر كـ Live.",
   "purge.code.unlisted": "حذف البيانات التجريبية وقف ({code}).",

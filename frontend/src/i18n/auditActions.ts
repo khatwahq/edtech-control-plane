@@ -49,6 +49,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'client.demo_purge_dry_run': 'مسح بيانات الديمو اتخطّط على سيرفر',
   'client.demo_purge_applied': 'بيانات الديمو اتمسحت من سيرفر بعد نسخة احتياطية للداتابيز',
   'client.golive_servers_checked': 'سيرفرات العميل اتسألت لو ينفع تتعلّم Live',
+  'client.demo_purge_verified': 'السيرفر أكّد إن مفيش بيانات ديمو فاضلة عليه',
   'client.demo_purge_unconfirmed': 'بيانات الديمو يمكن تكون اتمسحت من سيرفر: رد السيرفر ما وصلش أو ما اتقراش',
   'client.demo_purge_failed': 'الإطلاق وقف: مسح بيانات الديمو ما خلصش',
   'client.went_live': 'العميل اتنقل من UAT لـ Live (بالكتابة وتأكيد إضافي)',

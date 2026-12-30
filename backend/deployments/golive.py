@@ -263,6 +263,11 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
                 details={**base, "counts": _counted(row.planned), "reason": row.failure_code,
                          "backup_id": row.backup_id},
             )  # fmt: skip
+        if row.none_left:
+            audit.record(
+                "client.demo_purge_verified", actor=run.actor, target_type="client", target_id=run.client_id,
+                details={**base, "left": 0, "kept": row.kept},
+            )  # fmt: skip
         if row.stage_live:
             audit.record(
                 "client.server_marked_live", actor=run.actor, target_type="client", target_id=run.client_id,
@@ -293,6 +298,8 @@ def finish(purge_id) -> str | None:
         code, states, waived = "", [], False
         if failed is not None:
             code = failed.failure_code
+        elif not all(row.purged for row in rows):  # never a live client with demo data left on a server
+            code = "demo_data_left"
         elif not all(row.stage_live for row in rows):  # never a live client with a server that did not confirm
             code = "stage_not_live"
         else:

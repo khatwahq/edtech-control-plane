@@ -819,6 +819,7 @@ class DemoPurgeServer(BaseModel):
     # the apply was sent and its answer does not say what happened: the demo data may be gone
     may_have_removed = models.BooleanField(default=False)
     applied = models.BooleanField(default=False)  # False and purged: the server had nothing to remove
+    none_left = models.BooleanField(default=False)  # the server said, in this run, that no demo data is left
     # the server's demo data is gone (kept after the run: the retry rule, deployments.purge.record_dry_run)
     purged = models.BooleanField(default=False)
     stage_live = models.BooleanField(default=False)  # the server confirmed it is marked Live
