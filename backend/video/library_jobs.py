@@ -63,13 +63,16 @@ GROUPS = {"protection": PROTECTION, "drm": DRM, "player": PLAYER, "webhook": WEB
 PLAYER_COLOUR = "#64748B"
 # Off: what takes a lecture, or a picture of it, out of the player, where nobody has seen the student's watermark on it.
 # Full screen too: on an iPhone it opens the system's own player. The client's page has a full-screen button of its own.
-PLAYER_OFF = ("download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen")
+OUT_OF_THE_PLAYER = ("download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen")
+# The window that lists the player's features and its keyboard keys, and those keys: the right side of the bar holds the
+# settings button alone.
+NOT_ON_THE_BAR = ("shortcuts", "featuresModal")
+PLAYER_OFF = OUT_OF_THE_PLAYER + NOT_ON_THE_BAR
 # Named even where the service's default is the same: what a change does to an option it does not name is undocumented.
 PLAYER_ON = (
     "timeline", "skipButtons", "speedControl", "qualitySelector", "volumeControl", "repeat",
     "notes", "transcripts", "transcriptDownload", "transcriptCopy", "subtitles", "subtitleCustomization", "watermark",
-    "panZoom", "quizOnTop", "progressTracking", "resumePlayback", "shortcuts", "featuresModal", "contextMenuBlock",
-    "tokenRefresh",
+    "panZoom", "quizOnTop", "progressTracking", "resumePlayback", "contextMenuBlock", "tokenRefresh",
 )  # fmt: skip
 CONTROLS = ("play", "volume", "speed", "captions", "quality", "seek")
 # the events the platform's webhook acts on

@@ -476,6 +476,19 @@ def test_an_apply_sends_the_protection_and_domains_and_never_drm(manager, clock,
     assert states(done.settings_found)["drm_policy"] == "differs"  # shown, not fixed
 
 
+def test_a_library_set_up_with_the_longer_bar_is_put_right_by_an_apply(manager, clock, school, library):
+    features = PLAYER["player_settings"]["features"] | {"shortcuts": True, "featuresModal": True}
+    older = {**GOOD, "player_settings": PLAYER["player_settings"] | {"features": features}}
+    ask(manager, clock, school, "check", 1)
+    done = work(school, (200, {"data": row(library, **older)}))
+    assert {name for name, state in states(done.settings_found).items() if state == "differs"} == {"player_settings"}
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, (200, {"data": row(library, **older)}), (200, {"data": row(library, **GOOD)}))
+    assert ended(done) == ("done", "") and set(states(done.settings_found).values()) == {"same"}
+    changed = Connection.calls[-1][2]["player_settings"]["features"]
+    assert (changed["shortcuts"], changed["featuresModal"], changed["watermark"]) == (False, False, True)
+
+
 def test_an_apply_with_nothing_to_put_right_sends_no_change(manager, clock, school, library):
     ask(manager, clock, school, "apply", 1)
     found = {**GOOD, "allowed_domains": [name.upper() for name in reversed(DOMAINS)]}
@@ -518,10 +531,11 @@ def test_an_answer_about_another_library_or_of_another_shape_is_refused(manager,
 # --- the player -----------------------------------------------------------------------------------------------------
 
 
-def test_the_player_never_lets_a_lecture_out_and_keeps_the_watermark():
+def test_the_player_never_lets_a_lecture_out_keeps_the_watermark_and_shows_a_short_bar():
     options = PLAYER["player_settings"]["features"]
     off = {name for name, on in options.items() if not on}
-    assert off == {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
+    out = {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
+    assert off == out | {"shortcuts", "featuresModal"}
     assert options["watermark"] is True and len(options) == 27  # all of them are named
     assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
 
