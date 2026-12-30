@@ -159,6 +159,7 @@ def test_a_row_says_what_the_feeds_row_says(lead, seller, clock):
             assert datetime.fromisoformat(row.pop("occurred_at")) == datetime.fromisoformat(
                 item["occurred_at"]
             ).replace(microsecond=0)
+            # guard: not-a-secret: compares who logged an action, by id and name
             assert row == {
                 "id": item["id"],
                 "author_id": item["author"],
