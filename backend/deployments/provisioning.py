@@ -45,6 +45,7 @@ from django.utils import timezone
 from accounts import services as accounts
 from audit import services as audit
 from core.security import constant_time_equals
+from envbackup import services as envbackup
 from features.models import SigningKey
 from finance import services as finance
 from fleet import services as fleet
@@ -106,7 +107,7 @@ FAILURE_CODES = (
     "bootstrap_key_expired", "key_unreadable", "host_key_unknown", "auth_refused", "unreachable", "bad_key",
     "not_configured", "invalid_slug", "invalid_from", "invalid_command", "invalid_scripts", "invalid_key",
     "invalid_domain", "invalid_registry_host", "invalid_hooks_base_url", "invalid_features_key",
-    "invalid_recipient", "invalid_contact_email", "invalid_address",
+    "invalid_recipient", "invalid_contact_email", "invalid_address", "invalid_access_keys",
 )  # fmt: skip
 
 
@@ -198,6 +199,14 @@ def _env_problems(server: Server) -> Iterator[Conflict]:
         yield Conflict("The panel has no signing key: the app could not check its features file.", "no_features_key")
 
 
+def _people_problems() -> Iterator[Conflict]:
+    """Owner decisions O4 and O5: somebody can log in to the server, and its secrets can be recovered."""
+    if not fleet.access_keys.any_listed():
+        yield Conflict("Add at least one person's SSH key to Server access first.", "no_access_key")
+    if not envbackup.configured_tag():
+        yield Conflict("Set the company recovery key first: the server's secrets are sealed to it.", "no_recovery_key")
+
+
 def _sites_problems(server: Server) -> Iterator[Conflict]:
     """What the sites and the certificate need (``server-sites.sh``). The domain is asked for by the env files."""
     if server.address and ":" in server.address:
@@ -207,6 +216,7 @@ def _sites_problems(server: Server) -> Iterator[Conflict]:
 
 
 def _step_problems(server: Server) -> Iterator[Conflict]:
+    yield from _people_problems()
     yield from _env_problems(server)
     yield from _sites_problems(server)
 

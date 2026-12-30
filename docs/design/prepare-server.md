@@ -196,7 +196,15 @@ them after the setup, one pull request each. **This section covers the frame the
   Every script may be run again: a second run changes nothing.
 - **`app`** runs `server-app.sh --app-dir /opt/edtech/<slug> --slug <slug> --files <folder>`: the deploy user (uid 1000,
   password locked), the app folder and the release's files. The slug is the only value in the command. Never `--adopt`.
-  No key of a person is installed yet (`--owner-keys`): that comes with the list of people's keys, before `harden`.
+  With `--owner-keys` it adds the people of the **Server access** list to the `deploy` login.
+- **Server access** (owner decision O4; `fleet.access_keys`, `/api/server-access/`): people and their **public** keys, managed with
+  `servers.access.manage` (dangerous, Owners by default) and a step-up. Every change is audited and told to every Owner. A pasted
+  private key, one of the panel's own keys and the company recovery key are refused. The key types are the platform's:
+  ssh-ed25519, ecdsa and RSA from 3072 bits. On the server a line's comment is the row's id, never a name.
+  - **At least one key**, or a prepare is refused, `no_access_key`: hardening closes every other way in.
+  - The panel records which servers a key was sent to, just before it is sent.
+  - **Not possible yet: changing a server that is already prepared.** The platform has no command to add or remove a person's key there.
+    A removed key reaches no new server, and the list keeps showing the servers that still have it until a person removes it by hand.
 - **The files** come from the release's `server_files`: a path, a sha256, a mode and a fixed role for each. They are fetched
   and checked as the scripts are (§2), again in the ssh-worker, and twice on the server (`sha256sum -c`, and the script's own
   check). The panel names no file itself: it accepts the list as signed, in its strict form, and the release's own script knows
@@ -205,9 +213,9 @@ them after the setup, one pull request each. **This section covers the frame the
   the app's `.env` and `backend/.env.prod`. **The database password, the secret key and the health token are made on the
   server and never leave it**; the script prints the names of the keys only. The four values the panel sends are public: the
   client's slug and domain, the panel's active signing key (its public part) and the panel's registry host. Never `--adopt`.
-  - **Sealed copy:** when `ENV_BACKUP_RECIPIENT` is set, its line goes along as `recovery.pub` with `--seal-to`, and the server keeps
-    `/root/edtech-env-<slug>.age`, which only the recovery key's holder can open. The step shows its sha256. When it is not set the
-    files are written without a copy, and `sealed_sha256` is empty. Bringing the copy into the panel's vault is not built yet.
+  - **Sealed copy:** always (owner decision O5). `ENV_BACKUP_RECIPIENT`'s line goes along as `recovery.pub` with `--seal-to`, and the
+    server keeps `/root/edtech-env-<slug>.age`, which only the recovery key's holder can open. The step shows its sha256. Without the
+    key a prepare is refused, `no_recovery_key`. Bringing the copy into the panel's vault is not built yet.
   - **Asked for before anything runs**, for a release that brings the step: `no_domain`, `domain_not_apex` (`www.`, `api.` and
     `dashboard.` are added by the script), `endpoints_not_configured`, `no_features_key`.
   - A second run keeps both files. A changed domain or signing key is therefore **not** written into files that exist.

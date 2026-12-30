@@ -24,7 +24,9 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 GIT_SHA = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")  # the dispatcher's form: no pre-release
-RESERVED = frozenset({"edtech-ops.pub", "SHA256SUMS", "recovery.pub"})  # what the panel writes next to the scripts
+RESERVED = frozenset(
+    {"edtech-ops.pub", "SHA256SUMS", "recovery.pub", "owner-keys.pub"}
+)  # what the panel writes next to the scripts
 REQUIRED = (
     "edtech-ops-setup.sh",
     "deploy.sh",

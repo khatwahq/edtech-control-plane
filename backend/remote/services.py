@@ -634,11 +634,11 @@ def _features_key() -> str:
 
 
 def _env_command(target: _Target) -> tuple[str, dict[str, bytes]]:
-    """The env step's command and what goes next to the scripts: the recovery key's public half, when it is set."""
+    """The env step's command and what goes next to the scripts: the recovery key's public half."""
     recipient = str(getattr(settings, "ENV_BACKUP_RECIPIENT", "") or "").strip()
-    extra = {actions.PREPARE_RECIPIENT: actions.recipient_line(recipient)} if recipient else {}
+    extra = {actions.PREPARE_RECIPIENT: actions.recipient_line(recipient)}
     registry, _hooks = _panel_endpoints()
-    command = actions.prepare_env_command(target.slug, target.domain, _features_key(), registry, seal=bool(extra))
+    command = actions.prepare_env_command(target.slug, target.domain, _features_key(), registry)
     return command, extra
 
 
@@ -680,10 +680,13 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             raise RemoteRefused("no_key")
         try:
             extra: dict[str, bytes] = {}
+            people: list = []
             if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
                 command = actions.prepare_baseline_command()
             elif step == RemoteAction.PREPARE_APP:
                 command = actions.prepare_app_command(target.slug)
+                people = fleet.access_keys.listed_lines()
+                extra = {actions.PREPARE_OWNER_KEYS: actions.owner_key_lines([line for _pk, line in people])}
             elif step == RemoteAction.PREPARE_ENV:
                 command, extra = _env_command(target)
             elif step == RemoteAction.PREPARE_SITES:
@@ -699,6 +702,8 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             stdin = actions.check_prepare_stdin(_tar(scripts, ops_key.public_key, files, extra))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        if people:
+            fleet.access_keys.record_placements(server_id, [pk for pk, _line in people])
         result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=stdin)
     except RemoteRefused as exc:
         _prepare_event(server_id, prepare_id, step, refusal=exc.code, root=True)

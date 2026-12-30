@@ -19,11 +19,12 @@ from deployments import prechecks, provisioning
 from deployments.models import ServerPrepare, ServerPrepareFile, ServerPrepareStage
 from features.models import SigningKey
 from fleet import services as fleet
-from fleet.models import Client, Server, ServerCredential
+from fleet.models import AccessKey, AccessKeyPlacement, Client, Server, ServerCredential
 from releases import github
 from releases import services as releases
 from releases.models import Release
 from remote import actions, prepare_jobs, transport
+from tests.accounts.conftest import make_user
 
 from .conftest import events
 from .test_prepare import (  # noqa: F401  (fixtures: boss, fetched, scan, world)
@@ -70,6 +71,7 @@ REGISTRY, HOOKS = "registry.example.com/edtech", "https://hooks.example.com"
 FEATURES_PUBLIC = "Ab_-" * 10 + "abc"
 CONTACT = "certs@company.example"
 RECOVERY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
+PERSON = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "B" * 42 + "A"
 
 
 def entry(role, **changed) -> dict:
@@ -127,7 +129,10 @@ def apps(world, fetched, settings):  # noqa: F811
     """The world with a release that brings the app files, all served by the faked GitHub, and what the env
     files need."""
     settings.PANEL_REGISTRY_HOST, settings.PANEL_HOOKS_BASE_URL = REGISTRY, HOOKS
-    settings.ENV_BACKUP_RECIPIENT, settings.ACME_CONTACT_EMAIL = "", CONTACT
+    settings.ENV_BACKUP_RECIPIENT, settings.ACME_CONTACT_EMAIL = RECOVERY + " company recovery key", CONTACT
+    AccessKey.objects.create(  # guard: unscoped-ok: test
+        name="Sara", public_line=PERSON, fingerprint="SHA256:" + "p" * 43, added_by=make_user("adder@example.test")[0]
+    )
     SigningKey.objects.create(  # guard: unscoped-ok: test
         state="active", public_key=FEATURES_PUBLIC, fingerprint="sha256:" + "a" * 64, private_nonce=b"n" * 12,
         private_ciphertext=b"c" * 48,
@@ -386,6 +391,41 @@ def test_a_name_the_platform_cannot_use_is_refused_at_the_request(boss, clock, w
     assert "slug_length" in boss.get(url(world)).json()["blockers"]
 
 
+# --- the people who can log in ---------------------------------------------------------------------------------------
+
+
+def test_the_app_step_installs_every_listed_key_and_records_where(boss, clock, apps, scan, fetched, fake):  # noqa: F811
+    key = AccessKey.objects.get()  # guard: unscoped-ok: test
+    gone = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "C" * 42 + "A"
+    AccessKey.objects.create(  # guard: unscoped-ok: test
+        name="Left",
+        public_line=gone,
+        fingerprint="SHA256:" + "g" * 43,
+        added_by=key.added_by,
+        removed_at=timezone.now(),
+    )
+    to_running(boss, clock, apps, scan, fetched)
+    run(fake, apps)
+    assert members(fake.calls[2])["owner-keys.pub"] == f"{PERSON} panel-access-{key.pk}\n".encode()
+    assert not any("owner-keys.pub" in members(call) for call in (fake.calls[1], fake.calls[3], fake.calls[4]))
+    placed = AccessKeyPlacement.objects.values_list("entry_id", "server_id")  # guard: unscoped-ok: test
+    assert list(placed) == [(key.pk, apps.server.pk)]
+
+
+def test_the_list_emptied_meanwhile_stops_the_app_step_before_its_connection(boss, clock, apps, scan, fetched,  # noqa: F811
+                                                                             fake):  # fmt: skip
+    to_running(boss, clock, apps, scan, fetched)
+    AccessKey.objects.update(removed_at=timezone.now())  # guard: unscoped-ok: test
+    row = run(fake, apps)
+    assert row.state == P.FAILED and row.failure_code in ("invalid_access_keys",) and len(fake.calls) == 2
+
+
+def test_a_lost_app_step_still_records_the_keys_it_sent(boss, clock, apps, scan, fetched, fake):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    run(fake, apps, app=outcome([], lost=True))
+    assert AccessKeyPlacement.objects.count() == 1  # guard: unscoped-ok: test
+
+
 # --- the env files ---------------------------------------------------------------------------------------------------
 
 
@@ -399,11 +439,9 @@ def test_the_env_step_sends_public_values_only(boss, clock, apps, scan, fetched,
     row = run(fake, apps)
     assert row.state == P.OK
     call = fake.calls[3]
-    assert call["command"] == actions.prepare_env_command(
-        SLUG, "client-p.example.com", FEATURES_PUBLIC, REGISTRY, seal=False
-    )
+    assert call["command"] == actions.prepare_env_command(SLUG, "client-p.example.com", FEATURES_PUBLIC, REGISTRY)
     sent = members(call)
-    assert not [name for name in sent if name.startswith("files/") or name == "recovery.pub"]
+    assert not [name for name in sent if name.startswith("files/") or name == "owner-keys.pub"]
     shown = boss.get(url(apps)).json()["prepare"]["stages"][1]
     assert shown["name"] == "env" and shown["summary"] == {
         "status": "ok", "exit_code": 0, "changed": 2, "env": "created", "env_prod": "created", "compose_config": "ok",
@@ -414,8 +452,7 @@ def test_the_env_step_sends_public_values_only(boss, clock, apps, scan, fetched,
     assert (finished["env_status"], finished["env_exit"], finished["env_changed"]) == ("ok", 0, 2)
 
 
-def test_the_env_files_are_sealed_to_the_recovery_key_when_it_is_set(boss, clock, apps, scan, fetched, fake, settings):  # noqa: F811
-    settings.ENV_BACKUP_RECIPIENT = RECOVERY + " company recovery key"
+def test_the_env_files_are_sealed_to_the_recovery_key(boss, clock, apps, scan, fetched, fake):  # noqa: F811
     to_running(boss, clock, apps, scan, fetched)
     run(fake, apps, env=outcome([env_line(sealed_sha256="b" * 64)]))
     assert ' --seal-to "$d/recovery.pub" ' in fake.calls[3]["command"]
@@ -427,8 +464,8 @@ def test_the_env_files_are_sealed_to_the_recovery_key_when_it_is_set(boss, clock
 
 def test_a_recovery_key_out_of_form_stops_the_step_before_its_connection(boss, clock, apps, scan, fetched, fake,  # noqa: F811
                                                                          settings):  # fmt: skip
-    settings.ENV_BACKUP_RECIPIENT = "ssh-rsa AAAA"
     to_running(boss, clock, apps, scan, fetched)
+    settings.ENV_BACKUP_RECIPIENT = "ssh-rsa AAAA"  # changed after the start
     row = run(fake, apps)
     assert row.state == P.FAILED and row.failure_code in ("invalid_recipient",) and len(fake.calls) == 3
 
@@ -457,6 +494,8 @@ def test_env_files_that_did_not_end_ok_stop_the_prepare(boss, clock, apps, scan,
         ("no_key", "no_features_key"),
         ("ipv6", "address_not_ipv4"),
         ("no_contact", "no_contact_email"),
+        ("no_person", "no_access_key"),
+        ("no_recovery", "no_recovery_key"),
     ],
 )
 def test_what_the_env_files_need_is_asked_for_before_anything_runs(boss, clock, apps, settings, change, code):  # noqa: F811
@@ -465,6 +504,10 @@ def test_what_the_env_files_need_is_asked_for_before_anything_runs(boss, clock, 
         Client.objects.filter(pk=apps.client.pk).update(domain=domain)
     elif change == "ipv6":
         Server.objects.filter(pk=apps.server.pk).update(address="2001:db8::9")  # guard: unscoped-ok: test
+    elif change == "no_person":
+        AccessKey.objects.update(removed_at=timezone.now())  # guard: unscoped-ok: test
+    elif change == "no_recovery":
+        settings.ENV_BACKUP_RECIPIENT = ""
     elif change == "no_contact":
         settings.ACME_CONTACT_EMAIL = "not an address"
     elif change == "no_registry":

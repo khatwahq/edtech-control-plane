@@ -64,6 +64,7 @@ export const PREPARE_FAILURE_TEXT: Record<string, string> = {
   invalid_hooks_base_url: "The panel's own hooks address is not a value a server accepts.",
   invalid_features_key: "The panel has no active signing key, or it does not have the expected form.",
   invalid_recipient: "The company recovery key set in the panel is not an ssh-ed25519 public key.",
+  invalid_access_keys: "No person is on the Server access list any more, or a key on it is not in the expected form.",
   invalid_contact_email: "The contact address for certificates set in the panel is not a plain email address.",
   invalid_address: "The server's address is not an IPv4 address.",
   invalid_from: "The panel's address for the server key is not a valid address or network.",
