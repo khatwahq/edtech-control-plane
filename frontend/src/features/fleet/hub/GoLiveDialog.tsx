@@ -1,7 +1,8 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -23,7 +24,7 @@ import { type ClientDetail } from "../fleetApi";
 import { type Language, useT } from "@/i18n";
 import { describePurgeCode } from "@/features/deployments/codes";
 import { useNextStep } from "./hubData";
-import { type DemoPurge, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
+import { type DemoPurge, goLiveApi, type GoLiveState, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
 
 /** What each check says, in words (the codes are the backend's `golive.checklist`). */
 const CHECKS: Record<string, string> = {
@@ -45,17 +46,24 @@ const GO_LIVE_TEXT: Record<string, string> = {
   golive_running: "Go live is already running for this client: its servers are removing the demo data.",
   server_busy: "Another deployment or job is running on a server of this client. Wait for it to end.",
   confirmation_mismatch: REFUSAL_TEXT.confirmation_mismatch!,
+  reader_required: "You also need to be able to see clients and servers to take a client live.",
   owner_required: "Only an Owner may go live without an off-site backup.",
   permission_denied: "You do not hold the permission to take this client live.",
 };
 
+/** The part of the go-live query that the window reads; GoLiveButton owns the query, so it goes on when the window closes. */
+interface GoLiveQuery { currentData?: GoLiveState; error?: unknown; isError: boolean; refetch: () => unknown }
+
 /** The refusals about a server's own state and its SSH channel (backend prechecks.check_channel). */
 const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_pinned", "host_hold", "no_ssh_key"]);
+
+/** Where one server is, in words. `purged`: its demo data is gone and it waits for the others before it is marked live. */
+const SERVER_STATE: Record<string, string> = { queued: "Waiting for its turn", purged: "Demo data removed", done: "Done", failed: "Failed" };
 
 const isRunning = (purge: DemoPurge | null | undefined) => purge?.state === "queued" || purge?.state === "running";
 
 /** While the servers remove their demo data (go live has started, the client is not live yet). */
-function PurgeProgress({ purge, tx, onClose }: { purge: DemoPurge; tx: (en: string) => string; onClose: () => void }) {
+function PurgeProgress({ purge, stale, tx, onClose }: { purge: DemoPurge; stale: boolean; tx: (en: string) => string; onClose: () => void }) {
   const { language } = useT();
   return (
     <div className="flex flex-col gap-4" role="status">
@@ -65,10 +73,11 @@ function PurgeProgress({ purge, tx, onClose }: { purge: DemoPurge; tx: (en: stri
         {purge.servers.map((row, index) => (
           <li key={row.server} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
             <span className="font-mono text-[12.5px] text-t1">{row.label}</span>
-            <span className="ms-auto text-t3">{row.failure_code ? describePurgeCode(row.failure_code, language) : tx(row.state === "done" ? "Done" : row.state === "failed" ? "Failed" : "Working")}</span>
+            <span className="ms-auto text-t3">{row.failure_code ? describePurgeCode(row.failure_code, language) : tx(SERVER_STATE[row.state] ?? "Working")}</span>
           </li>
         ))}
       </ul>
+      {stale && <p className="m-0 text-[13px] leading-[1.6] text-warn-text">{tx("The latest state could not be loaded. The panel keeps trying; the work on the servers goes on.")}</p>}
       <DialogFooter><Button type="button" variant="ghost" onClick={onClose}>{tx("Close")}</Button></DialogFooter>
     </div>
   );
@@ -88,14 +97,11 @@ function refusalText(error: unknown, tx: (en: string) => string, language: Langu
  * an Owner alone, with a written reason; the badge on the hub then stays. The server decides every one of these again,
  * and asks for a fresh authenticator code (step-up clients.go_live) when the request is sent.
  */
-function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () => void }) {
+function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state: GoLiveQuery; onClose: () => void }) {
   const tx = useBoardText();
   const { language } = useT();
   const me = useMe();
   const owner = isOwner(me);
-  const [started, setStarted] = useState(false);
-  const [poll, setPoll] = useState(0);
-  const state = useGetGoLiveQuery(client.id, { pollingInterval: poll });
   const [goLive, saving] = useGoLiveMutation();
   const [confirm, setConfirm] = useState("");
   const [day, setDay] = useState("");
@@ -103,6 +109,7 @@ function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () =
   const [reason, setReason] = useState("");
   const [waive, setWaive] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const sending = useRef(false); // a second Enter before the button turns off
 
   const checks = state.currentData?.checklist ?? [];
   const failing = checks.filter((check) => !check.ok);
@@ -116,27 +123,22 @@ function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () =
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || saving.isLoading) return;
+    if (!ready || sending.current) return;
+    sending.current = true;
     setError(null);
     const result = await goLive({
       clientId: client.id, confirm, signed_off_on: day, signoff_note: note.trim(),
       ...(needsWaiver ? { override_reason: reason.trim() } : {}),
     });
+    sending.current = false;
     if (result.error) { setError(result.error); return; }
-    // the server answers 202: go live has only STARTED (the servers remove the demo data first). Live only when the record exists.
-    if (result.data?.record) { toast.success(tx("Client is live")); onClose(); return; }
-    toast.success(tx("Go live started"));
-    setStarted(true);
+    // the server answers 202: go live has only STARTED (the servers remove the demo data first). Live only when the record exists (GoLiveButton watches for it).
+    if (!result.data?.record) toast.success(tx("Go live started"));
   }
 
   const latest = state.currentData?.demo_purge ?? null;
   const running = isRunning(latest);
-  const live = Boolean(state.currentData?.record);
-  // poll while a go-live is running (also when the window is opened in the middle of one); stop when it ends either way
-  useEffect(() => { setPoll(running || (started && !live && latest?.state !== "failed") ? 3000 : 0); }, [running, started, live, latest?.state]);
-  useEffect(() => {
-    if (started && live) { toast.success(tx("Client is live")); onClose(); }
-  }, [started, live]); // eslint-disable-line react-hooks/exhaustive-deps
+  const removed = latest?.servers.some((row) => Object.values(row.deleted ?? {}).some((count) => count > 0));
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -147,12 +149,13 @@ function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () =
             {tx("This moves the client from UAT to Live. It happens once and is recorded in the audit log.")}
           </DialogDescription>
         </DialogHeader>
-        {state.error ? <QueryError title={tx("The checks could not be loaded")} error={state.error} retry={() => state.refetch()} /> : !state.currentData ? <Spinner /> : (
-          running ? <PurgeProgress purge={latest!} tx={tx} onClose={onClose} /> :
+        {state.error && !state.currentData ? <QueryError title={tx("The checks could not be loaded")} error={state.error} retry={() => state.refetch()} /> : !state.currentData ? <Spinner /> : (
+          running ? <PurgeProgress purge={latest!} stale={state.isError} tx={tx} onClose={onClose} /> :
           <form onSubmit={submit} className="flex flex-col gap-4">
             {latest?.state === "failed" && (
               <p role="alert" className="m-0 rounded-lg bg-bad-tint p-3 text-[13px] leading-[1.6] text-bad">
-                {tx("The last go-live stopped: the demo data could not be removed from a server. The client is still in UAT. You can try again.")}
+                {tx("The last go-live stopped. The client is still in UAT, and you can try again.")}
+                {removed && <> {tx("Demo data was already removed from at least one server.")}</>}
                 {latest.failure_code ? <> {describePurgeCode(latest.failure_code, language)}</> : null}
               </p>
             )}
@@ -218,12 +221,26 @@ export function GoLiveButton({ client }: { client: ClientDetail }) {
   const me = useMe();
   const { next } = useNextStep(client.id);
   const [open, setOpen] = useState(false);
+  const [watching, setWatching] = useState(false); // from the first opening on: closing the window does not stop it
+  const [poll, setPoll] = useState(0);
+  const state = useGetGoLiveQuery(client.id, { skip: !watching, pollingInterval: poll });
+  const dispatch = useAppDispatch();
+  const running = isRunning(state.currentData?.demo_purge);
+  const live = Boolean(state.currentData?.record);
+  useEffect(() => { setPoll(running ? 3000 : 0); }, [running]);
+  useEffect(() => {
+    if (!live) return;
+    // the servers finished while this page was open: the header and every list still say UAT
+    toast.success(tx("Client is live"));
+    setOpen(false);
+    dispatch(goLiveApi.util.invalidateTags(["Clients"]));
+  }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
   const allowed = hasPermission(me, "clients.go_live") && serverReaders.some((key) => hasPermission(me, key));
   if (!allowed || client.stage !== "uat" || client.status !== "active") return null;
   return (
     <>
-      <Button variant={next ? "secondary" : "default"} onClick={() => setOpen(true)}>{tx("Go live")}</Button>
-      {open && <GoLiveDialog client={client} onClose={() => setOpen(false)} />}
+      <Button variant={next ? "secondary" : "default"} onClick={() => { setWatching(true); setOpen(true); }}>{tx("Go live")}</Button>
+      {open && <GoLiveDialog client={client} state={state} onClose={() => setOpen(false)} />}
     </>
   );
 }

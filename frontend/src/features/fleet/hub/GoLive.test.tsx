@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, chooseDay, meWith, page } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -19,7 +20,7 @@ const CHECKS = (backup: boolean) => [
 ];
 const STATE = (backup: boolean) => ({ stage: "uat", went_live_at: null, offsite_backup_waived: false, checklist: CHECKS(backup), record: null });
 const RUNNING = { state: "running", failure_code: "", created_at: "2026-12-24T10:00:00Z", finished_at: null, servers: [{ server: "s1", label: "client-a-1", state: "running", failure_code: "" }] };
-const RECORD = { signed_off_on: "2026-12-15", signoff_note: "ok", offsite_backup: true, override_reason: "", actor: "a@x.test", created_at: "2026-12-24T10:05:00Z" };
+const RECORD = { signed_off_on: "2026-12-15", signoff_note: "ok", offsite_backup: "ok", override_reason: "", actor: "a@x.test", created_at: "2026-12-24T10:05:00Z" };
 const ME = (...keys: string[]) => meWith("clients.view", "servers.view", ...keys);
 
 function serve(backup: boolean, client: Partial<ClientDetail> = {}, posted?: (body: unknown) => void) {
@@ -177,7 +178,7 @@ describe("Go live: the button and the form", () => {
     expect(dialog.getByRole("button", { name: "Go live" })).toBeDisabled();
   });
 
-  it.each([["server_busy", "استنى لما تخلص"], ["host_hold", "أقل من ساعة"], ["golive_running", "بتمسح الداتا التجريبية"]])(
+  it.each([["server_busy", "استنى لما تخلص"], ["host_hold", "أقل من ساعة"], ["golive_running", "بتمسح الداتا التجريبية"], ["reader_required", "تشوف العملاء والسيرفرات"]])(
     "the refusal %s reads in Arabic", async (code, text) => {
       const user = userEvent.setup();
       renderApp("/clients/c1", { ...ME("clients.go_live"), language: "ar" }, async (request, url) => (
@@ -255,4 +256,81 @@ describe("Go live: the demo data", () => {
     expect(await dialog.findByText("Removing the demo data from the client's servers…")).toBeVisible();
     expect(dialog.queryByLabelText(/Type the client's slug/)).toBeNull();
   });
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** A go-live that runs for `runs` answers, then ends as `end`; the client itself turns Live with the record. */
+  function serveRun(end: object, runs = 1, from: object = STATE(true)) {
+    let posts = 0; let gets = 0; let live = false;
+    const handler = async (request: Request, url: URL) => {
+      if (url.pathname === "/api/clients/c1/") return Response.json({ ...CLIENT, stage: live ? "live" : "uat" });
+      if (url.pathname !== "/api/clients/c1/go-live/") return serve(true)(request, url);
+      if (request.method === "POST") { posts += 1; return Response.json({ ...STATE(true), demo_purge: RUNNING }, { status: 202 }); }
+      if (!posts && !("demo_purge" in from && (from.demo_purge as { state: string }).state === "running")) return Response.json(from);
+      gets += 1;
+      if (gets <= runs) return Response.json({ ...STATE(true), demo_purge: RUNNING });
+      live = "record" in end && end.record !== null;
+      return Response.json(end);
+    };
+    return { handler, posts: () => posts };
+  }
+  const LIVE = { ...STATE(true), stage: "live", went_live_at: "2026-12-24T10:05:00Z", checklist: [], record: RECORD, demo_purge: { ...RUNNING, state: "done" } };
+
+  it("when it ends, the page itself says Live and the button is gone, also when the window was closed meanwhile", async () => {
+    const user = userEvent.setup();
+    const told = vi.spyOn(toast, "success");
+    renderApp("/clients/c1", ME("clients.go_live"), serveRun(LIVE).handler);
+    await openAndSubmit(user);
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("Removing the demo data from the client's servers…");
+    await user.click(dialog.getAllByRole("button", { name: "Close" })[0]!);
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Go live" })).toBeNull(), { timeout: 10000 });
+    expect(told.mock.calls.filter(([text]) => text === "Client is live")).toHaveLength(1);
+    expect(screen.queryByText("UAT")).toBeNull();
+  }, 20000);
+
+  it("opened in the middle by another person, the end is told too", async () => {
+    const user = userEvent.setup();
+    const told = vi.spyOn(toast, "success");
+    renderApp("/clients/c1", ME("clients.go_live"), serveRun(LIVE, 1, { ...STATE(true), demo_purge: RUNNING }).handler);
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    await vi.waitFor(() => expect(told).toHaveBeenCalledWith("Client is live"), { timeout: 10000 });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }, 20000);
+
+  it("a run that failed after the removal says that the data is gone, never that it could not be removed", async () => {
+    const user = userEvent.setup();
+    const failed = { ...RUNNING, state: "failed", failure_code: "offsite_backup_missing", servers: [{ ...RUNNING.servers[0], state: "done", deleted: { "accounts.user": 12 } }] };
+    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_purge: failed }).handler);
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Demo data was already removed from at least one server.");
+    expect(alert).not.toHaveTextContent(/could not be removed/);
+  });
+
+  it("a second try after a failure is sent once: the progress takes the form's place with the answer", async () => {
+    const user = userEvent.setup();
+    const failed = { ...STATE(true), demo_purge: { ...RUNNING, state: "failed", failure_code: "timeout" } };
+    const run = serveRun(LIVE, 50, failed);
+    renderApp("/clients/c1", ME("clients.go_live"), run.handler);
+    await openAndSubmit(user);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("Removing the demo data from the client's servers…")).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Go live" })).toBeNull();
+    expect(run.posts()).toBe(1);
+  });
+
+  it("a state that could not be loaded again keeps the progress and says so", async () => {
+    const user = userEvent.setup();
+    let gets = 0;
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => {
+      if (url.pathname !== "/api/clients/c1/go-live/") return serve(true)(request, url);
+      gets += 1;
+      return gets === 1 ? Response.json({ ...STATE(true), demo_purge: RUNNING }) : apiError(500, "server_error");
+    });
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText(/The latest state could not be loaded/, {}, { timeout: 10000 })).toBeVisible();
+    expect(dialog.getByText("client-a-1")).toBeVisible();
+  }, 15000);
 });

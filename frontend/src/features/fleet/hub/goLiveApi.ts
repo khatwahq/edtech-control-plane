@@ -15,7 +15,8 @@ export interface DemoPurge {
   failure_code: string;
   created_at: string;
   finished_at: string | null;
-  servers: { server: string; label: string; state: string; failure_code: string }[];
+  /** `deleted`: what the server says it removed, by model (empty when nothing was, or when its answer was lost). */
+  servers: { server: string; label: string; state: string; failure_code: string; deleted?: Record<string, number> }[];
 }
 
 export interface GoLiveState {
@@ -25,7 +26,7 @@ export interface GoLiveState {
   checklist: GoLiveCheck[];
   /** The latest demo-data purge of this client's go-live, or null if none was asked. */
   demo_purge?: DemoPurge | null;
-  record: { signed_off_on: string; signoff_note: string; offsite_backup: boolean; override_reason: string; actor: string; created_at: string } | null;
+  record: { signed_off_on: string; signoff_note: string; offsite_backup: string; override_reason: string; actor: string; created_at: string } | null;
 }
 
 export interface GoLiveInput { confirm: string; signed_off_on: string; signoff_note: string; override_reason?: string }
@@ -41,6 +42,11 @@ export const goLiveApi = api.injectEndpoints({
     goLive: build.mutation<GoLiveState, { clientId: string } & GoLiveInput>({
       query: ({ clientId, ...body }) => ({ url: `clients/${encodeURIComponent(clientId)}/go-live/`, method: "POST", body }),
       extraOptions: { silent: true },
+      // the 202 already says that it runs: the form gives way to the progress at once, so nobody can send it twice
+      async onQueryStarted({ clientId }, { dispatch, queryFulfilled }) {
+        const answer = await queryFulfilled.catch(() => null);
+        if (answer) dispatch(goLiveApi.util.upsertQueryData("getGoLive", clientId, answer.data));
+      },
       invalidatesTags: ["Clients", "Servers"],
     }),
   }),
