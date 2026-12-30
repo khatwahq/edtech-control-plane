@@ -2,6 +2,8 @@ import { KeyRound, Plus, TriangleAlert } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 
+import { SettingsFrame } from "@/components/crm/SettingsFrame";
+import { SERVER_ACCESS_PATH } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
@@ -92,7 +94,7 @@ function Row({ row }: { row: AccessKey }) {
       <span role="cell" className={`${WIDE} text-[13px] leading-[1.6] text-t2`}>{added}</span>
       <span role="cell" className={`${WIDE} flex flex-col items-start gap-0.5`}>{on}</span>
       <span role="cell">
-        <ConfirmAction trigger={fill("Remove · control")} danger title={fill("Remove the key of {name}?", { name: row.name })} confirmLabel={fill("Remove the key")} version={0} describe={(error) => fill(failure(error))}
+        <ConfirmAction trigger={fill("Remove · section")} danger title={fill("Remove the key of {name}?", { name: row.name })} confirmLabel={fill("Remove the key")} version={0} describe={(error) => fill(failure(error))}
           success={fill("{name}'s key is off the list.", { name: row.name })} run={() => remove(row.id)}
           description={row.servers.length
             ? fill("Servers prepared from now on will not have it. But it STAYS on these servers until someone deletes it there by hand: {servers}.", { servers: left })
@@ -137,12 +139,7 @@ export function ServerAccessPage() {
   const fill = useFilledBoardText();
   const { currentData: data, error, refetch } = useGetServerAccessQuery();
   return (
-    <section className="container flex min-w-0 flex-col gap-6 [line-height:normal]">
-      <div className="flex flex-wrap items-center gap-3.5">
-        <h1 className="m-0 text-[28px] font-semibold leading-[1.3] text-t1 en:tracking-[-0.03em] ar:text-[26px]">{fill("Server access (SSH)")}</h1>
-        {data && <Mono className="text-[14px] text-t3">{data.keys.length}</Mono>}
-        {data && data.keys.length > 0 && <span className="ms-auto"><AddKey /></span>}
-      </div>
+    <SettingsFrame at={SERVER_ACCESS_PATH} title={fill("Server access (SSH)")} sub={data && <Mono>{data.keys.length}</Mono>} action={data && data.keys.length > 0 && <AddKey />}>
       <div className="flex flex-col gap-1 rounded-xl bg-soft px-4 py-3.5 text-[13px] leading-[1.65] text-t2">
         <p className="m-0 font-semibold text-t1">{fill("For emergencies only. Daily work is done with the panel's buttons.")}</p>
         <p className="m-0">{fill("Each server prepared from now on lets these people in. At least one key must be here, or Prepare does not start. A server prepared earlier does not change.")}</p>
@@ -159,6 +156,6 @@ export function ServerAccessPage() {
           {data.removed.length > 0 && <StillThere rows={data.removed} />}
         </>
       )}
-    </section>
+    </SettingsFrame>
   );
 }
