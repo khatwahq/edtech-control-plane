@@ -94,6 +94,7 @@ from . import approval, delivery, exitmap, prechecks
 from . import endpoints as endpoints  # GAP 15: the ssh-worker's way in, remote.endpoint_jobs
 from . import provisioning as prepare  # noqa: F401  (GAP 4: the ssh-worker's way in, remote.prepare_jobs)
 from . import purge as purge  # go-live's demo purge: the ssh-worker's way in, remote.purge_jobs
+from . import ssh_keys as server_keys  # noqa: F401  (the same, for a server's two SSH keys)
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
 from .models import DeployEvent, DeployJob, Deployment, DeploymentStep, FeatureDelivery
 

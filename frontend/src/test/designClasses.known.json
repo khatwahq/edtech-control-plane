@@ -361,35 +361,6 @@
   "text-gray-600": 1,
   "text-muted-foreground": 3
  },
- "features/finance/ConflictPage.tsx": {
-  "bg-amber-100": 3,
-  "bg-amber-50": 6,
-  "bg-gray-300": 1,
-  "bg-gray-50": 2,
-  "bg-green-100": 3,
-  "bg-red-50": 1,
-  "bg-white": 3,
-  "border-amber-200": 5,
-  "border-gray-100": 1,
-  "border-gray-200": 1,
-  "border-green-200": 1,
-  "border-red-200": 1,
-  "mr-1": 2,
-  "text-amber-500": 1,
-  "text-amber-600": 3,
-  "text-amber-700": 2,
-  "text-amber-800": 3,
-  "text-gray-400": 2,
-  "text-gray-500": 7,
-  "text-gray-600": 3,
-  "text-gray-700": 1,
-  "text-gray-900": 3,
-  "text-green-600": 1,
-  "text-green-800": 1,
-  "text-red-700": 1,
-  "text-white": 1,
-  "text-yellow-500": 1
- },
  "features/finance/FinanceSettingsPage.tsx": {
   "bg-white": 1,
   "border-gray-100": 1,
@@ -423,11 +394,6 @@
   "text-white": 1
  },
  "features/finance/ServerTabs.tsx": {
-  "text-muted-foreground": 3
- },
- "features/finance/Terms.tsx": {
-  "border-gray-200": 1,
-  "text-foreground": 1,
   "text-muted-foreground": 3
  },
  "features/finance/Transactions.tsx": {

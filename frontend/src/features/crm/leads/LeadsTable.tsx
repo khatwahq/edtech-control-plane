@@ -37,6 +37,9 @@ export interface LeadsTableProps {
   footer: ReactNode;
 }
 
+/** One line of typed text, cut at its own end: it stays at the column's start edge, and a Latin name in Arabic keeps its beginning. */
+const Cut = ({ text }: { text: string | null | undefined }) => <span className="flex text-[12px] text-t2">{text ? <span dir="auto" className="min-w-0 truncate">{text}</span> : "—"}</span>;
+
 /** The table moves under the mouse, as the board draws it; the wheel, a finger and the keyboard scroll it as usual. */
 function useDragScroll() {
   const drag = useRef<{ x: number; left: number } | null>(null);
@@ -81,8 +84,8 @@ export function LeadsTable(props: LeadsTableProps) {
       case "said": return <LeadSaid prospect={row} />;
       case "priority": return <LeadPriority prospect={row} />;
       case "owner": return <LeadOwner prospect={row} />;
-      case "source": { const source = sources?.find((one) => one.slug === row.source); return <span className="block truncate text-[12px] text-t2">{row.source ? tx(source?.name ?? row.source) : "—"}</span>; }
-      case "subject": return <span className="block truncate text-[12px] text-t2">{row.subject ? <span dir="auto">{row.subject}</span> : "—"}</span>;
+      case "source": { const source = sources?.find((one) => one.slug === row.source); return <Cut text={row.source && tx(source?.name ?? row.source)} />; }
+      case "subject": return <Cut text={row.subject} />;
       case "created": return <LeadCreated prospect={row} />;
     }
   };
