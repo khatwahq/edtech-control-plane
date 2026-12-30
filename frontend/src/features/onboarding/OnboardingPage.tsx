@@ -24,11 +24,9 @@ function Mark({ done, open }: { done: boolean; open: boolean }) {
   return <span aria-hidden="true" className={cn("flex size-5 flex-none items-center justify-center rounded-full", open ? "border-2 border-primary" : "border-[1.5px] border-line-panel")}>{open && <span className="size-2 rounded-full bg-primary" />}</span>;
 }
 
-function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: number; onOpen: (key: string) => void }) {
+function StepList({ steps, done, total, open, onOpen }: { steps: OnboardingStep[]; done: number; total: number; open: number; onOpen: (key: string) => void }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
-  const must = steps.filter((step) => !step.optional);
-  const done = must.filter((step) => step.state === "done").length;
   // on a narrow screen the steps are one row: bring the open one into it, never moving the page
   const row = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -37,7 +35,7 @@ function StepList({ steps, open, onOpen }: { steps: OnboardingStep[]; open: numb
   }, [open]);
   return (
     <nav aria-label={tx("Wizard steps")} className="min-w-0 max-w-full rounded-xl border border-line p-2.5 min-[1100px]:w-[300px] min-[1100px]:flex-none">
-      <p className="m-0 px-3 pb-2.5 pt-2 text-[12.5px] font-medium text-t3">{fill("Setting up the client · {done} of {total} done", { done, total: must.length })}</p>
+      <p className="m-0 px-3 pb-2.5 pt-2 text-[12.5px] font-medium text-t3">{fill("Setting up the client · {done} of {total} done", { done, total })}</p>
       <ol ref={row} className="relative m-0 flex list-none gap-0.5 overflow-x-auto p-0 min-[1100px]:flex-col">
         {steps.map((step, index) => {
           const words = wordsOf(step);
@@ -120,10 +118,10 @@ function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft
   const before = steps[open - 1], after = steps[open + 1];
   return (
     <div className="flex flex-col items-stretch gap-6 min-[1100px]:flex-row min-[1100px]:items-start">
-      <StepList steps={steps} open={open} onOpen={(key) => void go(key)} />
+      <StepList steps={steps} done={detail.steps_done} total={detail.steps_total} open={open} onOpen={(key) => void go(key)} />
       <section aria-labelledby="wizard-step" className="flex min-w-0 flex-1 flex-col gap-5 rounded-xl border border-line p-6 max-[640px]:p-4">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] text-t3">{step.optional ? tx("Optional step") : fill("Step {n} of {total}", { n: step.number ?? open + 1, total: step.number == null ? steps.length : detail.steps_total })}</span>
+          <span className="text-[12.5px] text-t3">{step.optional ? tx("Optional step") : fill("Step {n} of {total}", { n: step.number ?? open + 1, total: detail.steps_total })}</span>
           <h2 id="wizard-step" ref={heading} tabIndex={-1} className="m-0 text-[20px] font-semibold text-t1 outline-none en:tracking-[-0.02em]">{tx(words.title)}</h2>
         </div>
         <div className="flex flex-col gap-3.5 rounded-xl bg-soft p-4"><Explain title={tx("What happens")}>{tx(words.happens)}</Explain>{words.todo && <Explain title={tx("What you do")}>{tx(words.todo)}</Explain>}</div>
