@@ -63,6 +63,7 @@ const messages: Record<string, string> = {
   session_expired: sessionEnded,
   not_authenticated: sessionEnded,
   currency_not_listed: "Choose a currency from the list in Settings, Catalogs.", // backend core/currencies.py
+  currency_of_totals: "Every total is in EGP: it stays on the list, with its code.",
 };
 
 export function describeApiError(error: unknown): string {

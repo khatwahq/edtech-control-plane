@@ -22,6 +22,7 @@ from collections.abc import Callable
 
 from rest_framework import exceptions, status
 
+TOTALS = "EGP"  # what the panel converts every total to: a rate has to name it, so it is never hidden
 CODE = "currency_not_listed"
 MESSAGE = "Choose a currency from the list in Settings, Catalogs."
 

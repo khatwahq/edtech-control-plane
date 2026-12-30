@@ -2014,6 +2014,7 @@ and GBP); the other lists start empty.
   with its provider.
 - **One default** among the providers, one among the OS images, one among the currencies, and one among each provider's regions and plans; never a hidden one
   (409 `default_hidden`). A new default clears the old one.
+- **EGP is never hidden or renamed** (409 `currency_of_totals`): every total is in it, and a rate has to name it.
 - **Servers are not changed.** A server keeps its own text and specs. The use count compares that text with the names,
   whatever the case and spaces, archived servers left out: the provider; provider and region; provider and plan; the OS. After
   a rename, servers with the old name are no longer counted.

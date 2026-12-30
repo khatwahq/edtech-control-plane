@@ -86,6 +86,18 @@ def test_signed_out_gets_nothing(client, db):
 # --- the codes --------------------------------------------------------------------------------------------------------
 
 
+def test_the_currency_of_every_total_is_never_hidden_or_renamed(manager):
+    """Without it no expense in another currency could name its rate."""
+    now = by_name(manager)
+    if now["EGP"]["is_default"]:
+        assert edit(manager, "currencies", now["USD"], is_default=True).status_code == 200
+        now = by_name(manager)
+    refused(edit(manager, "currencies", now["EGP"], is_active=False), 409, "currency_of_totals")
+    refused(edit(manager, "currencies", now["EGP"], name="GEL"), 409, "currency_of_totals")
+    assert by_name(manager)["EGP"] == now["EGP"]
+    assert edit(manager, "currencies", now["EGP"], is_default=True).status_code == 200
+
+
 def test_add_edit_order_default_and_audit(manager):
     added = add(manager, "currencies", name=" CHF ", is_default=True)
     assert (added["name"], added["order"], added["servers"]) == ("CHF", 70, None)
