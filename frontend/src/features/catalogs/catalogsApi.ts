@@ -3,6 +3,9 @@ import { api } from "@/lib/api/api";
 /** The lists of Settings, Catalogs (GET /api/catalogs/, hidden entries included). */
 export type CatalogList = "providers" | "regions" | "plans" | "os_images";
 
+/** The lists whose entry is masculine in Arabic (a provider, an operating system): their words agree with it. */
+export const MASCULINE: ReadonlySet<CatalogList> = new Set(["providers", "os_images"]);
+
 export interface CatalogEntry {
   id: string;
   name: string;
