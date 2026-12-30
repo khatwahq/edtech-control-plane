@@ -36,7 +36,7 @@ export interface LibraryJob {
   settings: LibrarySetting[];
   created_at: string;
   finished_at: string | null;
-  /** Whether the test message was asked for at the service; null or absent: this job was not to ask. */
+  /** Whether the test message was asked for at the service; null: this job was not to ask, or no readable answer says; absent: an older API. */
   test_sent?: boolean | null;
 }
 
@@ -55,8 +55,13 @@ export interface VideoLibrary {
 
 const path = (clientId: string, rest: string) => `video/clients/${encodeURIComponent(clientId)}/library/${rest}`;
 /** Refusals that mean the page is behind: it is read again. */
-const BEHIND = ["stale_version", "job_active", "already_linked", "not_linked", "client_archived"];
-const isBehind = (error: unknown) => BEHIND.includes((error as { code?: string } | undefined)?.code ?? "");
+const BEHIND = ["stale_version", "job_active", "already_linked", "not_linked"];
+/** What a request changes: the library; also when the page is behind; and the client too when it turns out to be archived. */
+const changes = (_result: unknown, error: unknown): ("VideoLibrary" | "Clients")[] => {
+  const code = (error as { code?: string } | undefined)?.code ?? "";
+  if (code === "client_archived") return ["VideoLibrary", "Clients"];
+  return !error || BEHIND.includes(code) ? ["VideoLibrary"] : [];
+};
 
 export const videoApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -68,13 +73,13 @@ export const videoApi = api.injectEndpoints({
     requestLibraryJob: build.mutation<VideoLibrary, { clientId: string; action: LibraryAction; version: number }>({
       query: ({ clientId, action, version }) => ({ url: path(clientId, `${action}/`), method: "POST", body: { version } }),
       extraOptions: { silent: true },
-      invalidatesTags: (_result, error) => (!error || isBehind(error) ? ["VideoLibrary"] : []),
+      invalidatesTags: changes,
     }),
     /** Links a library that is already at the service, after a person decided that it is this client's. */
     linkLibrary: build.mutation<unknown, { clientId: string; libraryId: string; version: number }>({
       query: ({ clientId, libraryId, version }) => ({ url: path(clientId, ""), method: "PUT", body: { library_id: libraryId, version } }),
       extraOptions: { silent: true },
-      invalidatesTags: (_result, error) => (!error || isBehind(error) ? ["VideoLibrary"] : []),
+      invalidatesTags: changes,
     }),
   }),
 });

@@ -1,4 +1,4 @@
-import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -283,14 +283,125 @@ describe("The client's video library: how a request ended", () => {
     expect(box.queryByRole("button", { name: "Link this library" })).toBeNull();
   });
 
+  const ENDS = {
+    en: { title: "Video library (VStream)", connect: "Connect", again: "Connect again", apply: "Apply settings", link: "Link this library", right: "Every setting is as it should be" },
+    ar: { title: "مكتبة الفيديو (VStream)", connect: "وصّل", again: "وصّل تاني", apply: "طبّق الإعدادات", link: "اربط المكتبة دي", right: "كل الإعدادات مظبوطة" },
+  };
+  const plain = (box: ReturnType<typeof within>, text: RegExp) => box.getByText((_text: string, element: Element | null) => element?.tagName === "P" && text.test((element.textContent ?? "").replace(/[\u2068\u2069]/g, "")));
+
   it.each([
-    ["drm_changed", false, /DRM costs money: check them in VStream\. The test message was not sent either\.$/],
-    ["not_applied", null, /press Apply settings again\.$/],
-    ["not_applied", undefined, /press Apply settings again\.$/],
-    ["test_not_sent", false, /the test message was not sent\. Press Connect again\.$/],
-  ])("%s with test_sent %s says what went wrong, and the message only when it is a second thing", async (failure_code, test_sent, text) => {
-    open(serve([{ ...LINKED, job: job({ action: "connect", state: "failed", failure_code, ...(test_sent === undefined ? {} : { test_sent }) }) }]));
-    expect((await card()).getByText(text)).toBeVisible();
+    ["en", "drm_changed", false, /check them in VStream\. The test message was not sent either\.$/],
+    ["en", "drm_changed", null, /check them in VStream\. The test message may have been sent: VStream's answer about it could not be read\.$/],
+    ["en", "drm_changed", true, /check them in VStream\.$/],
+    ["en", "drm_changed", undefined, /check them in VStream\.$/],
+    ["en", "not_applied", false, /then press Apply settings\. The test message was not sent either\. Once the settings are right, press BUTTON: only that asks for a test message\.$/],
+    ["en", "not_applied", null, /The test message may have been sent.* press BUTTON: only that asks/],
+    ["en", "not_applied", true, /then press Apply settings\. Once the settings are right, press BUTTON: only that/],
+    ["en", "test_not_sent", false, /the test message was not sent\. Press BUTTON\.$/],
+    ["en", "test_unsure", null, /it may have been sent\. Check it on the client's platform, and press BUTTON if it is not there\.$/],
+    ["ar", "drm_changed", null, /ممكن تكون رسالة التجربة اتبعتت: رد VStream عليها مكانش مفهوم\.$/],
+    ["ar", "not_applied", false, /دوس «طبّق الإعدادات»\. كمان رسالة التجربة متبعتتش\. بعد ما الإعدادات تتظبط، دوس «BUTTON»: ده بس/],
+    ["ar", "test_not_sent", false, /رسالة التجربة متبعتتش\. دوس «BUTTON»\.$/],
+    ["ar", "test_unsure", null, /فممكن تكون اتبعتت\. .*دوس «BUTTON»\.$/],
+  ] as const)("(%s) a connect that ended with %s, test_sent %s, says what became of each, and names the button that is there", async (language, failure_code, test_sent, text) => {
+    const words = ENDS[language];
+    for (const [connected_at, name] of [[null, words.connect], ["2026-12-29T10:00:00Z", words.again]] as const) {
+      open(serve([{ ...LINKED, connected_at, job: job({ action: "connect", state: "failed", failure_code, ...(test_sent === undefined ? {} : { test_sent }) }) }]), MANAGE, language);
+      const box = await card(words.title);
+      expect(box.getByRole("button", { name })).toBeEnabled();
+      expect(plain(box, new RegExp(text.source.replace("BUTTON", name)))).toBeVisible();
+      cleanup();
+    }
+  });
+
+  it.each([
+    ["en", /VStream refused the panel's account .* cannot help until the account is fixed on the panel's server\.$/, /press connect/i],
+    ["ar", /رفض حساب البانل .* قبل ما الحساب يتصلّح على سيرفر البانل\.$/, /دوس «/],
+  ] as const)("(%s) a refused account is not answered by connecting again", async (language, text, advice) => {
+    open(serve([{ ...LINKED, job: job({ action: "connect", state: "failed", failure_code: "test_refused", test_sent: false }) }]), MANAGE, language);
+    const box = await card(ENDS[language].title);
+    expect(plain(box, text)).toBeVisible();
+    expect(box.queryByText(advice)).toBeNull();
+  });
+
+  it.each([
+    ["en", "library_of_another", /linked to another client in the panel\. No second one was made/],
+    ["ar", "library_of_another", /مربوطة بعميل تاني في البانل\. معملناش واحدة تانية/],
+    ["en", "created_not_linked", /belongs to another client in the panel/],
+    ["ar", "created_not_linked", /مربوطة بعميل تاني في البانل/],
+  ] as const)("(%s) %s: another client's library is not offered, and its settings are not told as this client's", async (language, failure_code, text) => {
+    open(serve([{ ...NONE, job: job({ state: "failed", failure_code, library_id: null, settings: GUARDED }) }]), MANAGE, language);
+    const box = await card(ENDS[language].title);
+    expect(plain(box, text)).toBeVisible();
+    expect(box.queryByRole("button", { name: ENDS[language].link })).toBeNull();
+    expect(box.queryByText(ENDS[language].right)).toBeNull();
+    expect(box.queryByText(/more than one with this name|أكتر من واحدة بالاسم/)).toBeNull();
+  });
+
+  it.each([["en", "The work stopped before its end. Press Check settings to try again."], ["ar", "الشغل وقف قبل ما يخلص. دوس «راجع الإعدادات» علشان تجرّب تاني."]] as const)("(%s) a check that was lost says to try again", async (language, text) => {
+    open(serve([{ ...LINKED, job: job({ action: "check", state: "failed", failure_code: "worker_lost" }) }]), MANAGE, language);
+    expect((await card(ENDS[language].title)).getByText(text)).toBeVisible();
+  });
+
+  /** The client is archived by someone else from the moment `archive` is called. */
+  function archivable(served: ReturnType<typeof serve>) {
+    let archived = false;
+    return { archive: () => { archived = true; }, sent: served.sent, handler: async (request: Request, url: URL) =>
+      url.pathname === "/api/clients/c1/" ? Response.json({ ...CLIENT, status: archived ? "archived" : "active" }) : served.handler(request, url) };
+  }
+
+  it.each([
+    ["en", "Check settings", "The client is archived. Nothing was sent.", LINKED],
+    ["ar", "راجع الإعدادات", "العميل ده متأرشف. مفيش حاجة اتبعتت.", LINKED],
+    ["en", "Link this library", "The client is archived. Nothing was sent.", { ...NONE, job: job({ state: "failed", failure_code: "library_exists" }) }],
+  ] as const)("(%s) %s on a client archived meanwhile says so, and the buttons go", async (language, name, text, library) => {
+    const user = userEvent.setup();
+    const served = archivable(serve([library], { write: () => { served.archive(); return apiError(409, "client_archived"); } }));
+    open(served, MANAGE, language);
+    const box = await card(ENDS[language].title);
+    await user.click(box.getByRole("button", { name }));
+    if (name === "Link this library") await confirm(user);
+    expect(await box.findByText(text)).toBeVisible();
+    await waitFor(() => expect(box.queryAllByRole("button").filter((item) => item.tagName === "BUTTON" && !item.title)).toEqual([]));
+  });
+
+  it.each([["en", "The client was archived before it started. Nothing was sent."], ["ar", "العميل اتأرشف قبل ما يبدأ. مفيش حاجة اتبعتت."]] as const)("(%s) a client archived while the request waited: said in words, and the buttons go", async (language, text) => {
+    const reads = serve([{ ...LINKED, job: job({ action: "apply", state: "queued", finished_at: null }) }, { ...LINKED, job: job({ action: "apply", state: "failed", failure_code: "client_archived" }) }]);
+    const served = archivable(reads);
+    const { fetch } = open(served, MANAGE, language);
+    const box = await card(ENDS[language].title);
+    expect(box.getByRole("button", { name: ENDS[language].apply })).toBeDisabled();
+    served.archive();
+    expect(await box.findByText(text, undefined, { timeout: 9000 })).toBeVisible();
+    await waitFor(() => expect(box.queryAllByRole("button")).toEqual([]));
+    const asked = requestsOf(fetch).length;
+    await new Promise((done) => setTimeout(done, 300));
+    expect(requestsOf(fetch)).toHaveLength(asked); // read again once, not in a circle
+  }, 20_000);
+
+  it("a read that failed is asked again when the person comes back to the tab", async () => {
+    const { router } = open(serve([LINKED, apiError(500, "server_error"), LINKED]));
+    await card();
+    const go = (tab: string) => act(() => router.navigate(`/clients/c1?tab=${tab}`));
+    await go("overview");
+    await go("platform");
+    expect(await (await card()).findByRole("button", { name: "Try again" })).toBeVisible();
+    await go("overview");
+    await go("platform");
+    expect(await screen.findByText(COMMAND)).toBeVisible();
+  });
+
+  it.each([
+    ["en", "Play, AirPlay, Picture in picture", "Put right: Address that gets the messages, Messages to the platform, Kinds of messages."],
+    ["ar", "تشغيل، AirPlay، صورة داخل صورة", "اتظبط: عنوان استقبال الرسايل، الرسايل للمنصة، أنواع الرسايل."],
+  ] as const)("(%s) names the buttons of the bar in the page's own letters, and each webhook setting by a name that stands alone", async (language, buttons, right) => {
+    const hooks = ["webhook_url", "webhook_enabled", "webhook_events"].map((name) => setting({ name, group: "webhook", applied: true }));
+    const bar = setting({ name: "player_settings", group: "player", wanted: { controls: ["play"] }, found: { controls: ["play", "airplay", "pip"] }, state: "differs", applied: true });
+    open(serve([{ ...LINKED, job: job({ action: "connect", settings: [bar, ...hooks], settings_before: hooks.map((row) => ({ ...row, state: "differs" as const })) }) }]), MANAGE, language);
+    const box = await card(ENDS[language].title);
+    expect(plain(box, new RegExp(right.replace(".", "\\.") + "$"))).toBeVisible();
+    const list = box.getByText((_text, element) => element?.tagName === "SPAN" && element.children.length === 0 && (element.textContent ?? "").endsWith(buttons));
+    expect(list.closest("bdi, code")).toBeNull(); // those are in the fixed-width font
   });
 
   it("a code this page does not know is still a failure", async () => {
@@ -326,7 +437,7 @@ describe("The client's video library: how a request ended", () => {
     expect(pip).toHaveTextContent("In VStream: On");
     expect(box.queryByText("Notes")).toBeNull(); // the same on both sides
     expect(box.getByText("Not reported")).toBeVisible();
-    expect(box.getByText("Put right: Signed links only, Player settings from.")).toBeVisible();
+    expect(box.getByText("Put right: Signed links only, Source of the player settings.")).toBeVisible();
     expect(box.getAllByText("The panel only shows this one. Change it in VStream.")).toHaveLength(1);
   });
 });

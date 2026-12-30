@@ -9,13 +9,19 @@ export const STATE_TEXT: Record<LibraryJob["state"], string> = {
   queued: "Waiting · state", running: "Running · state", done: "Done · state", failed: "Failed", unknown: "Not sure",
 };
 
-/** Why a job ended without doing what was asked (backend video/library_jobs.py, remote/vstream.py). */
+/**
+ * Why a job ended without doing what was asked (backend video/library_jobs.py, remote/vstream.py). `{button}` is the name
+ * of step 4's button at that moment: "Connect", or "Connect again" once a connect went right.
+ */
 export const FAILURE_TEXT: Record<string, string> = {
   library_exists: "VStream already has a library with this client's name, so no second one was made.",
+  library_of_another: "VStream has a library with this client's name, but it is linked to another client in the panel. No second one was made. Look at both clients before going on.",
   created_not_set_up: "The library was made and linked, but its player settings are not confirmed. Press Apply settings.",
   created_not_linked: "The library that was made belongs to another client in the panel. Look at both clients before going on.",
-  test_not_sent: "The settings are in place, but the test message was not sent. Press Connect again.",
-  not_applied: "VStream answered, but some settings are still different. Look at the list, then press Apply settings again.",
+  test_not_sent: "The settings are in place, but the test message was not sent. Press {button}.",
+  test_refused: "The settings are in place, but VStream refused the panel's account when asked for the test message. Connecting again cannot help until the account is fixed on the panel's server.",
+  test_unsure: "The settings are in place. VStream's answer about the test message could not be read, so it may have been sent. Check it on the client's platform, and press {button} if it is not there.",
+  not_applied: "VStream answered, but some settings are still different. Look at the list, then press Apply settings.",
   drm_changed: "The DRM settings changed at VStream without the panel asking. DRM costs money: check them in VStream.",
   not_configured: "The panel has no VStream account set up yet. Nothing was sent.",
   unauthorized: "VStream refused the panel's account. It has to be fixed on the panel's server.",
@@ -25,11 +31,11 @@ export const FAILURE_TEXT: Record<string, string> = {
   network: "The panel could not reach VStream.",
   bad_response: "VStream's answer could not be read.",
   worker_error: "The work stopped because of an error in the panel.",
-  worker_lost: "The work stopped before its end.",
+  worker_lost: "The work stopped before its end. Press Check settings to try again.",
   not_started: "It waited for an hour and never started. Try again.",
   switched_off: "Video libraries were switched off before it started. Nothing was sent.",
   requester_not_allowed: "The person who asked no longer has the permission. Nothing was sent.",
-  client_archived: "The client is archived.",
+  client_archived: "The client was archived before it started. Nothing was sent.",
   client_changed: "The client's domain changed before it started. Nothing was sent: ask again.",
   link_changed: "The client's library changed before it started. Nothing was sent: ask again.",
 };
@@ -45,8 +51,17 @@ export function outcomeText(job: LibraryJob): string | null {
 }
 
 const TEST_NOT_SENT_EITHER = "The test message was not sent either.";
-/** Beside another failure: the test message did not go out either (alone, that is the failure `test_not_sent`). */
-export const testText = (job: LibraryJob): string | null => job.test_sent === false && job.failure_code !== "test_not_sent" ? TEST_NOT_SENT_EITHER : null;
+const TEST_UNSURE_EITHER = "The test message may have been sent: VStream's answer about it could not be read.";
+/** "Apply settings" puts the settings right after such a connect, but it never asks for a test message. */
+const CONNECT_AFTER = "Once the settings are right, press {button}: only that asks for a test message.";
+/** Beside a connect that changed something else than it should: what became of its test message (alone, that is the failure `test_…`). */
+export function testTexts(job: LibraryJob): string[] {
+  if (job.action !== "connect" || !["not_applied", "drm_changed"].includes(job.failure_code)) return [];
+  return [
+    ...(job.test_sent === false ? [TEST_NOT_SENT_EITHER] : job.test_sent === null ? [TEST_UNSURE_EITHER] : []),
+    ...(job.failure_code === "not_applied" ? [CONNECT_AFTER] : []),
+  ];
+}
 
 /** A request that was refused at once: nothing was queued. */
 export const REFUSAL_TEXT: Record<string, string> = {
@@ -57,7 +72,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   not_linked: "This client has no library.",
   library_taken: "This library is linked to another client.",
   stale_version: "Someone else changed this meanwhile. Look at it again, then try.",
-  client_archived: "The client is archived.",
+  client_archived: "The client is archived. Nothing was sent.",
 };
 
 export const SETTING_TEXT: Record<string, string> = {
@@ -66,11 +81,11 @@ export const SETTING_TEXT: Record<string, string> = {
   allowed_domains: "The sites · state",
   drm_policy: "DRM type",
   basic_drm_enabled: "Basic DRM",
-  player_settings_source: "Player settings from",
+  player_settings_source: "Source of the player settings",
   player_settings: "Player options",
-  webhook_url: "Messages go to",
+  webhook_url: "Address that gets the messages",
   webhook_enabled: "Messages to the platform",
-  webhook_events: "Which messages",
+  webhook_events: "Kinds of messages",
 };
 
 /** The player's options, as backend video/library_jobs.py sends them (`player`). One that is not here shows its own name. */
@@ -85,6 +100,7 @@ export const OPTION_TEXT: Record<string, string> = {
 };
 export const CONTROL_TEXT: Record<string, string> = {
   play: "Play · control", volume: "Volume · control", fullscreen: "Full screen", speed: "Speed · control", captions: "Subtitles", quality: "Quality · control", seek: "Timeline",
+  airplay: "AirPlay", pip: "Picture in picture",
 };
 
 /** What the panel knows of a linked library's protection. */
@@ -102,7 +118,7 @@ export function protectionOf(job: LibraryJob | null, libraryId: string | null): 
   return read.length === PROTECTION.length && read.every((row) => row.state === "same") ? "right" : "unchecked";
 }
 
-export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, TEST_NOT_SENT_EITHER, UNSURE_CREATE, UNSURE_CHANGE);
+export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CHANGE);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>

@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
+import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { QueryError } from "@/components/ui/query-error";
@@ -10,12 +11,13 @@ import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { Card, TextLink } from "@/features/fleet/hub/parts";
 import { SelectableValue } from "@/features/fleet/SelectableValue";
 import { useT } from "@/i18n";
+import { api } from "@/lib/api/api";
 import { describeApiError } from "@/lib/api/errorMessages";
 import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText, protectionOf, testText } from "./libraryCodes";
+import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText, protectionOf, testTexts } from "./libraryCodes";
 import {
   type LibraryAction, type LibraryJob, type LibrarySetting, VIDEO_MANAGE, VIDEO_VIEW, useGetVideoLibraryQuery, useLinkLibraryMutation, useRequestLibraryJobMutation,
 } from "./videoApi";
@@ -43,7 +45,7 @@ function Library({ client }: { client: ClientDetail }) {
   const manages = hasPermission(me, VIDEO_MANAGE) && client.status !== "archived";
   const opensFeatures = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // the Features tab's own
   const [poll, setPoll] = useState(0);
-  const library = useGetVideoLibraryQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true });
+  const library = useGetVideoLibraryQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true }); // an old failed read is not shown again
   const [request, requesting] = useRequestLibraryJobMutation();
   const [link, linking] = useLinkLibraryMutation();
   const [refused, setRefused] = useState<unknown>(null);
@@ -58,6 +60,13 @@ function Library({ client }: { client: ClientDetail }) {
   // a read that failed is not repeated by itself: the card says so, with Try again
   const follows = working && !library.isError;
   useEffect(() => setPoll(follows ? POLL_MS : 0), [follows]);
+
+  // archived while the request waited: the client on the page is old, and so are its buttons
+  const dispatch = useAppDispatch();
+  const archivedSince = newest?.failure_code === "client_archived" && client.status !== "archived" ? newest.id : null;
+  useEffect(() => {
+    if (archivedSince) dispatch(api.util.invalidateTags(["Clients"]));
+  }, [archivedSince, dispatch]);
 
   const title = fill("Video library (VStream)");
   if ((library.error as { status?: number } | undefined)?.status === 404) return null;
@@ -80,7 +89,7 @@ function Library({ client }: { client: ClientDetail }) {
   const found = job?.failure_code === "library_exists" && !linked ? job : null;
   const code = (refused as { code?: string } | null)?.code;
   const outcome = job && outcomeText(job);
-  const test = job && !working && testText(job);
+  const connect = data.connected_at ? "Connect again" : "Connect · state"; // the button's name, in the sentences too
 
   return (
     <Card title={title}>
@@ -108,7 +117,7 @@ function Library({ client }: { client: ClientDetail }) {
           ) : !linked && <span className="mt-1 block text-t3">{fill("The line appears here once the library is linked.")}</span>}
         </Step>
         <Step n={4} title={fill("Connect the library")} badge={data.connected_at && <StatusBadge tone="blue" dot>{fill("Test message asked for")}</StatusBadge>}
-          action={linked && button("connect", data.connected_at ? "Connect again" : "Connect · state", data.connected_at ? "secondary" : "default")}>
+          action={linked && button("connect", connect, data.connected_at ? "secondary" : "default")}>
           {data.connected_at
             ? fill("Last asked for: {when}. This does not say that the message arrived: check it on the client's platform.", { when: when(data.connected_at) })
             : fill("After step 3: VStream then sends its messages to the client's server, and a test message is asked for.")}
@@ -131,7 +140,7 @@ function Library({ client }: { client: ClientDetail }) {
             {linked && <span className="ms-auto flex flex-wrap gap-2">{button("check", "Check settings")}{button("apply", "Apply settings")}</span>}
           </div>
           {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
-          {outcome && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(outcome)}{test && ` ${fill(test)}`}</p>}
+          {outcome && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{[outcome, ...testTexts(job)].map((text) => fill(text, { button: fill(connect) })).join(" ")}</p>}
           {found && (found.library_id ? (
             <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
               <span>{fill("Its number is below. Check in VStream that it is this client's, then link it.")}</span>
@@ -142,7 +151,8 @@ function Library({ client }: { client: ClientDetail }) {
               )}
             </div>
           ) : <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("There is more than one with this name. Leave one of them with it in VStream, then press Create library again.")}</p>)}
-          {job && job.settings.length > 0 && <Settings rows={job.settings} before={job.settings_before} fill={fill} />}
+          {/* only of the library that is linked now: a create may have read another client's */}
+          {job && linked && job.library_id === data.library_id && job.settings.length > 0 && <Settings rows={job.settings} before={job.settings_before} fill={fill} />}
         </div>
       )}
     </Card>
@@ -180,7 +190,7 @@ function Settings({ rows, before, fill }: { rows: LibrarySetting[]; before: Libr
     : of === null || of === undefined || of === "" ? "—"
       : Array.isArray(of) ? of.map((item, index) => <bdi key={index} dir="ltr" className="me-3 inline-block max-w-full [overflow-wrap:anywhere]">{String(item)}</bdi>)
         : <bdi className="[overflow-wrap:anywhere]">{String(of)}</bdi>;
-  const word = (of: unknown): ReactNode => Array.isArray(of) ? <bdi>{of.map((item) => fill(CONTROL_TEXT[String(item)] ?? String(item))).join(language === "ar" ? "، " : ", ")}</bdi>
+  const word = (of: unknown): ReactNode => Array.isArray(of) ? of.map((item) => fill(CONTROL_TEXT[String(item)] ?? String(item))).join(language === "ar" ? "، " : ", ")
     : typeof of === "boolean" ? fill(of ? "On · state" : "Off · state") : value(of);
   const isObject = (of: unknown) => of !== null && typeof of === "object" && !Array.isArray(of);
   const fixed = before.filter((row) => row.state !== "same" && rows.find((now) => now.name === row.name)?.state === "same");
