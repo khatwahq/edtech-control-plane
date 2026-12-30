@@ -25,6 +25,7 @@ import { fxErrorText } from "./codes";
 import { DateText } from "./expenses/bits";
 import { EmptyBlock, LoadingLine } from "./expenses/states";
 import { type FxRate, useCreateFxRateMutation, useGetFxRatesQuery } from "./financeApi";
+import { HOME } from "./fx";
 import { Head, ListRow, ListTable, PlusMark } from "./page/parts";
 import { useFinanceText } from "./text";
 
@@ -69,13 +70,13 @@ function RateText({ from, to, value, className }: { from: string; to: string; va
  * month and pair in the list, or none), so a rate someone entered meanwhile is never replaced unseen: the API answers
  * 409 stale_version, and the list is reloaded.
  */
-function RateForm({ rates, onDone }: { rates: FxRate[]; onDone: () => void }) {
+function RateForm({ rates, inUse, onDone }: { rates: FxRate[]; inUse: string[]; onDone: () => void }) {
   const { tx, month: monthName } = useFinanceText();
   const { offered } = useCurrencies();
   const [typed, setDraft] = useState<Omit<Draft, "to"> & { to: string | null }>({ month: "", from: "", to: null, value: "", note: "" });
-  const draft: Draft = { ...typed, to: typed.to ?? offered("EGP") };
-  // a currency the rates already use needs each month's rate, hidden or not
-  const used = rates.flatMap((rate) => [rate.from_currency, rate.to_currency]);
+  const draft: Draft = { ...typed, to: typed.to ?? offered(HOME) };
+  // a currency money is already in needs each month's rate, hidden or not; what a rate starts from is never the pound
+  const used = [...rates.flatMap((rate) => [rate.from_currency, rate.to_currency]), ...inUse];
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [create, creating] = useCreateFxRateMutation();
@@ -110,7 +111,7 @@ function RateForm({ rates, onDone }: { rates: FxRate[]; onDone: () => void }) {
         options={[{ value: "", label: tx("Choose a month · control"), disabled: true }, ...recentMonths().map((value) => ({ value, label: monthName(value) }))]} />
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <CurrencyField required={false} label={tx("From currency")} hint={tx("What the cost is in, for example USD.")} error={problem(shown.from, fields.from_currency)}
-          value={draft.from} own={used} onChange={(from) => set({ from })} />
+          value={draft.from} own={used} without={HOME} onChange={(from) => set({ from })} />
         <CurrencyField required={false} label={tx("To currency")} hint={tx("What the client's invoices are in.")} error={problem(shown.to, fields.to_currency)}
           value={draft.to} own={used} onChange={(to) => set({ to })} />
       </div>
@@ -129,7 +130,7 @@ function RateForm({ rates, onDone }: { rates: FxRate[]; onDone: () => void }) {
   );
 }
 
-function EnterRate({ rates }: { rates: FxRate[] }) {
+function EnterRate({ rates, inUse }: { rates: FxRate[]; inUse: string[] }) {
   const { tx } = useFinanceText();
   const [open, setOpen] = useState(false);
   return (
@@ -139,7 +140,7 @@ function EnterRate({ rates }: { rates: FxRate[] }) {
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{tx("Enter an exchange rate")}</DialogTitle></DialogHeader>
           <DialogDescription>{tx("A rate is never edited. A new one for the same month and currencies takes its place, and the old one stays in the list.")}</DialogDescription>
-          <RateForm rates={rates} onDone={() => setOpen(false)} />
+          <RateForm rates={rates} inUse={inUse} onDone={() => setOpen(false)} />
         </DialogContent>
       )}
     </Dialog>
@@ -186,7 +187,7 @@ export function FxRatesPage() {
           <h2 className="m-0 text-[17px] font-semibold text-t1">{tx("Exchange rates")}</h2>
           <p className={HINT}>{tx("Used when a server's cost and the client's invoices are in different currencies. A month without a rate shows no margin.")}</p>
         </div>
-        {canManage && rates && <span className="ms-auto max-[760px]:ms-0"><EnterRate rates={rates} /></span>}
+        {canManage && rates && <span className="ms-auto max-[760px]:ms-0"><EnterRate rates={rates} inUse={currentData?.currencies_in_use ?? []} /></span>}
       </div>
       {error && !rates ? <QueryError title={tx("Could not load the exchange rates")} error={error} retry={refetch} />
         : !rates ? <LoadingLine>{tx("Loading")}</LoadingLine>

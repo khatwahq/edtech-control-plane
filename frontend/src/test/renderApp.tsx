@@ -35,7 +35,7 @@ export function renderApp(path: string, me: Me, handler: Handler = () => undefin
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
     if (url.pathname === "/api/me/") return (request.method === "GET" ? undefined : await handler(request.clone(), url)) ?? Response.json(me);
-    return (await handler(request, url)) ?? (await clientsList(request, url, handler)) ?? (request.method === "GET" && url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: CURRENCIES }) : undefined) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
+    return (await handler(request, url)) ?? (await clientsList(request, url, handler)) ?? (request.method === "GET" && url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: CURRENCIES }) : undefined) ?? (/^\/api\/finance\/clients\/[^/]+\/currencies\/$/.test(url.pathname) ? Response.json({ currencies: [] }) : undefined) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetch);
   const store = configureStore({

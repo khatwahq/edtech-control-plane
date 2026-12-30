@@ -44,6 +44,8 @@ export const CATALOGS_AR: Record<string, string> = {
   "Save the currency": "احفظ العملة",
   "No currencies yet": "لسه مفيش عملات",
   "Choose a currency": "اختار العملة",
+  "Could not load the client's other currencies": "ما قدرناش نحمّل باقي عملات العميل",
+  "Loading the client's other currencies": "بنحمّل باقي عملات العميل",
   "Could not load the currencies": "ما قدرناش نحمّل العملات",
   "Search currencies": "دوّر على عملة",
   "No currency matches.": "مفيش عملة بالاسم ده.",

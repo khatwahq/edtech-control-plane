@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
 import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -33,7 +34,7 @@ import {
 import { ClientPicker } from "./ContractDialogs";
 import { CurrencyField } from "./CurrencyField";
 import {
-  type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useGetContractsQuery, useGetFxRatesQuery, useRecordPaymentMutation,
+  type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientCurrenciesQuery, useGetClientPaymentsQuery, useGetFxRatesQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
 import { amountText, parseAmount } from "./format";
@@ -264,9 +265,8 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const [pays, setPays] = useState(invoice?.id ?? "");
   const { tx, day, money } = useFinanceText();
   const { language } = useT();
-  // money for a client can always come in a currency it already deals in, hidden or not
-  const contracts = useGetContractsQuery({ client: clientId }, { skip: known !== undefined || !clientId || !financeReaders.some((key) => hasPermission(me, key)) });
-  const theirCurrencies = [invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...(contracts.currentData?.results ?? []).flatMap((contract) => contract.versions.map((version) => version.currency))];
+  // money for a client, or back to it, can always be in a currency it already deals in, hidden or not
+  const dealtIn = useGetClientCurrenciesQuery(clientId, { skip: !clientId || !readsInvoices });
   const { preselect, offered: listed } = useCurrencies();
   const [typedDraft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency, fx_rate: null, received_on: "", reference: "", note: "" });
   const draft = { ...typedDraft, currency: typedDraft.currency || preselect };
@@ -398,7 +398,11 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
         <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value, ...(!typedDraft.currency && { currency: draft.currency }) })} />
         </Field>
-        <CurrencyField value={draft.currency} own={theirCurrencies} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <CurrencyField value={draft.currency} own={[invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...(dealtIn.currentData?.currencies ?? [])]} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
+          {dealtIn.isFetching && !dealtIn.currentData && <p role="status" className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("Loading the client's other currencies")}</p>}
+          {!dealtIn.currentData && <CurrenciesUnread title="Could not load the client's other currencies" from={{ error: dealtIn.error, retry: () => void dealtIn.refetch() }} />}
+        </div>
       </FieldPair>
       {foreign && (
         <FieldPair>

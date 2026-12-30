@@ -113,11 +113,11 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [spentOn, setSpentOn] = useState(cairoToday());
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
-  // until one is picked: the vendor's, or the list's default; none when the list hides the vendor's
   const rateNote = useId();
   const [chosenCurrency, setCurrency] = useState("");
-  const currencies = useCurrencies(chosenCurrency);
-  const currency = chosenCurrency || (vendor?.currency ? currencies.offered(vendor.currency) : currencies.preselect);
+  // a hidden currency only for a vendor already billed in it; until one is picked, the vendor's own or the list's default
+  const currencies = useCurrencies(...(vendor?.billed_in ?? []));
+  const currency = currencies.offered(chosenCurrency) || (vendor?.currency ? currencies.offered(vendor.currency) : currencies.preselect);
   const foreign = currency !== "" && currency !== HOME;
   const [rate, setRate] = useState("");
   const [rateTyped, setRateTyped] = useState(false);

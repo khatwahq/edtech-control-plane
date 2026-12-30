@@ -5,10 +5,12 @@ import { type ReactNode, useEffect } from "react";
 import { NewContractDialog } from "@/features/finance/ContractDialogs";
 import { CurrencyField } from "@/features/finance/CurrencyField";
 import { RecordPaymentDialog } from "@/features/finance/Payments";
+import { RecordPaymentButton } from "@/features/finance/page/RecordPayment";
 import { AI_AR } from "@/features/khatwa-ai/text";
 import { usePreferences } from "@/i18n";
 import { BOARD_AR } from "@/i18n/designBoards";
 import { FINANCE_PAGE_AR } from "@/i18n/designBoardsFinancePage";
+import { api as panelApi } from "@/lib/api/api";
 import { apiError, chooseOption, meWith, optionsOf, page } from "@/test/api";
 import { renderApp, renderPart } from "@/test/renderApp";
 
@@ -225,7 +227,7 @@ const FORMS: Record<string, Form> = {
     },
   },
   "an exchange rate": {
-    save: "Save rate", label: "From currency", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["from_currency", "From currency"], ["to_currency", "To currency"]],
+    save: "Save rate", label: "From currency", starts: "GBP", offers: ["USD", "GBP"], refusals: [["from_currency", "From currency"], ["to_currency", "To currency"]],
     open: async (user, language, handler) => {
       renderApp("/finance/rates", as(language, "finance.manage"), handler);
       await press(user, language, "Enter a rate");
@@ -271,6 +273,135 @@ const FORMS: Record<string, Form> = {
 };
 const CASES = Object.entries(FORMS);
 const EACH = CASES.flatMap(([name, form]) => form.refusals.map(([refusal, label]) => [name, refusal, label, form] as const));
+
+// The server takes a payment or a refund in any currency the client deals in (GET finance/clients/<id>/currencies/), hidden or not.
+describe.each(BOTH)("the currencies a client already deals in (%s)", (language) => {
+  const EGP_PAYMENT = { id: "p1", client: CONTRACT.client, kind: "payment", purpose: "upfront", method: "cash", amount_minor: 1000, currency: "EGP", exponent: 2, received_on: "2026-12-01" };
+  async function open(user: User, theirs: () => Response | Promise<Response>, form = <RecordPaymentDialog clientId="c1" currency="EGP" rows={[EGP_PAYMENT] as never} />) {
+    const rest = api();
+    renderPart(<In language={language}>{form}</In>, as(language, "finance.view", "finance.record_payment", "clients.view"), (request, url) => (
+      url.pathname === "/api/finance/clients/c1/currencies/" ? theirs() : rest(request, url)));
+    await user.click(await screen.findByRole("button", { name: /^(Record payment|تسجيل دفعة|سجّل دفعة)$/ }));
+    return screen.findByRole("dialog");
+  }
+
+  it("a payment and a refund offer a hidden one, though the newest payment is in another", async () => {
+    const user = userEvent.setup();
+    const at = await open(user, () => Response.json({ currencies: ["EGP", "GBP"] }));
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]));
+    await user.click(within(at).getByRole("radio", { name: say(language, "Refund paid out") }));
+    expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]);
+  });
+
+  it("the client picked in the form brings its own", async () => {
+    const user = userEvent.setup();
+    const at = await open(user, () => Response.json({ currencies: ["GBP"] }), <RecordPaymentButton />);
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD"]));
+    await chooseOption(user, await within(at).findByRole("combobox", { name: currencyBox(language, "Client") }), "Demo Client A");
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]));
+  });
+
+  it("says that they are still loading, with the Settings list usable meanwhile", async () => {
+    const user = userEvent.setup();
+    const at = await open(user, () => new Promise<Response>(() => undefined));
+    expect(await within(at).findByText(say(language, "Loading the client's other currencies"))).toBeVisible();
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD"]));
+    await chooseOption(user, field(language, at, "Currency"), NAMES[language].USD);
+    expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].USD);
+  });
+
+  it("says that they could not be read, with the Settings list usable, and reads them again", async () => {
+    const user = userEvent.setup();
+    let fails = true;
+    const at = await open(user, () => (fails ? apiError(500, "server_error") : Response.json({ currencies: ["GBP"] })));
+    expect(await within(at).findByText(say(language, "Could not load the client's other currencies"))).toBeVisible();
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD"]));
+    fails = false;
+    await user.click(within(at).getByRole("button", button(language, "Try again")));
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]));
+  });
+});
+
+// The first rate of a currency that money is already in, though the list hides it (`currencies_in_use` of the rates' answer).
+describe.each(BOTH)("the first exchange rate of a hidden currency in use (%s)", (language) => {
+  it.each([[["EGP", "GBP"], ["USD", "GBP"]], [undefined, ["USD"]]] as const)("in use: %s", async (inUse, from) => {
+    const user = userEvent.setup();
+    const rest = api();
+    renderApp("/finance/rates", as(language, "finance.manage"), (request, url) => (request.method === "GET" && url.pathname === "/api/finance/fx-rates/"
+      ? Response.json({ results: [], more: false, currencies_in_use: inUse }) : rest(request, url)));
+    await press(user, language, "Enter a rate");
+    const at = await screen.findByRole("dialog");
+    await waitFor(() => expect(field(language, at, "To currency")).toHaveTextContent(NAMES[language].EGP));
+    expectNames((await offeredBy(user, field(language, at, "From currency"))).filter((name) => name !== say(language, "Choose")), language, [...from]);
+  });
+});
+
+// A vendor already billed in a currency hidden since may get its next bill in it (the API's `billed_in`); no other vendor may.
+describe.each(BOTH)("a vendor already billed in a currency hidden since (%s)", (language) => {
+  const serve = (request: Request, url: URL) => (request.method === "GET" && url.pathname === "/api/finance/vendors/"
+    ? Response.json({ results: [{ ...VENDORS[0], billed_in: ["USD", "GBP"] }, { ...VENDORS[1], billed_in: ["GBP"] }, vendor("v3", "Sample New", "GBP")], more: false })
+    : api()(request, url)) as ReturnType<Handler>;
+  const pick = async (user: User, at: HTMLElement, name: RegExp) => {
+    await user.click(field(language, at, "Vendor"));
+    await user.clear(field(language, at, "Vendor"));
+    await user.click(within(await screen.findByRole("option", { name })).getByRole("button"));
+  };
+
+  it("its next expense offers it and starts on the vendor's own, and a vendor never billed in it gets neither", async () => {
+    const user = userEvent.setup();
+    const at = await FORMS["a new expense"]!.open(user, language, serve);
+    await pick(user, at, /Sample Cloud/);
+    expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].GBP);
+    expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]);
+    await user.type(field(language, at, "Amount"), "100");
+    await pick(user, at, /Sample New/);
+    expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Choose"));
+    expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD"]);
+  });
+});
+
+// An edit keeps the currency the record has now: when someone else changes it meanwhile, the server takes the new one.
+describe.each(BOTH)("a record whose currency someone else changed while its form was open (%s)", (language) => {
+  const listXxx = () => listed([row("EGP", { is_default: true }), row("USD"), row("GBP", { is_active: false }), row("XXX", { is_active: false })]);
+
+  it.each([["a new version of a contract", "Contracts"], ["a server's cost", "Servers"]] as const)("%s offers the currency it has now too", async (_name, tag) => {
+    const user = userEvent.setup();
+    let currency = "GBP";
+    const rest = api(undefined, listXxx);
+    let store: ReturnType<typeof renderApp>["store"] | undefined;
+    const handler = (request: Request, url: URL) => {
+      if (request.method === "GET" && url.pathname === "/api/finance/contracts/") return Response.json({ results: [{ ...CONTRACT, versions: [{ ...CONTRACT.versions[0], currency }] }] });
+      if (request.method === "GET" && url.pathname === "/api/servers/") return Response.json(page([{ ...SERVER, cost_currency: currency }]));
+      if (request.method === "GET" && url.pathname === "/api/servers/s1/") return Response.json({ ...SERVER, cost_currency: currency });
+      return rest(request, url);
+    };
+    if (tag === "Contracts") {
+      store = renderApp("/finance/contracts/c1", as(language, "finance.manage"), handler).store;
+      await press(user, language, "New version");
+    } else {
+      store = renderApp("/servers", as(language, "servers.view", "servers.costs"), handler).store;
+      await user.click(await screen.findByRole("button", { name: "web-1" }));
+      await press(user, language, "Edit cost");
+    }
+    const at = (await screen.findAllByRole("dialog")).at(-1)!;
+    await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].GBP));
+    currency = "XXX";
+    store.dispatch(panelApi.util.invalidateTags([tag]));
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP", "XXX"]));
+  });
+
+  it("a plan's price offers it too, after the refusal that brings it", async () => {
+    const user = userEvent.setup();
+    const rest = api(undefined, listXxx);
+    const theirs = { ...PLAN, currency: "XXX", version: 2 };
+    const at = await FORMS["a plan's price"]!.open(user, language, ((request: Request, url: URL) => (
+      request.method === "PATCH" && url.pathname.startsWith("/api/catalogs/plans/") ? apiError(409, "stale_version", { version: 2, current: theirs }) : rest(request, url))) as Handler);
+    await user.click(within(at).getByRole("button", button(language, "Save the plan")));
+    await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent("XXX"));
+    await chooseOption(user, field(language, at, "Currency"), NAMES[language].USD);
+    expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP", "XXX"]);
+  });
+});
 
 describe.each(BOTH)("the money forms (%s)", (language) => {
   it.each(CASES)("%s offers the list, and a hidden currency only where it is its own", async (_name, form) => {

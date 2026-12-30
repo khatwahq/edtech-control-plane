@@ -100,7 +100,7 @@ describe("Exchange rates", () => {
 
   it.each([
     [{ month: "", from: "USD", to: "EGP", rate: "1" }, "Choose the month."],
-    [{ month: "Nov 2026", from: "EGP", to: "EGP", rate: "1" }, "A rate converts between two different currencies."],
+    [{ month: "Nov 2026", from: "USD", to: "USD", rate: "1" }, "A rate converts between two different currencies."],
     [{ month: "Nov 2026", from: "USD", to: "EGP", rate: "1,5" }, "Write the rate in digits, with at most one dot."],
   ])("checks the form before anything is sent (%j)", async (values, message) => {
     const user = userEvent.setup();

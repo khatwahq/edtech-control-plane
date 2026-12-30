@@ -718,9 +718,9 @@ describe("Khatwa AI: the providers' balances", () => {
   describe.each(["en", "ar"] as const)("a top-up's currency (%s)", (language) => {
     const say = (text: string) => (language === "ar" ? AI_AR[text]! : text);
     const row = (name: string, is_active = true) => ({ id: name, name, order: 1, is_active, is_default: name === "EGP", version: 1 });
-    async function open(currencies: () => Response, refuse?: string) {
+    async function open(currencies: () => Response, refuse?: string, vendors = Response.json({ results: VENDORS })) {
       const user = userEvent.setup();
-      const base = serve({ "wallets/": () => Response.json(walletsOf()), "/api/finance/vendors/": () => Response.json({ results: VENDORS }), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [] }) });
+      const base = serve({ "wallets/": () => Response.json(walletsOf()), "/api/finance/vendors/": () => vendors.clone(), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [] }) });
       renderApp("/khatwa-ai?tab=providers", { ...meWith(...BUYER), language }, (request, url) => {
         if (url.pathname === "/api/catalogs/currencies/") return currencies();
         if (refuse && request.method === "POST" && url.pathname.includes("/wallets/")) return apiError(400, "currency_not_listed", { fields: { [refuse]: ["Choose a currency from the list in Settings, Catalogs."] } });
@@ -744,6 +744,13 @@ describe("Khatwa AI: the providers' balances", () => {
       expect(field).toHaveTextContent(say("Choose"));
       await user.click(box.getByRole("button", { name: say("Record a top-up") }));
       expect(await box.findByRole("alert")).toHaveTextContent(say("Choose a currency."));
+    });
+
+    it("keeps dollars for a vendor already billed in them, though the list hides them", async () => {
+      const billed = Response.json({ results: [{ ...VENDORS[0], billed_in: ["USD"] }] });
+      const { field } = await open(() => Response.json({ results: [row("EGP"), row("USD", false)] }), undefined, billed);
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+      expect(field).toHaveTextContent(language === "ar" ? "مخفية" : "Hidden");
     });
 
     it("says that the list could not be read, and reads it again", async () => {

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { CurrencyField } from "@/features/finance/CurrencyField";
 import { amountText, parseAmount } from "@/features/finance/format";
 import { staleCurrent } from "@/features/rbac/rbacApi";
+import { HOME } from "@/features/finance/fx";
 import { useT } from "@/i18n";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
@@ -25,6 +26,8 @@ const TITLES: Record<CatalogList, { add: string; edit: string; name: string; sav
   os_images: { add: "Add OS image", edit: "Edit OS image", name: "OS image name", save: "Save the OS image" },
   currencies: { add: "Add currency", edit: "Edit currency", name: "Currency", save: "Save the currency" },
 };
+/** Why the pound cannot be hidden: the server refuses it (409 currency_of_totals). */
+const OWN_TOTALS = "The panel's own totals are in this currency.";
 const REFUSALS: Record<string, string> = {
   name_taken: "This name is already used.",
   default_hidden: "The default cannot be hidden: choose another default first.",
@@ -169,15 +172,15 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
                     <Input inputMode="decimal" dir="ltr" className="rtl:text-end" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
-                  <CurrencyField value={currency} own={opened?.currency ?? ""} onChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
+                  <CurrencyField value={currency} own={[opened?.currency ?? "", entry?.currency ?? ""]} onChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
                 </FieldPair>
               )}
             </>
           )}
-          <div className="flex items-center gap-2">
+          {money && entry?.name === HOME && entry.is_active ? <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{fill(OWN_TOTALS)}</p> : <div className="flex items-center gap-2">
             <Checkbox id="catalog-active" checked={active} onCheckedChange={(value) => put({ active: value === true })} />
             <Label htmlFor="catalog-active">{fill(masculine ? "Active (shown in forms) · rule" : "Active (shown in forms)")}</Label>
-          </div>
+          </div>}
           <div className="flex items-center gap-2">
             <Checkbox id="catalog-default" checked={isDefault} disabled={!active && !isDefault} onCheckedChange={(value) => put({ isDefault: value === true })} />
             <Label htmlFor="catalog-default">{provider ? fill("The default for {name}", { name: provider.name }) : fill("The default")}</Label>

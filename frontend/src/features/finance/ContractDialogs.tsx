@@ -240,7 +240,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencyField value={draft.currency} own={recorded} onChange={(currency) => set({ currency })}
+        <CurrencyField value={draft.currency} own={[recorded, contract?.versions.at(-1)?.currency ?? ""]} onChange={(currency) => set({ currency })}
           error={errorFor("currency") ?? errorFor("first_version.currency") ?? errorFor("commission_terms.currency")} />
       </FieldPair>
       {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}

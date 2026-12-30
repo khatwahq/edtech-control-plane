@@ -30,7 +30,7 @@ type Code = string | null | undefined;
 
 export interface CurrencyChoices {
   options: { value: string; label: string }[];
-  /** The code itself when the list shows it, else "": what a form may start on. */
+  /** The code itself when it is among the options, else "": what a form may start on. */
   offered: (code: Code) => string;
   /** What a new record starts on: the list's default, or its only currency; "" until the list is read, and when it has none. */
   preselect: string;
@@ -57,7 +57,7 @@ export function useCurrencies(...own: Code[]): CurrencyChoices {
       ...codes.map((code) => ({ value: code, label: currencyLabel(code, language) })),
       ...others.map((code) => ({ value: code, label: listed ? `${currencyLabel(code, language)} · ${tx("Hidden · state")}` : currencyLabel(code, language) })),
     ],
-    offered: (code) => (code && codes.includes(code) ? code : ""),
+    offered: (code) => (code && [...codes, ...others].includes(code) ? code : ""),
     preselect: active.find((entry) => entry.is_default)?.name ?? (codes.length === 1 ? codes[0]! : ""),
     loading: !listed && !error,
     error: listed ? undefined : error,

@@ -185,11 +185,7 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
   const [picked, setPicked] = useState<string | null>(null);
   const [day, setDay] = useState(cairoToday());
   const [amount, setAmount] = useState("");
-  // dollars, as the provider bills, unless the list in Settings hides them
   const [chosenCurrency, setCurrency] = useState("");
-  const currencies = useCurrencies(chosenCurrency);
-  const currency = chosenCurrency || currencies.offered("USD");
-  const foreign = currency !== "" && currency !== HOME;
   const [typedCredit, setTypedCredit] = useState<string | null>(null);
   const [typedRate, setTypedRate] = useState<string | null>(null);
   const [card, setCard] = useState<string | null>(null);
@@ -199,6 +195,10 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
 
   const guess = list.find((row) => row.id === wallet.vendor) ?? list.find((row) => row.name.toLowerCase().includes(wallet.id));
   const vendor = list.find((row) => row.id === picked) ?? guess;
+  // dollars, as the provider bills, unless the list in Settings hides them and this vendor was never billed in them
+  const currencies = useCurrencies(...(vendor?.billed_in ?? []));
+  const currency = currencies.offered(chosenCurrency) || currencies.offered("USD");
+  const foreign = currency !== "" && currency !== HOME;
   const cards = [...new Set(list.map((row) => row.paid_from).filter(Boolean))].sort();
   const paidFrom = card ?? vendor?.paid_from ?? "";
   const known = rates.data?.results.find((row) => row.current && row.month.slice(0, 7) === day.slice(0, 7) && row.from_currency === currency && row.to_currency === HOME)?.rate;
