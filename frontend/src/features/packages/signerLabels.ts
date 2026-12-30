@@ -25,7 +25,8 @@ const plain: FilledText = (en, values) => en.replace(/\{(\w+)\}/g, (whole, key: 
 export function chosenSetLabel(chosen: ChosenPackage, fill: FilledText = plain): { title: string; note?: string } {
   if (!chosen.package) return { title: fill("Custom set"), note: fill("Not taken from a package.") };
   const values = { name: chosen.package.name, version: chosen.package_version ?? "" };
-  if (chosen.matches_package) return { title: fill("{name} version {version}", values) };
+  const name = fill("{name} version {version}", values);
+  if (chosen.matches_package) return { title: name };
   if (chosen.outdated) {
     return { title: fill("Based on {name} version {version}", values), note: fill("The package has changed since (now version {version}); the features below are what is signed.", { version: chosen.package.version }) };
   }

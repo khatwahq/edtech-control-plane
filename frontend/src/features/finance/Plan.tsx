@@ -1,11 +1,11 @@
 import { FileText } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Day } from "@/components/ui/day";
 import { EmptyState } from "@/components/ui/empty-state";
 import { QueryError } from "@/components/ui/query-error";
 import { Spinner } from "@/components/ui/spinner";
+import { StatusBadge } from "@/components/ui/status-badge";
 
 import { type PlanVersion, useGetClientPlanQuery } from "./financeApi";
 import { BILLING_PERIOD_TEXT, MODEL_TEXT } from "./format";
@@ -15,8 +15,8 @@ import { useFinanceText } from "./text";
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-2 py-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="col-span-2 break-words text-foreground">{children}</dd>
+      <dt className="text-t3">{label}</dt>
+      <dd className="col-span-2 break-words text-t1">{children}</dd>
     </div>
   );
 }
@@ -25,13 +25,13 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function Commission({ version, hidden }: { version: PlanVersion; hidden: boolean }) {
   const { tx } = useFinanceText();
   const terms = version.commission_terms;
-  if (!terms) return <p className="text-sm text-muted-foreground">{tx("None: this version gives no commission line.")}</p>;
+  if (!terms) return <p className="text-sm text-t3">{tx("None: this version gives no commission line.")}</p>;
   const currency = terms.currency || version.currency;
   if (hidden) {
     return (
-      <dl className="divide-y divide-border text-sm">
+      <dl className="divide-y divide-line text-sm">
         <Fact label={tx("Model")}>{tx(MODEL_TEXT[terms.model] ?? terms.model)}</Fact>
-        <Fact label={tx("Rates and amounts")}><span className="text-muted-foreground">{tx("commission: hidden")}</span></Fact>
+        <Fact label={tx("Rates and amounts")}><span className="text-t3">{tx("commission: hidden")}</span></Fact>
       </dl>
     );
   }
@@ -46,13 +46,13 @@ function VersionCard({ version, hidden, defaultDays }: { version: PlanVersion; h
   const { tx, money } = useFinanceText();
   const headingId = `plan-${version.id}`;
   return (
-    <section aria-labelledby={headingId} className="space-y-3 rounded-lg border border-border bg-white p-5 shadow-md">
+    <section aria-labelledby={headingId} className="space-y-3 rounded-xl border border-line p-[18px]">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={headingId} className="text-xl font-medium">{tx("{plan} · contract {number}, v{version}", { plan: version.plan, number: version.contract.number, version: version.version })}</h2>
-        {version.in_force && <Badge variant="success">{tx("In force")}</Badge>}
+        <h2 id={headingId} className="m-0 text-[14px] font-semibold text-t1 ar:text-[14.5px]">{tx("{plan} · contract {number}, v{version}", { plan: version.plan, number: version.contract.number, version: version.version })}</h2>
+        {version.in_force && <StatusBadge dot tone="ok">{tx("In force")}</StatusBadge>}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <dl className="divide-y divide-border text-sm">
+        <dl className="divide-y divide-line text-sm">
           <Fact label={tx("Period")}>
             <Day value={version.starts_on} /> – {version.ends_on ? <Day value={version.ends_on} /> : tx("open-ended")}
           </Fact>
@@ -66,8 +66,8 @@ function VersionCard({ version, hidden, defaultDays }: { version: PlanVersion; h
           <Fact label={tx("Base fee")}>{version.base_fee_minor === null ? tx("None") : money(version.base_fee_minor, version.currency)}</Fact>
           <Fact label={tx("Signed on")}>{version.signed_on ? <Day value={version.signed_on} /> : tx("Not recorded")}</Fact>
         </dl>
-        <div className="rounded-lg border border-gray-200 p-4">
-          <h3 className="mb-1 text-base font-medium">{tx("Commission")}</h3>
+        <div className="rounded-lg border border-line p-4">
+          <h3 className="mb-1 mt-0 text-[13.5px] font-semibold text-t1">{tx("Commission")}</h3>
           <Commission version={version} hidden={hidden} />
         </div>
       </div>

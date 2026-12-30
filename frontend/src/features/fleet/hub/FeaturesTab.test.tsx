@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, chooseOption, meWith, page } from "@/test/api";
@@ -209,6 +209,78 @@ describe("Client hub Features tab", () => {
     expect(bodies).toEqual([{ version: 3, reason: "Upgrade", package: "p2" }]);
   });
 
+  describe("a package edited through Manage this list", () => {
+    const EVERYTHING: Package = { ...COURSES, id: "p2", name: "Everything", features: ["interactive_questions", "exams", "reports"] };
+    /** The tab with "Everything" picked; `edit` changes the packages in the other tab, then comes back. */
+    async function picked() {
+      const user = userEvent.setup();
+      const bodies: unknown[] = [];
+      let packages = [COURSES, EVERYTHING];
+      renderApp(URL_FEATURES, MANAGER, serve({}, async (request, url) => {
+        if (url.pathname === "/api/features/packages/") return Response.json({ results: packages });
+        if (url.pathname !== "/api/clients/c1/package/" || request.method !== "POST") return undefined;
+        bodies.push(await request.json());
+        return Response.json(CHOSEN);
+      }));
+      await chooseOption(user, await planSelect(), "Everything");
+      const edit = (next: Package[]) => {
+        const link = screen.getByRole("link", { name: "Manage this list: Packages" });
+        link.addEventListener("click", (event) => event.preventDefault(), { once: true }); // jsdom opens no tab
+        fireEvent.click(link);
+        packages = next;
+        fireEvent.focus(window);
+      };
+      const record = async () => {
+        await user.click(screen.getByRole("button", { name: "Apply" }));
+        const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+        await user.type(dialog.getByLabelText("Reason"), "Upgrade");
+        await user.click(dialog.getByRole("button", { name: "Confirm and record" }));
+        await waitFor(() => expect(bodies).toHaveLength(1));
+        return bodies[0];
+      };
+      return { user, edit, record };
+    }
+    const reports = () => screen.getByRole("switch", { name: "Reports" });
+    const EDITED = { ...EVERYTHING, version: 3, features: ["interactive_questions", "exams"] };
+
+    it("the switches follow it when none was changed by hand, and the package is what is recorded", async () => {
+      const { edit, record } = await picked();
+      expect(reports()).toBeChecked();
+      edit([COURSES, EDITED]);
+      await waitFor(() => expect(reports()).not.toBeChecked());
+      expect(screen.getByRole("switch", { name: "Exams and quizzes" })).toBeChecked();
+      expect(screen.queryByRole("button", { name: "Pick it again" })).toBeNull();
+      expect(await record()).toEqual({ version: 3, reason: "Upgrade", package: "p2" });
+    });
+
+    it("a set changed by hand stays, says the package changed, and is what is recorded", async () => {
+      const { user, edit, record } = await picked();
+      await user.click(screen.getByRole("switch", { name: "Exams and quizzes" }));
+      edit([COURSES, EDITED]);
+      expect(await screen.findByText(/The package Everything changed while you were choosing/)).toBeVisible();
+      expect(reports()).toBeChecked();
+      expect(await record()).toEqual({ version: 3, reason: "Upgrade", features: ["interactive_questions", "reports"] });
+    });
+
+    it("Pick it again takes the package as it is now", async () => {
+      const { user, edit } = await picked();
+      await user.click(screen.getByRole("switch", { name: "Exams and quizzes" }));
+      edit([COURSES, EDITED]);
+      await user.click(await screen.findByRole("button", { name: "Pick it again" }));
+      expect(await planSelect()).toHaveTextContent("Everything");
+      expect(reports()).not.toBeChecked();
+      expect(screen.getByRole("switch", { name: "Exams and quizzes" })).toBeChecked();
+      expect(screen.queryByText(/changed while you were choosing/)).toBeNull();
+    });
+
+    it("one that is not offered any more cannot be recorded", async () => {
+      const { edit } = await picked();
+      edit([COURSES]);
+      expect(await screen.findByText("The package Everything is not offered any more. Pick another one.")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+    });
+  });
+
   it("Powered by Khatwa: the switch asks for a reason and a fresh code, then says it applies with the next signed file", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
@@ -258,6 +330,14 @@ describe("Client hub Features tab", () => {
     await screen.findByRole("combobox", { name: "Plan" });
     await waitFor(() => expect(screen.getByRole("switch", { name: "Interactive questions" })).toBeChecked());
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
+  it("never calls a delivery without an answer a failure: the file may be on the server", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({ deliveries: { ...LIVE, results: [delivery({ state: "unknown", result: "lost" })] } }));
+    const now = within((await screen.findByRole("heading", { name: "Right now" })).closest("section")!);
+    expect(await now.findByText("Not known if it was applied")).toBeVisible();
+    expect(now.queryByText("Could not apply")).toBeNull();
+    expect(screen.getByText("No clear answer came from the server. It may have been applied.")).toBeVisible();
   });
 
   it("says so when the delivery failed, with the reason and a Try again that delivers", async () => {

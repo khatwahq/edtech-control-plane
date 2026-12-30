@@ -1,0 +1,2 @@
+/** An invoice's small tables on a phone: less padding and words that wrap, so the Amount shows without a sideways scroll. */
+export const PHONE_TABLE = "[&_th]:h-8 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-[12px] [&_th]:text-t3 [&_td]:px-2.5 [&_td]:py-2.5 [&_td]:text-[13px] max-[480px]:[&_td]:px-1.5 max-[480px]:[&_th]:px-1.5 w-full! max-[480px]:[&_td:not(.tabular-nums)]:whitespace-normal [&_td]:whitespace-normal [&_td]:px-2 [&_td:last-child]:whitespace-nowrap [&_th]:px-2";

@@ -6,7 +6,8 @@ import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
-import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { ManageListLink } from "@/features/lists/ManageListLink";
+import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
@@ -19,6 +20,7 @@ import {
   useReapplyPackageMutation,
 } from "./packagesApi";
 import { TakesAway } from "./TakesAway";
+import { packageErrorText } from "./words";
 
 export const CUSTOM = "__custom__";
 
@@ -63,7 +65,7 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <Field label={fill("Package")}>
+      <Field label={fill("Package")} manage={<ManageListLink list="packages" />}>
         <SelectField
           value={choice}
           onValueChange={setChoice}
@@ -84,9 +86,9 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
-      <FormError message={error && !fields.reason ? describeApiError(error) : null} />
+      <FormError message={error && !fields.reason ? fill(packageErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !choice || !reason.trim()}>{fill("Confirm and record")}</Button>
+        <Button type="submit" loading={saving.isLoading} disabled={!choice || !reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );
@@ -119,13 +121,18 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
 
   return (
     <form onSubmit={submit} className="grid gap-4">
+      {data.chosen_package?.package && (
+        <p className="m-0 text-[13px] leading-[1.65] text-t2">
+          {fill("This client has version {old} of {name}. It moves to version {new}.", { old: data.chosen_package.package_version ?? "", name: data.chosen_package.package.name, new: data.chosen_package.package.version })}
+        </p>
+      )}
       <TakesAway clientId={clientId} catalog={catalog} features={newer} />
       <Field label={fill("Reason")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
-      <FormError message={error ? describeApiError(error) : null} />
+      <FormError message={error ? fill(packageErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !reason.trim()}>{fill("Confirm and record")}</Button>
+        <Button type="submit" loading={saving.isLoading} disabled={!reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );
