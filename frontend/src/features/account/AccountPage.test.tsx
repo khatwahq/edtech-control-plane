@@ -73,7 +73,13 @@ describe("Account page", () => {
     expect(screen.queryByLabelText(/password/i)).toBeNull();
     const list = await screen.findByRole("list", { name: "Signed-in sessions" });
     expect(within(list).getAllByRole("button", { name: "Sign out" })).toHaveLength(1); // not the current session
-    expect(within(list).getByText(/Signed in 3 Dec 2026, 11:00 · last seen 3 Dec 2026, 12:00/)).toBeInTheDocument(); // Cairo time
+    expect(list).toHaveTextContent("Signed in 3 Dec 2026, 11:00 · last seen 3 Dec 2026, 12:00"); // Cairo time
+  });
+
+  it.each([["en", "Signed-in sessions", "last seen 3 Dec 2026, 12:00"], ["ar", "الأماكن اللي مسجّل منها", "آخر ظهور 3 ديسمبر 2026، 12:00"]] as const)("in %s, on a phone the two times take a line each, with no dot left between them", async (language, name, last) => {
+    renderApp("/account", { ...me, language }, accountServer());
+    const seen = within(await screen.findByRole("list", { name })).getAllByText(last, { exact: false }).find((part) => part.tagName === "SPAN" && part.classList.contains("max-[640px]:block"))!;
+    expect(within(seen).getByText("·")).toHaveClass("max-[640px]:hidden");
   });
 
   it("signs out another session", async () => {

@@ -38,14 +38,18 @@ function Failed({ title, text, again, onRetry }: { title: string; text: string; 
   );
 }
 
-/** One session or device: its name and small label, the times under it, and its button. */
+/** One session or device: its name and small label, the times under it (one a line on a phone, where a dot would end the first), and its button. */
 function Place({ name, mark, note, lines, children }: { name: ReactNode; mark?: string; note?: string; lines: string; children?: ReactNode }) {
   return (
     <li className={ROW}>
       <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-soft text-t2"><MonitorSmartphone strokeWidth={1.75} className="size-4" /></span>
       <div className="flex min-w-0 flex-1 basis-[200px] flex-col gap-1">
         <span className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-t1">{name}{mark && <StatusBadge tone="blue">{mark}</StatusBadge>}</span>
-        <span className="text-[12.5px] leading-[1.6] text-t3">{lines}</span>
+        <span className="text-[12.5px] leading-[1.6] text-t3">
+          {lines.split(" · ").map((part, index) => (
+            <span key={index} className="max-[640px]:block">{index > 0 && <span className="max-[640px]:hidden"> · </span>}{part}</span>
+          ))}
+        </span>
         {note && <span className="text-[12.5px] leading-[1.6] text-t3">{note}</span>}
       </div>
       {children}
