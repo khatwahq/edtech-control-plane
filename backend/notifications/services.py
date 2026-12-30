@@ -265,6 +265,28 @@ def open_alert(
     return alert
 
 
+def say_alert(kind: str, severity: str, *, dedupe: str, text: str, subject_type: str, subject_id=None, link="") -> None:
+    """For a condition that is looked at again and again and can change what it says: opens the alert, leaves one that
+    says the same as it is, and closes one that says something else for a new one, so that its readers are told."""
+    clean = _clean(kind, severity, subject_type, subject_id, text, link=link)
+    with transaction.atomic(), audit.batch():
+        alert = _locked_open(dedupe)
+        if alert is not None:
+            if (alert.severity, alert.text) == (severity, clean):
+                return
+            resolve_alert(dedupe)
+        open_alert(
+            kind, severity, subject_type=subject_type, subject_id=subject_id, text=text, dedupe=dedupe, link=link
+        )
+
+
+def open_subjects(kind: str) -> set:
+    """The subjects of the open alerts of ``kind``, for the code that watches the condition."""
+    # guard: unscoped-ok: a system read: ids alone
+    rows = Alert.objects.filter(kind=kind, resolved_at__isnull=True)
+    return set(rows.values_list("subject_id", flat=True)) - {None}
+
+
 def resolve_alert(dedupe: str) -> Alert | None:
     """Closes the open alert of ``dedupe`` (None if there is none) and sends the resolve messages."""
     with transaction.atomic(), audit.batch():
