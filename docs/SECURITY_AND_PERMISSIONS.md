@@ -1974,7 +1974,7 @@ Excel sheet runs from right to left. Without one it keeps the API's column names
 | `leads` | `crm.export` and `crm.view` or `crm.manage` | the leads list, `GET /api/crm/prospects/`, in its order and under the caller's own scope (`own`: only theirs) | that list's, by the same names, its `sort` too: `search`, `stage`, `include_closed`, `next`, `never_contacted`, `assignee`, `source`, `subject`, `lost_reason`, `priority`, `created_from`, `created_to`, `activity_from`, `activity_to` |
 | `crm_activity` | the same as `leads` | the feed of every action on every lead, `GET /api/crm/activity/`, newest first and under the caller's own scope (`own`: the actions on their leads) | that feed's, by the same names: `seller`, `kind`, `outcome`, `stage`, `period` (with `from`, `to`) |
 
-- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`, and `reports.export` for the report files, 6.2zm) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
 - **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
   amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
@@ -2050,8 +2050,10 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 | `GET /api/reports/sales/` | a CRM read permission; its scope decides the leads (`own`: those assigned to the reader). What a source's clients paid also needs `finance.revenue` and `clients.business_metrics` at scope all. No contact, note or activity text | 403; `collected` is `{"hidden": true}` |
 | `GET /api/reports/crm-activity/` | a CRM read permission; its scope decides the leads, and only what was done on them is counted | 403 |
 | `GET /api/reports/operations/` | a server read permission; rows are the servers its scope reaches. `deployments` also a deploy and a client read permission, `alerts` also an alert one | 403; for the two blocks `{"hidden": true}` |
+| `GET /api/reports/library/` | signed in: only the reports whose page opens for the reader, and when each was last downloaded (never by whom) | an empty list |
+| `POST /api/reports/library/`: a report as an Excel file | **`reports.export`** (dangerous) and what the report's own page needs, + step-up `exports.create` (last); 10 exports an hour. The file is made from the page's answer to the same reader; hidden blocks are named without a figure. Every attempt is audited (`reports.exported`): codes, the client's id and the sha256, never a figure or a name | 403 `permission_denied` |
 
-The section has no permission of its own, so it can show nobody a figure they could not already read. Answers are `no-store`.
+The pages have no permission of their own, so they can show nobody a figure they could not already read. Answers are `no-store`.
 Definitions: `docs/design/reports.md`.
 
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)

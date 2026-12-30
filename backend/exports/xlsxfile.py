@@ -1,4 +1,4 @@
-"""An Excel file of one sheet, written with the standard library: the format is a zip of a few small XML parts. Text
+"""An Excel file, written with the standard library: the format is a zip of a few small XML parts. Text
 is stored as text (an inline string), so a cell that starts like a formula is shown and never run. Numbers and days are
 real numbers and days, so that Excel can add and sort them."""
 
@@ -19,6 +19,7 @@ _TYPES = "application/vnd.openxmlformats-officedocument.spreadsheetml"
 _NOT_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # what XML 1.0 cannot hold
 _CELL_MAX = 32_767  # Excel's own limit
 _DAY_ZERO = date(1899, 12, 30)  # day 0 of Excel's calendar
+CONTENT_TYPE = f"{_TYPES}.sheet"
 _BOLD, _DAY, _TWO = 1, 2, 3  # places in cellXfs below
 _ZIP_DAY = (1980, 1, 1, 0, 0, 0)  # the same rows give the same bytes, so the same sha256
 
@@ -63,7 +64,7 @@ def _cell(place: str, value) -> str:
     return _text(place, str(value))
 
 
-def render(headings: list[str], columns: list[str], rows: list[dict], *, sheet: str, right_to_left: bool) -> bytes:
+def _sheet(headings: list[str], columns: list[str], rows: list[dict], right_to_left: bool) -> str:
     """``columns`` in this order and nothing else, under ``headings``; the first row stays in view."""
     names = [_letters(index) for index in range(len(columns))]
     lines = [f'<row r="1">{"".join(_text(f"{n}1", h, _BOLD) for n, h in zip(names, headings, strict=True))}</row>']
@@ -75,23 +76,45 @@ def render(headings: list[str], columns: list[str], rows: list[dict], *, sheet: 
         for i, h in enumerate(headings, start=1)
     )
     view = ' rightToLeft="1"' if right_to_left else ""
+    return (
+        f'<worksheet xmlns="{_MAIN}"><sheetViews><sheetView{view} workbookViewId="0">'
+        '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+        f"<cols>{widths}</cols><sheetData>{''.join(lines)}</sheetData></worksheet>"
+    )
+
+
+def render(headings: list[str], columns: list[str], rows: list[dict], *, sheet: str, right_to_left: bool) -> bytes:
+    return workbook([(sheet, headings, columns, rows)], right_to_left=right_to_left)
+
+
+def workbook(sheets: list[tuple[str, list[str], list[str], list[dict]]], *, right_to_left: bool) -> bytes:
+    """``(name, headings, columns, rows)`` for each sheet, in this order. The names are the panel's own, each once."""
+    numbers = range(1, len(sheets) + 1)
+    styles = len(sheets) + 1
     parts = {
         "[Content_Types].xml": f'<Types xmlns="{_PACKAGE}/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         f'<Override PartName="/xl/workbook.xml" ContentType="{_TYPES}.sheet.main+xml"/>'
-        f'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="{_TYPES}.worksheet+xml"/>'
-        f'<Override PartName="/xl/styles.xml" ContentType="{_TYPES}.styles+xml"/></Types>',
+        + "".join(
+            f'<Override PartName="/xl/worksheets/sheet{n}.xml" ContentType="{_TYPES}.worksheet+xml"/>' for n in numbers
+        )
+        + f'<Override PartName="/xl/styles.xml" ContentType="{_TYPES}.styles+xml"/></Types>',
         "_rels/.rels": f'<Relationships xmlns="{_PACKAGE}/relationships"><Relationship Id="rId1" '
         f'Type="{_OFFICE}/officeDocument" Target="xl/workbook.xml"/></Relationships>',
         "xl/workbook.xml": f'<workbook xmlns="{_MAIN}" xmlns:r="{_OFFICE}"><sheets>'
-        f'<sheet name="{escape(sheet[:31], {chr(34): "&quot;"})}" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        + "".join(
+            f'<sheet name="{escape(sheet[0][:31], {chr(34): "&quot;"})}" sheetId="{n}" r:id="rId{n}"/>'
+            for n, sheet in zip(numbers, sheets, strict=True)
+        )
+        + "</sheets></workbook>",
         "xl/_rels/workbook.xml.rels": f'<Relationships xmlns="{_PACKAGE}/relationships">'
-        f'<Relationship Id="rId1" Type="{_OFFICE}/worksheet" Target="worksheets/sheet1.xml"/>'
-        f'<Relationship Id="rId2" Type="{_OFFICE}/styles" Target="styles.xml"/></Relationships>',
-        "xl/worksheets/sheet1.xml": f'<worksheet xmlns="{_MAIN}"><sheetViews><sheetView{view} workbookViewId="0">'
-        '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-        f"<cols>{widths}</cols><sheetData>{''.join(lines)}</sheetData></worksheet>",
+        + "".join(
+            f'<Relationship Id="rId{n}" Type="{_OFFICE}/worksheet" Target="worksheets/sheet{n}.xml"/>' for n in numbers
+        )
+        + f'<Relationship Id="rId{styles}" Type="{_OFFICE}/styles" Target="styles.xml"/></Relationships>',
     }
+    for n, (_, headings, columns, rows) in zip(numbers, sheets, strict=True):
+        parts[f"xl/worksheets/sheet{n}.xml"] = _sheet(headings, columns, rows, right_to_left)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, body in parts.items():
