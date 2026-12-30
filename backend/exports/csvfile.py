@@ -13,6 +13,8 @@ from decimal import Decimal
 
 # = + - @, tab, CR and LF, and the full-width forms of the four signs
 _FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+_BLANK_LETTERS = "\u115f\u1160\u2800\u3164\uffa0"  # drawn as nothing, though Unicode calls them letters or signs
+_UNSEEN_KINDS = ("Cf", "Cc", "Mn", "Me")  # marks and controls; a combining accent with no letter before it too
 _BOM = "\ufeff"  # Excel reads the file as UTF-8 (Arabic names)
 
 
@@ -20,7 +22,7 @@ def _is_formula(text: str) -> bool:
     for char in text:
         if char in _FORMULA_STARTS:
             return True
-        if not char.isspace() and unicodedata.category(char) not in ("Cf", "Cc"):
+        if not char.isspace() and char not in _BLANK_LETTERS and unicodedata.category(char) not in _UNSEEN_KINDS:
             return False
     return False
 
