@@ -175,7 +175,16 @@ describe("the onboarding wizard (W-1)", () => {
     await waitFor(() => expect(sent).toEqual([{ step: "contract", version: 3 }, { step: "server", version: 4 }]));
   });
 
-  it("offers a step's own action only to who may do it, and says what the panel cannot do yet", async () => {
+  it("says whether anyone can log in and whether the recovery key is set, and leads a keeper to the list", async () => {
+    const user = userEvent.setup();
+    renderApp("/onboarding/o1", meWith("clients.onboard", "servers.access.manage"), wizard(detail({ resume_step: "team_access" }), checks({ team_access: ["access_key_missing", "blocked"], recovery_key: ["recovery_key_set", "ok"] })));
+    expect(await screen.findByText("No one is on the list yet.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Server access" })).toHaveAttribute("href", "/server-access");
+    await user.click(screen.getByRole("button", { name: /^Company recovery key/ }));
+    expect(screen.getByText("The company recovery key is set.")).toBeVisible();
+  });
+
+  it("offers a step's own action only to who may do it, and says who else can", async () => {
     const user = userEvent.setup();
     const server = { id: "s1", label: "client-1", address: "", status: "planned", archived_at: null, client: "c1" };
     const { fetch } = renderApp("/onboarding/o1", meWith("clients.onboard", "servers.view"), wizard(detail({ resume_step: "prepare" }), checks({ prepare: ["hidden", "off"] }), (_request, url) =>
@@ -187,7 +196,8 @@ describe("the onboarding wizard (W-1)", () => {
     expect(screen.queryByRole("button", { name: "Prepare server" })).toBeNull();
     expect(requestsOf(fetch)).toContain("GET /api/servers/?client=c1");
     await user.click(screen.getByRole("button", { name: /^Team access/ }));
-    expect(screen.getByText("Soon")).toBeVisible();
+    expect(screen.getByText("Only someone who may change that list opens it. Ask an Owner.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open Server access" })).toBeNull();
     await user.click(screen.getByRole("button", { name: /^Contract/ }));
     expect(screen.queryByRole("link", { name: "Open the Money tab" })).toBeNull(); // no finance permission
   });
