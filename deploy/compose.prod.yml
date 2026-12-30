@@ -85,6 +85,7 @@ x-backend-env: &backend_env
   SALES_BATCHES_PER_HOUR: ${SALES_BATCHES_PER_HOUR:-}
   LEARNING_RECEIVER_ENABLED: ${LEARNING_RECEIVER_ENABLED:-}
   LEARNING_DOCUMENTS_PER_HOUR: ${LEARNING_DOCUMENTS_PER_HOUR:-}
+  VIDEO_BILLING_ENABLED: ${VIDEO_BILLING_ENABLED:-}
   # W-2: editing an existing client's brand (the panel pushes and merges on the platform repository). Off unless true;
   # web shows the switch, the worker's bot (below) does the work.
   CLIENT_BRAND_EDIT: ${CLIENT_BRAND_EDIT:-}
