@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { readSources } from "@/test/files";
 import { cairoToday } from "@/lib/datetime";
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { amountDigits, dayWords, minutes, parseAmount, parseMinutes, usedPercent } from "./format";
@@ -704,7 +704,7 @@ describe("Khatwa AI: the providers' balances", () => {
     const { sent } = walletApp(BUYER, walletsOf());
     await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
     const box = within(await screen.findByRole("dialog"));
-    await user.click(await box.findByRole("radio", { name: "EGP" }));
+    await chooseOption(user, await box.findByRole("combobox", { name: "Currency" }), "EGP");
     await user.type(box.getByLabelText("Amount paid"), "1200");
     await user.click(box.getByRole("button", { name: "Record a top-up" }));
     expect(await box.findByRole("alert")).toHaveTextContent("Write how many dollars the provider added.");

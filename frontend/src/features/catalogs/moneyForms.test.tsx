@@ -1,0 +1,328 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { type ReactNode, useEffect } from "react";
+
+import { CurrencySelect } from "@/components/ui/currency-select";
+import { AI_AR } from "@/features/khatwa-ai/text";
+import { usePreferences } from "@/i18n";
+import { BOARD_AR } from "@/i18n/designBoards";
+import { FINANCE_PAGE_AR } from "@/i18n/designBoardsFinancePage";
+import { apiError, chooseOption, meWith, optionsOf, page } from "@/test/api";
+import { renderApp, renderPart } from "@/test/renderApp";
+
+// Every form that takes a currency offers the list of Settings, Catalogs. Made-up people, vendors and amounts.
+type Language = "en" | "ar";
+const BOTH = ["en", "ar"] as const;
+const WORDS: Record<string, string> = { ...AI_AR, ...BOARD_AR, ...FINANCE_PAGE_AR };
+/** What the screen shows for an English text in this language. */
+const say = (language: Language, text: string) => {
+  if (language === "en") return text.replace(/ · (control|state|rule|section)$/, "");
+  if (!WORDS[text]) throw new Error(`No Arabic for "${text}"`);
+  return WORDS[text];
+};
+const NOT_LISTED = "Choose a currency from the list in Settings, Catalogs.";
+
+const row = (name: string, over: object = {}) => ({ id: name, name, order: 1, is_active: true, is_default: false, version: 1, servers: null, ...over });
+const LIST = [row("EGP", { is_default: true }), row("USD"), row("GBP", { is_active: false })];
+const listed = (rows: object[]) => Response.json({ results: rows });
+/** The server's answer to a currency that is not on the list: the field, and each part of a dotted one. */
+const refused = (field: string) => {
+  const names = field.split(".").map((_, index, parts) => parts.slice(0, index + 1).join("."));
+  return apiError(400, "currency_not_listed", { message: NOT_LISTED, fields: Object.fromEntries(names.map((name) => [name, [NOT_LISTED]])) });
+};
+
+const NAMES = {
+  en: { EGP: "EGP", USD: "USD", GBP: "GBP · Hidden", XXX: "XXX · Hidden" },
+  ar: { EGP: /^جنيه.*EGP/, USD: /^دولار.*USD/, GBP: /GBP.* · مخفية$/, XXX: /XXX.* · مخفية$/ },
+} as const;
+const currencyBox = (language: Language, name = "Currency") => new RegExp(`^${say(language, name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+
+async function offeredBy(user: ReturnType<typeof userEvent.setup>, box: HTMLElement) {
+  return (await optionsOf(user, box)).filter((option) => !option.disabled).map((option) => option.name);
+}
+function expectNames(got: string[], language: Language, codes: (keyof typeof NAMES.en)[]) {
+  expect(got).toHaveLength(codes.length);
+  codes.forEach((code, index) => (typeof NAMES[language][code] === "string" ? expect(got[index]).toBe(NAMES[language][code]) : expect(got[index]).toMatch(NAMES[language][code])));
+}
+
+const CATEGORY = { id: "k1", slug: "servers", name: "Servers", name_ar: "سيرفرات", active: true, version: 1 };
+const vendor = (id: string, name: string, currency: string) => ({
+  id, name, purpose: `${name} purpose`, category: CATEGORY, currency, paid_from: "Visa ·· 4417", service: null, note: "", active: true, version: 2, billing: "prepaid", due_day: null, due_month: null,
+  owner: null, next_due: null, cycle_starts: null, following_due: null, last_expense: null, expected_amount: null,
+});
+const VENDORS = [vendor("v1", "Sample Hosting", "USD"), vendor("v2", "Sample Cloud", "GBP")];
+const CONTRACT = {
+  id: "k1", client: { id: "c1", name: "Demo Client A", slug: "demo-a" }, number: "A-001", ends_on: null, end_reason: "", ended_at: null, version: 1, created_at: "2019-12-20T10:00:00Z", commission: "shown",
+  versions: [{ id: "v1", version: 1, starts_on: "2020-01-01", ends_on: null, plan: "Standard", package: null, base_fee_minor: 150_000, currency: "GBP", billing_period: "month", payment_terms_days: null, signed_on: null, created_at: "2019-12-20T10:00:00Z", commission_terms: null }],
+};
+const SETTINGS = {
+  commission: "shown", commission_terms: { model: "hybrid", rate_bp: 400, minimum_minor: 50_000, bands: null, currency: "GBP" }, student_count_source: null, payment_terms_days: 14, overdue_proposal_days: 30,
+  company_name: null, invoice_footer: null, version: 1, updated_at: "2026-12-08T10:00:00Z",
+};
+const SERVER = {
+  id: "s1", label: "web-1", provider: "Provider X", provider_ref: "vm-1", plan: "small", region: "eu", address: "198.51.100.7", os: "Debian 13", vcpu: 2, ram_mb: 4096, disk_gb: 80, status: "ready", renewal_date: null,
+  ssh_host_key_fingerprint: "", notes: "", client: null, client_name: null, installed_release: null, installed_release_tag: null, installed_recorded_at: null, installed_attention: null, maintenance: null, archived_at: null,
+  version: 5, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", cost_amount: "24.50", cost_currency: "GBP", cost_period: "month",
+};
+const PLAN = { id: "n1", name: "Cloud VPS 10", order: 1, is_active: true, is_default: true, version: 1, servers: 0, provider: "p1", vcpu: 4, ram_mb: 8192, disk_gb: 75, monthly_price_minor: 500, currency: "GBP" };
+const RATE = { id: "r1", month: "2026-11", from_currency: "GBP", to_currency: "EGP", rate: "60", source_note: "", entered_by: { id: "u9", name: "Sample Finance" }, entered_at: "2026-12-02T09:00:00Z", current: true };
+
+function api(refuse?: string, currencies: () => Response = () => listed(LIST)) {
+  return (request: Request, url: URL) => {
+    const path = url.pathname;
+    if (request.method !== "GET") return path.startsWith("/api/auth/") ? new Response(null, { status: 204 }) : refuse ? refused(refuse) : undefined;
+    if (path === "/api/catalogs/currencies/") return currencies();
+    if (path === "/api/catalogs/") return Response.json({ providers: [row("Contabo", { id: "p1", is_default: true })], plans: [PLAN], regions: [] });
+    if (path === "/api/finance/vendors/") return Response.json({ results: VENDORS, more: false });
+    if (path === "/api/finance/vendors/due/") return Response.json({ today: "2026-12-24", subscriptions_due: { until: "2027-01-24", count: 0, vendors: [], expected: [], without_estimate: 0, converted: { amount_minor: 0, currency: "EGP", exponent: 2, without_rate: 0 } }, next_one: null });
+    if (path === "/api/finance/vendor-owners/") return Response.json({ results: [] });
+    if (path === "/api/finance/expense-categories/") return Response.json({ results: [CATEGORY], more: false });
+    if (path === "/api/finance/fx-rates/") return Response.json({ results: [RATE], more: false });
+    if (path === "/api/finance/settings/") return Response.json(SETTINGS);
+    if (path === "/api/finance/contracts/") return Response.json({ results: [CONTRACT] });
+    if (path === "/api/finance/clients/c1/payments/") return Response.json({ results: [], more: false });
+    if (path === "/api/clients/c1/") return Response.json({ id: "c1", name: "Demo Client A", version: 1, contacts: [] });
+    if (path === "/api/clients/") return Response.json(page([{ id: "c1", name: "Demo Client A" }]));
+    if (path === "/api/servers/") return Response.json(page([SERVER]));
+    if (path === "/api/servers/s1/") return Response.json(SERVER);
+    if (path === "/api/clients/choices/") return Response.json({ results: [], truncated: false });
+    return undefined;
+  };
+}
+const as = (language: Language, ...keys: string[]) => ({ ...meWith(...keys), language });
+
+/** The shell sets the language of a page; a part alone sets its own. */
+function In({ language, children }: { language: Language; children: ReactNode }) {
+  const { language: now, setLanguage } = usePreferences();
+  useEffect(() => setLanguage(language), [language, setLanguage]);
+  return now === language ? children : null;
+}
+
+describe.each(BOTH)("a currency field (%s)", (language) => {
+  const show = (currencies: () => Response | Promise<Response>, props: Partial<Parameters<typeof CurrencySelect>[0]> = {}) => {
+    renderPart(<In language={language}><CurrencySelect required label="Money" value="" onValueChange={() => undefined} {...props} /></In>, as(language), (_request, url) => (url.pathname === "/api/catalogs/currencies/" ? currencies() : undefined));
+  };
+
+  it("offers the shown currencies only, in the list's order", async () => {
+    const user = userEvent.setup();
+    show(() => listed(LIST));
+    const box = await screen.findByRole("combobox", { name: /^Money/ });
+    await waitFor(() => expect(box).toHaveTextContent(say(language, "Choose")));
+    expectNames(await offeredBy(user, box), language, ["EGP", "USD"]);
+  });
+
+  it.each(["GBP", "XXX"] as const)("keeps the record's own currency, %s, marked as hidden, also when another is picked", async (own) => {
+    const user = userEvent.setup();
+    show(() => listed(LIST), { value: "USD", own });
+    const box = await screen.findByRole("combobox", { name: /^Money/ });
+    await waitFor(async () => expectNames(await offeredBy(user, box), language, ["EGP", "USD", own]));
+  });
+
+  it("says that the list is loading, and offers nothing in its place", async () => {
+    const user = userEvent.setup();
+    show(() => new Promise<Response>(() => undefined));
+    const box = await screen.findByRole("combobox", { name: /^Money/ });
+    expect(box).toHaveTextContent(say(language, "Loading"));
+    expect(await offeredBy(user, box)).toEqual([]);
+  });
+
+  it("says that the list could not be read, keeps the record's own, and reads it again", async () => {
+    const user = userEvent.setup();
+    let fails = true;
+    show(() => (fails ? apiError(500, "server_error") : listed(LIST)), { value: "GBP" });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(say(language, "Could not load the currencies"));
+    const box = screen.getByRole("combobox", { name: /^Money/ });
+    expect(await offeredBy(user, box)).toHaveLength(1);
+    expect(box).toHaveTextContent("GBP");
+    fails = false;
+    await user.click(screen.getByRole("button", { name: say(language, "Try again") }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expectNames(await offeredBy(user, box), language, ["EGP", "USD", "GBP"]);
+  });
+});
+
+type User = ReturnType<typeof userEvent.setup>;
+type Handler = ReturnType<typeof api>;
+interface Form {
+  /** Opens the form and gives it back. */
+  open: (user: User, language: Language, handler: Handler) => Promise<HTMLElement>;
+  /** Fills what the form needs before it can be sent. */
+  ready?: (user: User, form: HTMLElement, language: Language) => Promise<void>;
+  save: string;
+  label?: string;
+  starts: "EGP" | "GBP";
+  offers: ("EGP" | "USD" | "GBP")[];
+  /** The names the server gives a refusal, and the field each lands on. */
+  refusals: [name: string, label: string][];
+}
+const button = (language: Language, name: string) => ({ name: say(language, name) });
+const field = (language: Language, form: HTMLElement, label: string) => within(form).queryByRole("combobox", { name: currencyBox(language, label) }) ?? within(form).getByRole("textbox", { name: currencyBox(language, label) });
+/** Whether the refusal is said under this very field: as its description, or in the field's own box. */
+const saysNotListed = (control: HTMLElement, language: Language) => {
+  const described = (control.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id));
+  return [...described, ...(control.closest("div")?.querySelectorAll(":scope > [role=alert]") ?? []), ...(control.closest("label, div")?.parentElement?.querySelectorAll(":scope > [role=alert]") ?? [])]
+    .some((node) => node?.textContent?.includes(say(language, NOT_LISTED)));
+};
+const press = async (user: User, language: Language, name: string) => user.click(await screen.findByRole("button", button(language, name)));
+const pickDay = async (user: User, day: string) => user.click(document.querySelector<HTMLElement>(`button[data-day="${day}"]`)!);
+
+const FORMS: Record<string, Form> = {
+  "a new expense": {
+    save: "Save expense", starts: "EGP", offers: ["EGP", "USD"], refusals: [["currency", "Currency"], ["fx_currency", "Exchange rate"]],
+    open: async (user, language, handler) => {
+      renderApp("/finance/expenses", as(language, "finance.expenses.manage"), handler);
+      await press(user, language, "Add expense");
+      return screen.findByRole("dialog", button(language, "Add expense"));
+    },
+    ready: async (user, form, language) => {
+      await user.click(field(language, form, "Vendor"));
+      await user.click(within(await screen.findByRole("option", { name: /Sample Hosting/ })).getByRole("button"));
+      await user.type(field(language, form, "Amount"), "100");
+    },
+  },
+  "a vendor": {
+    save: "Save vendor", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["currency", "Currency"]],
+    open: async (user, language, handler) => {
+      renderApp("/finance/vendors", as(language, "finance.expenses.manage"), handler);
+      const line = (await screen.findAllByText("Sample Cloud purpose"))[0]!.closest("[role=row]") as HTMLElement;
+      await user.click(within(line).getByRole("button", { name: new RegExp(say(language, "Actions")) }));
+      await user.click(await screen.findByRole("menuitem", button(language, "Edit vendor")));
+      return screen.findByRole("region", { name: /Sample Cloud/ });
+    },
+  },
+  "a new version of a contract": {
+    save: "Record version", starts: "GBP", offers: ["EGP", "USD", "GBP"],
+    refusals: [["currency", "Currency"], ["first_version.currency", "Currency"], ["commission_terms.currency", "Currency"], ["commission_from_settings", "Commission terms"]],
+    open: async (user, language, handler) => {
+      renderApp("/finance/contracts/c1", as(language, "finance.manage"), handler);
+      await press(user, language, "New version");
+      return screen.findByRole("dialog", { name: /A-001/ });
+    },
+    ready: async (user, form, language) => {
+      await user.click(within(form).getByLabelText(currencyBox(language, "Starts on")));
+      const days = document.querySelectorAll<HTMLElement>("button[data-day]");
+      await pickDay(user, days[days.length - 1]!.dataset.day!);
+      await chooseOption(user, field(language, form, "Commission terms"), say(language, "Copy the default from the finance settings"));
+    },
+  },
+  "a payment": {
+    save: "Record payment · rule", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["currency", "Currency"]],
+    open: async (user, language, handler) => {
+      renderApp("/finance/contracts/c1?tab=payments", as(language, "finance.view", "finance.record_payment"), handler);
+      await press(user, language, "Record payment · rule");
+      return screen.findByRole("dialog", button(language, "Record payment"));
+    },
+    ready: async (user, form, language) => {
+      await chooseOption(user, field(language, form, "What it is for"), say(language, "Upfront order"));
+      await user.click(within(form).getByRole("radio", { name: say(language, "InstaPay") }));
+      await user.type(field(language, form, "Amount"), "100");
+      await user.type(field(language, form, "Rate to EGP"), "60");
+      await user.click(within(form).getByLabelText(currencyBox(language, "Received on")));
+      await pickDay(user, document.querySelector<HTMLElement>("button[data-day]:not([disabled])")!.dataset.day!);
+    },
+  },
+  "an exchange rate": {
+    save: "Save rate", label: "From currency", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["from_currency", "From currency"], ["to_currency", "To currency"]],
+    open: async (user, language, handler) => {
+      renderApp("/finance/rates", as(language, "finance.manage"), handler);
+      await press(user, language, "Enter a rate");
+      const form = await screen.findByRole("dialog", button(language, "Enter an exchange rate"));
+      await waitFor(() => expect(field(language, form, "To currency")).toHaveTextContent(NAMES[language].EGP));
+      await chooseOption(user, field(language, form, "From currency"), NAMES[language].GBP);
+      return form;
+    },
+    ready: async (user, form, language) => {
+      await user.click(field(language, form, "Month"));
+      await user.click((await screen.findAllByRole("option"))[1]!);
+      await user.type(within(form).getByLabelText(currencyBox(language, "Rate · section")), "60");
+    },
+  },
+  "the default commission terms": {
+    save: "Save", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["commission_terms.currency", "Currency"]],
+    open: async (_user, language, handler) => {
+      renderApp("/finance/settings", as(language, "finance.manage", "clients.business_metrics"), handler);
+      return screen.findByRole("region", button(language, "Revenue share · section"));
+    },
+    ready: async (user, form, language) => chooseOption(user, field(language, form, "Currency"), NAMES[language].USD),
+  },
+  "a server's cost": {
+    save: "Save cost", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["cost_currency", "Currency"]],
+    open: async (user, language, handler) => {
+      renderApp("/servers", as(language, "servers.view", "servers.costs"), handler);
+      await user.click(await screen.findByRole("button", { name: "web-1" }));
+      await press(user, language, "Edit cost");
+      return screen.findByRole("dialog", { name: language === "ar" ? /^تكلفة/ : /^Cost of/ });
+    },
+    ready: async (user, form, language) => chooseOption(user, field(language, form, "Currency"), NAMES[language].USD),
+  },
+  "a plan's price": {
+    save: "Save the plan", starts: "GBP", offers: ["EGP", "USD", "GBP"], refusals: [["currency", "Currency"]],
+    open: async (user, language, handler) => {
+      renderApp("/catalogs", as(language, "servers.view", "servers.manage", "servers.costs"), handler);
+      await user.click(await screen.findByRole("button", { name: /Cloud VPS 10$/ }));
+      await user.click(await screen.findByRole("menuitem", button(language, "Edit")));
+      return screen.findByRole("dialog", button(language, "Edit plan"));
+    },
+    ready: async (user, form, language) => chooseOption(user, field(language, form, "Currency"), NAMES[language].USD),
+  },
+};
+const CASES = Object.entries(FORMS);
+const EACH = CASES.flatMap(([name, form]) => form.refusals.map(([refusal, label]) => [name, refusal, label, form] as const));
+
+describe.each(BOTH)("the money forms (%s)", (language) => {
+  it.each(CASES)("%s offers the list, and a hidden currency only where it is its own", async (_name, form) => {
+    const user = userEvent.setup();
+    const at = await form.open(user, language, api());
+    const box = field(language, at, form.label ?? "Currency");
+    await waitFor(() => expect(box).toHaveTextContent(NAMES[language][form.starts]));
+    const offered = (await offeredBy(user, box)).filter((name) => name !== say(language, "Each version's currency"));
+    expectNames(offered.slice(-form.offers.length), language, form.offers);
+    expect(offered.filter((name) => name !== say(language, "Choose"))).toHaveLength(form.offers.length);
+  });
+
+  it.each(EACH)("%s says a refused %s under \"%s\", in the person's words", async (_name, refusal, label, form) => {
+    const user = userEvent.setup();
+    const at = await form.open(user, language, api(refusal));
+    await form.ready?.(user, at, language);
+    await user.click(within(at).getByRole("button", button(language, form.save)));
+    await waitFor(() => expect(saysNotListed(field(language, at, label), language)).toBe(true));
+    // and under no other field
+    const controls = [...within(at).queryAllByRole("combobox"), ...within(at).queryAllByRole("textbox")];
+    expect(controls.filter((control) => saysNotListed(control, language))).toEqual([field(language, at, label)]);
+  });
+
+  it("starts a new expense on no currency when the default is hidden, and asks for one", async () => {
+    const user = userEvent.setup();
+    const form = FORMS["a new expense"]!;
+    const at = await form.open(user, language, api(undefined, () => listed([row("EGP", { is_default: true, is_active: false }), row("USD"), row("SAR")])));
+    await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Choose")));
+    await user.click(within(at).getByRole("button", button(language, form.save)));
+    expect(await within(at).findByText(say(language, "Choose a currency."))).toBeVisible();
+  });
+
+  it("starts a new expense on the only currency of the list", async () => {
+    const at = await FORMS["a new expense"]!.open(userEvent.setup(), language, api(undefined, () => listed([row("USD"), row("GBP", { is_active: false })])));
+    await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].USD));
+  });
+
+  it("does not take a hidden currency from the vendor of a new expense", async () => {
+    const user = userEvent.setup();
+    const at = await FORMS["a new expense"]!.open(user, language, api());
+    await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].EGP));
+    await user.click(field(language, at, "Vendor"));
+    await user.click(within(await screen.findByRole("option", { name: /Sample Cloud/ })).getByRole("button"));
+    expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Choose"));
+    expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD"]);
+  });
+
+  it("says in a new expense that the list could not be read, and reads it again", async () => {
+    const user = userEvent.setup();
+    let fails = true;
+    const at = await FORMS["a new expense"]!.open(user, language, api(undefined, () => (fails ? apiError(500, "server_error") : listed(LIST))));
+    expect(await within(at).findByText(say(language, "Could not load the currencies"))).toBeVisible();
+    fails = false;
+    await user.click(within(at).getByRole("button", button(language, "Try again")));
+    await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].EGP));
+  });
+});
