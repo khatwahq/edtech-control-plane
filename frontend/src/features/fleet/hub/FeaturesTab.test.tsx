@@ -295,10 +295,24 @@ describe("Client hub Features tab", () => {
     expect(banner.queryAllByText(/sent to the client's server by itself/)).toHaveLength(byItself ? 1 : 0);
   });
 
-  it("a move to the panel's key that the signer has not seen yet says it is held first, never in a moment", async () => {
-    renderApp(URL_FEATURES, MANAGER, serve({ requests: [{ ...HELD, kind: "mac_rotation", state: "pending", risky: null, hold_started_at: null, hold_ends_at: null, removed: null }] }));
-    expect(await screen.findByText("It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.")).toBeVisible();
-    expect(screen.queryByText("The signer will sign this in a moment.")).toBeNull();
+  it.each(["sign", "rotation"] as const)("in Arabic a %s on hold is محجوز, never the word of a suspended client", async (kind) => {
+    renderApp(URL_FEATURES, { ...MANAGER, language: "ar" }, serve({ requests: [{ ...HELD, kind }] }));
+    expect((await screen.findAllByText("محجوز")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^محجوز\. /)).toBeVisible();
+    expect(document.body).not.toHaveTextContent("موقوف");
+  });
+
+  const HELD_FIRST = "It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.";
+  it.each<[SigningRequest["kind"], string]>([
+    ["sign", "The signer picks this up in a moment. If it takes a module away, it is held for at least 60 minutes first."],
+    ["mac_rotation", HELD_FIRST],
+    ["rotation", HELD_FIRST],
+    ["suspend", "It is held for at least 15 minutes before it is signed, unless another Owner approves it sooner. Any Owner can cancel it in that time."],
+    ["unsuspend", "The signer will sign this in a moment."],
+    ["renewal", "The signer will sign this in a moment."],
+  ])("a %s request that the signer has not seen yet says what comes next", async (kind, text) => {
+    renderApp(URL_FEATURES, MANAGER, serve({ requests: [{ ...HELD, kind, state: "pending", risky: null, hold_started_at: null, hold_ends_at: null, removed: null }] }));
+    expect(await screen.findByText(text)).toBeVisible();
   });
 
   it("a client on an older version of its package: Apply records the package's current version", async () => {

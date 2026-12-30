@@ -98,6 +98,8 @@ export const SUSPENSION_AR: Record<string, string> = {
   "When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details.": "لما الحجز يخلص، الموقّع بيراجع كل حاجة تاني ويوقّع. أي Owner يقدر يلغيه، وأي Owner تاني غير اللي طلبه يقدر يوافق عليه دلوقتي من تفاصيل العميل.",
   "If nobody cancels it, it is then signed and sent to the client's server by itself. Cancel it before that if it is not wanted.": "لو محدش لغاه، هيتوقّع بعدها ويتبعت لسيرفر العميل لوحده. الغيه قبل كده لو مش مطلوب.",
   "On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.": "محجوز. لو مفيش مالك لغاه، هيتوقّع لما الحجز يخلص ويتبعت للسيرفر لوحده.",
+  "The signer picks this up in a moment. If it takes a module away, it is held for at least 60 minutes first.": "الموقّع هياخده كمان شوية. لو بيشيل ميزة، بيتحجز 60 دقيقة على الأقل الأول.",
+  "It is held for at least 15 minutes before it is signed, unless another Owner approves it sooner. Any Owner can cancel it in that time.": "بيتحجز 15 دقيقة على الأقل قبل ما يتوقّع، إلا لو مالك تاني وافق عليه قبلها. أي مالك يقدر يلغيه في الوقت ده.",
   "It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.": "بيتحجز 60 دقيقة على الأقل قبل ما يتوقّع. أي مالك يقدر يلغيه في الوقت ده.",
   "Cancel this held features file?": "تلغي ملف الـ features المحجوز ده؟",
   "Cancel the request": "الغي الطلب",

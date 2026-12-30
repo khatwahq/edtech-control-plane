@@ -49,6 +49,20 @@ const POLL_MS = 10_000;
 /** Where the newest file stands: what the card "What you see after Apply" and the Status row say. */
 type Phase = "none" | "waiting" | "held" | "ready" | "applying" | "live" | "failed";
 
+/**
+ * What comes next for a request the signer has not picked up yet. The panel does not know then whether a normal file
+ * takes a module away, so it says both. The lengths are the shortest that production allows (backend settings/prod.py).
+ */
+const HELD_FIRST = "It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.";
+const WAITING: Record<SigningRequest["kind"], string> = {
+  sign: "The signer picks this up in a moment. If it takes a module away, it is held for at least 60 minutes first.",
+  mac_rotation: HELD_FIRST,
+  rotation: HELD_FIRST,
+  suspend: "It is held for at least 15 minutes before it is signed, unless another Owner approves it sooner. Any Owner can cancel it in that time.",
+  unsuspend: "The signer will sign this in a moment.",
+  renewal: "The signer will sign this in a moment.",
+};
+
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((key) => b.includes(key));
 
 /** The newest file the person's Deliver would send: a key rotation's file never counts. */
@@ -198,7 +212,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const status: Record<Phase, { tone: BadgeTone; text: string }> = {
     none: { tone: "neutral", text: tx("Not applied yet") },
     waiting: { tone: "warn", text: tx("Waiting for the signer") },
-    held: { tone: "warn", text: tx("Held") },
+    held: { tone: "warn", text: tx("Held · state") },
     ready: { tone: "warn", text: tx("Signed, not sent yet") },
     applying: { tone: "blue", text: tx("Applying…") },
     live: { tone: "ok", text: tx("Live on the server") },
@@ -216,10 +230,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     </div>
   );
   const extraNote: Partial<Record<Phase, string>> = {
-    // a move to the panel's key is always held first, so it is never signed in a moment (at least 60 minutes in production)
-    waiting: requests.some((row) => row.state === "pending" && row.kind === "mac_rotation")
-      ? tx("It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.")
-      : tx("The signer will sign this in a moment."),
+    waiting: tx(WAITING[requests.find((row) => row.state === "pending")?.kind ?? "renewal"]),
     held: held.every(sentByItself)
       ? tx("On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.")
       : tx("On hold. Any Owner can cancel it before it is signed."),
