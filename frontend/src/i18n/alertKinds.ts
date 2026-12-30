@@ -18,6 +18,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "server.prepare_root_key_left": { en: "Setup key is still on the server", ar: "مفتاح التجهيز لسه على السيرفر" },
   "server.endpoints_failed": { en: "Updating the server's panel addresses failed", ar: "تحديث عناوين اللوحة على السيرفر فشل" },
   "maintenance.excess": { en: "Server in maintenance for too long", ar: "السيرفر في الصيانة بقاله كتير" },
+  "video.library_unsure": { en: "Client's video library needs a look", ar: "مكتبة الفيديو بتاعة العميل محتاجة مراجعة" },
   // deployments, features files, suspension
   "deploy.failed": { en: "Deployment failed", ar: "النشر فشل" },
   "deploy.verify_failed": { en: "Deployment not confirmed by the server", ar: "السيرفر مأكدش النشر" },

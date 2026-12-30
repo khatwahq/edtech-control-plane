@@ -94,7 +94,7 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
   const tx = useBoardText();
   const me = useMe();
   const { language } = useT();
-  const { allowed, checks, next, index, loading, error, refetch } = useNextStep(clientId);
+  const { allowed, checks, next, index, number, total, loading, error, refetch } = useNextStep(clientId);
   if (!allowed) return null;
   const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key));
   const shell = "flex flex-col gap-3 rounded-xl border border-blue-tint-edge bg-blue-tint px-5 py-[18px]";
@@ -107,7 +107,7 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
   const nextName = tx(STEP_LABELS[next.step] ?? next.step);
   // the sentence says only what the checks say: what the next step is waiting on, and the last few that are done
   const sentence = `${tx(next.status === "blocked" ? "Blocked on · rule" : "Waiting on · rule")} ${nextName}.${doneNames.length ? ` ${doneNames.join(separator)} ${tx("are done · rule")}.` : ""}`;
-  const title = `${tx("Step")} ${index + 1} ${tx("of · rule")} ${checks.length} · ${tx(STEP_LABELS[next.step] ?? next.step)}`;
+  const title = `${tx("Step")} ${number} ${tx("of · rule")} ${total} · ${tx(STEP_LABELS[next.step] ?? next.step)}`;
   return (
     <section className={shell}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -124,7 +124,7 @@ export function NextStepBanner({ clientId }: { clientId: string }) {
           </Button>
         </span>
       </div>
-      <div role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={checks.length} aria-valuenow={index + 1} className="flex gap-[3px]">
+      <div role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={total} aria-valuenow={number} className="flex gap-[3px]">
         {checks.map((check, position) => (
           <span key={`${check.step}-${check.code}`}
             className={cn("h-1 flex-1 rounded-[2px]", position === index ? "bg-primary opacity-[0.55]" : check.status === "ok" || check.status === "off" ? "bg-primary" : "bg-track")} />
