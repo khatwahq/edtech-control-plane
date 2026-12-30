@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
@@ -191,7 +191,7 @@ def test_every_live_client_has_a_go_live_day_and_the_others_have_none(seeded):
     days = {row.slug: row.went_live_at for row in rows if row.went_live_at}
     assert set(days) == set(panel_demo.LIVE_FOR) == {row.slug for row in rows if row.stage == "live"}
     assert len(rows) > len(days)
-    assert all(day < timezone.now() - timedelta(days=59) for day in days.values())
+    assert all(day < datetime.now(UTC) - timedelta(days=59) for day in days.values())
     # rows of an older seed get their day, and one that is set stays
     first = min(days)
     Client.objects.filter(slug=first).update(went_live_at=None)  # guard: unscoped-ok: test
