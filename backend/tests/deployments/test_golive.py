@@ -720,7 +720,8 @@ def test_one_server_that_cannot_finish_keeps_every_servers_data(
     assert promote(boss, clock, world, capture=capture).status_code == 202
     purged()
     assert_still_uat(world)
-    assert server.sent == []
+    # the other server may have had its dry run, which changes nothing; nobody was told to remove anything
+    assert {mode for mode, _ in server.sent} <= {"dry-run"}
     run = DemoPurge.objects.get()  # guard: unscoped-ok: test
     states = {row.server_id: (row.state, row.failure_code) for row in run.servers.all()}
     assert states == {world.server.pk: ("failed", "aborted"), other.pk: ("failed", "scripts_too_old")}
@@ -730,8 +731,9 @@ def test_one_server_that_cannot_finish_keeps_every_servers_data(
     server.stages[other.address] = "live"  # Live already, and no run of ours purged it: refused before any purge
     assert promote(boss, clock, world, capture=capture).status_code == 202
     purged()
+    assert {mode for mode, _ in server.sent} <= {"dry-run"}
     # guard: not-a-secret: one of the fixed failure codes
-    assert server.sent == [] and DemoPurge.objects.first().failure_code == "not_uat"  # guard: unscoped-ok: test
+    assert DemoPurge.objects.first().failure_code == "not_uat"  # guard: unscoped-ok: test
 
 
 @pytest.mark.parametrize("reason", ["real_lock_rule", "real_usage"])
