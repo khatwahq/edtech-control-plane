@@ -10,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from core.periods import parse_period
-from crm import feed, views
+from crm import feed
 from crm.models import ProspectActivity
 
 from .conftest import LEAD, SALES, make_followup, make_prospect, phone, sign_in, staff
@@ -24,7 +24,7 @@ NOW = timezone.make_aware(datetime(2027, 1, 6, 15))  # a Wednesday; its week beg
 def wednesday(monkeypatch):
     """The feed's and the periods' clock only: the sign-in keeps the real one."""
     monkeypatch.setattr(feed, "_now", lambda: NOW)
-    monkeypatch.setattr(views, "parse_period", lambda params: parse_period(params, NOW.date()))
+    monkeypatch.setattr(feed, "parse_period", lambda params: parse_period(params, NOW.date()))
 
 
 @pytest.fixture
