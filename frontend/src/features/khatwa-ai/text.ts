@@ -77,9 +77,9 @@ export const AI_AR: Record<string, string> = {
   "Info only. Below break-even, Azure + Claude costs less than running our own GPU. Nothing changes automatically; the move is decided on total minutes across all clients.": "معلومة بس. تحت نقطة التعادل، Azure + Claude أرخص من GPU بتاعنا. مفيش حاجة بتتغيّر تلقائيًا؛ النقل بيتقرر على إجمالي الدقايق لكل العملاء.",
   "Hidden for your role": "مخفي عن دورك", "Amounts need the AI costs permission.": "المبالغ محتاجة صلاحية تكاليف الـ AI.",
   // providers
-  "Owners only": "للأونرز بس", "Primary": "الأساسي", "Fallback": "احتياطي", "Not in use": "مش مستخدم",
+  "Owners only": "للمالكين بس", "Primary": "الأساسي", "Fallback": "احتياطي", "Not in use": "مش مستخدم",
   "Connected": "متوصّل", "Not connected": "مش متوصّل", "Not set up": "مش متظبط",
-  "Used for": "بيُستخدم في", "Region": "المنطقة", "Service": "الخدمة", "Model": "الموديل", "API key": "مفتاح الـ API",
+  "Used for": "بيتستخدم في", "Region": "المنطقة", "Service": "الخدمة", "Model": "الموديل", "API key": "مفتاح الـ API",
   "Pronunciation scores": "درجات النطق", "Arabic feedback text": "نص التقييم بالعربي",
   "Set on the AI server": "متظبط على سيرفر الـ AI", "Not set on the AI server": "مش متظبط على سيرفر الـ AI",
   "The owner sets keys on the AI server. The panel never shows or stores them.": "الأونر بيظبط المفاتيح على سيرفر الـ AI. البانل مبيعرضهاش ومبيخزنهاش.",
