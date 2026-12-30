@@ -33,8 +33,8 @@ export function ConfirmAction({ trigger, open: controlledOpen, onOpenChange, tit
   run: (version: number) => Promise<{ error?: unknown }>;
   /** A refusal in words: a feature with its own codes (the CRM) passes its map; the panel's usual words otherwise. */
   describe?: (error: unknown) => string;
-  /** The trigger's size: sm in a side sheet's header, the default in a page's action bar. */
-  size?: "sm" | "default";
+  /** The trigger's size: compact in a table's row, sm in a side sheet's header, the default in a page's action bar. */
+  size?: "compact" | "sm" | "default";
 }) {
   const tx = useBoardText(); // English stays as written; Arabic only where the board export has the words
   const [innerOpen, setInnerOpen] = useState(false);

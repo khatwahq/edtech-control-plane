@@ -9,6 +9,7 @@ import { DOMAIN_AR } from "./designBoardsDomain";
 import { PREPARE_AR } from "./designBoardsPrepare";
 import { WIZARD_AR } from "./designBoardsWizard";
 import { INVOICE_SETTINGS_AR } from "./designBoardsInvoiceSettings";
+import { ALERTS_AR } from "./designBoardsAlerts";
 import { LISTS_AR } from "./designBoardsLists";
 import { TEAM_AR } from "./designBoardsTeam";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
@@ -928,4 +929,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...LISTS_AR, ...INVOICE_SETTINGS_AR, ...TEAM_AR, ...SETTINGS_AR, ...HOST_KEY_AR, ...FORMS_AR, ...SERVER_OPS_AR, ...BRAND_AR, ...DOMAIN_AR, ...PREPARE_AR, ...WIZARD_AR, ...VIDEO_AR, ...STATUS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...ALERTS_AR, ...LISTS_AR, ...INVOICE_SETTINGS_AR, ...TEAM_AR, ...SETTINGS_AR, ...HOST_KEY_AR, ...FORMS_AR, ...SERVER_OPS_AR, ...BRAND_AR, ...DOMAIN_AR, ...PREPARE_AR, ...WIZARD_AR, ...VIDEO_AR, ...STATUS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
