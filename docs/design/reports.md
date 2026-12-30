@@ -87,6 +87,10 @@ Needs `clients.business_metrics` and what the Money tab of Khatwa AI needs. Two 
 | the Khatwa AI service and the plans kept here | `money` (the Money tab's own report: revenue, cost by provider, server, profit, margin) and `minutes_left`. In US dollars, never converted. When the service is off or silent: `null` and `why` |
 | the usage history kept here | `provider_cost_per_minute`, by the month a client's cycle started in, without the service's server |
 
+- The platforms' numbers are of the clients that count, from the day each went live. `change_bp` compares only the clients that were live
+  through both spans (`compared_clients`): one that went live since is not growth. `minutes_left` is of the clients that count today.
+- The money is the Money tab's own, of every client. One that is not counted and has money in the period keeps a row in `by_client`,
+  with `counted` = `false`, its money and no numbers.
 - The two count minutes apart: the platform by the length of a recording until its result is in, the service by what it charged. They can
   differ a little and are never added or mixed.
 - The average score is weighted by the recordings of each day.

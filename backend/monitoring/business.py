@@ -426,9 +426,14 @@ def newest_speaking(reports: dict, day: date) -> dict | None:
     return None
 
 
-def first_speaking_day(user) -> date | None:
-    rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(speaking_attempts__isnull=False)
-    return rows.aggregate(day=Min("day"))["day"]
+def first_speaking_day(user, client=None) -> date | None:
+    """The first day with Khatwa AI numbers of the clients that count, and of ``client``, counted or not."""
+    # guard: unscoped-ok: the ids of the clients that count, for a reader of every client's business numbers
+    mine = Q(client__in=in_totals(Client.objects.all()))
+    if client is not None:
+        mine |= Q(client=client.pk)
+    rows = counted_days(BusinessDay.objects.for_user(user, "clients.business_metrics")).filter(mine)
+    return rows.filter(speaking_attempts__isnull=False).aggregate(day=Min("day"))["day"]
 
 
 # --- the whole company -----------------------------------------------------------------------------------------------

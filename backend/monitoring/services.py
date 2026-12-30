@@ -812,7 +812,7 @@ def newest_speaking(reports: dict, day) -> dict | None:
     return business.newest_speaking(reports, day)
 
 
-def first_speaking_day(user):
+def first_speaking_day(user, client=None):
     from . import business
 
-    return business.first_speaking_day(user)
+    return business.first_speaking_day(user, client)
