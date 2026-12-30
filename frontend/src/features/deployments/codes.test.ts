@@ -185,7 +185,7 @@ describe("describeCode", () => {
 const SERVER_PURGE_REASONS = [
   "wrong_client", "bad_request", "unknown_rows", "staff_in_registry", "users_would_change", "plan_changed", "backup_failed",
   "busy", "deploy_running", "command_missing", "not_uat", "real_lock_rule", "apply_failed", "plan_failed", "command_failed",
-  "config_error", "write_failed",
+  "config_error", "write_failed", "real_usage", "demo_data", "demo_check_failed",
 ];
 
 describe("the demo purge's failure codes", () => {
@@ -204,6 +204,7 @@ describe("the demo purge's failure codes", () => {
 
   const panelCodes = new Set([
     ...all(purge, /code = "([a-z_]+)"/g),
+    ...all(purge, /NOT_RUN = "([a-z_]+)"/g),
     ...all(purge, /return "([a-z_]+)", None/g),
     ...all(purge, /or "([a-z_]+)"\), None/g),
     ...all(purge, /return refusal or "([a-z_]+)"/g),
