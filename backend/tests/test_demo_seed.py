@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote
@@ -180,6 +180,35 @@ def test_one_marked_client_has_a_made_up_support_link_and_the_others_none(seeded
     assert {slug for slug, link in links.items() if link} == {panel_demo.client_slug(panel_demo.SUPPORT_LINK_CLIENT)}
     validate_support_whatsapp_url(panel_demo.SUPPORT_LINK)  # a valid link, so the signer includes it
     assert panel_demo.SUPPORT_LINK.startswith("https://chat.whatsapp.com/Sample")  # made up, and says so
+
+
+def test_every_live_client_has_a_go_live_day_and_the_others_have_none(seeded):
+    """Reports count a live customer from that day on: the demo needs some that count, and one that does not."""
+    from fleet.models import Client
+
+    # guard: unscoped-ok: test
+    rows = Client.objects.filter(notes__in=[panel_demo.MARK, panel_demo.demo.MARK])
+    days = {row.slug: row.went_live_at for row in rows if row.went_live_at}
+    assert set(days) == set(panel_demo.LIVE_FOR) == {row.slug for row in rows if row.stage == "live"}
+    assert len(rows) > len(days)
+    assert all(day < datetime.now(UTC) - timedelta(days=59) for day in days.values())
+    # rows of an older seed get their day, and one that is set stays
+    first = min(days)
+    Client.objects.filter(slug=first).update(went_live_at=None)  # guard: unscoped-ok: test
+    assert "1 go-live days" in run()
+    again = {row.slug: row.went_live_at for row in rows.all() if row.went_live_at}
+    assert set(again) == set(days) and all(again[slug] == days[slug] for slug in days if slug != first)
+
+
+def test_a_live_client_it_did_not_make_gets_no_go_live_day(settings, clock):
+    from tests.fleet.conftest import make_client
+
+    settings.DEBUG = True
+    sign_in(clock, "owner@example.test", owner=True)
+    theirs = make_client(slug="sample-client-01", stage="live", notes="Someone's real client.")
+    run()
+    theirs.refresh_from_db()
+    assert theirs.went_live_at is None
 
 
 def test_a_second_run_creates_nothing_new(seeded):

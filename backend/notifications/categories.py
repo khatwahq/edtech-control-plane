@@ -32,6 +32,7 @@ KINDS: dict[str, str] = {
     "server.prepare_root_key_left": NEEDS_ACTION,
     "server.endpoints_failed": NEEDS_ACTION,
     "maintenance.excess": NEEDS_ACTION,
+    "video.library_unsure": NEEDS_ACTION,  # a library may be at the video service and with no client
     # deployments, features files, suspension
     "deploy.failed": NEEDS_ACTION,
     "deploy.verify_failed": NEEDS_ACTION,
@@ -78,6 +79,10 @@ KINDS: dict[str, str] = {
     "aireviewer.recordings_waiting": NEEDS_ACTION,
     "aireviewer.azure_throttled": PLATFORM,
     "renewal.due": MONEY,  # a server's provider has to be paid
+    # the daily learning documents
+    "learning.conflict": PLATFORM,
+    "learning.many_revisions": PLATFORM,
+    "learning.other_server": NEEDS_ACTION,
     # the monitoring agent and its reports
     "agent.silent": PLATFORM,
     "agent.refused": PLATFORM,

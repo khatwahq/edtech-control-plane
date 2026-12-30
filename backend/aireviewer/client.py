@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 URL_ENV = "AI_REVIEWER_BASE_URL"
 KEY_ENV = "AI_REVIEWER_ADMIN_KEY"
 TIMEOUT_SECONDS = 8  # two calls still fit inside gunicorn's 30 s
+SETTINGS_TIMEOUT_SECONDS = 20  # up to 15 s with a new model's check; with the read before it, inside gunicorn's 30 s
 TEST_TIMEOUT_SECONDS = 20  # the service itself waits up to 10 s for the provider; still inside gunicorn's 30 s
 MAX_BODY = 1024 * 1024
 MAX_CLOCK_SKEW = timedelta(days=1)  # a report "as of" a time further from ours is not one
@@ -49,7 +50,9 @@ NOT_CONFIGURED, NETWORK, UNAUTHORIZED, NOT_FOUND, CONFLICT, REJECTED, BAD_RESPON
 
 TENANT_STATUSES = ("active", "suspended")
 REQUEST_STATUSES = ("pending", "approved", "rejected")
-PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek")
+PROVIDER_IDS = ("azure_speech", "anthropic", "deepseek", "openai")
+FEEDBACK_IDS = PROVIDER_IDS[1:]  # those that write the feedback
+OPTIONAL_IDS = ("openai",)  # the service names it only once it is set up; until then no screen shows it
 PROVIDER_ROLES = ("primary", "fallback", "off")  # off: the service's settings never call it
 TIERS = ("F0", "S0")  # Azure: free, paid
 # the service's fixed codes; anything else becomes "error", so no text of its answer reaches the screen
@@ -68,7 +71,51 @@ ERROR_CODES = frozenset(
         "error",
     }
 )
-FEEDBACK_SOURCES = ("anthropic", "deepseek", "template")
+# The service's own runtime settings. One whose name is not here is never shown, changed or named in an error: nobody
+# has said yet whether it is a price.
+_PRICE_PARTS = ("price_input", "price_output", "price_cached_input", "price_cache_write")
+PRICE_SETTINGS = (
+    "azure.price_per_hour",
+    "azure.prosody_extra_per_hour",
+    *(f"feedback.{provider}.{part}" for provider in FEEDBACK_IDS for part in _PRICE_PARTS),
+)
+SETTING_NAMES = (
+    "service.state",
+    "service.message",
+    "service.concurrency",
+    "recording.max_seconds",
+    "azure.tier",
+    "azure.free_guard_minutes",
+    "feedback.chain",
+    "feedback.max_characters",
+    "feedback.explained_words",
+    *(f"feedback.{provider}.model" for provider in FEEDBACK_IDS),
+    *PRICE_SETTINGS,
+)
+SETTING_TYPES = ("integer", "choice", "text", "list")
+SETTING_SOURCES = ("panel", "env")
+STALE_VERSION, PROVIDER_NOT_CONFIGURED, MODEL_NOT_WORKING, TOO_MANY_CHECKS, INVALID_SETTINGS = (
+    "stale_version",
+    "provider_not_configured",
+    "model_not_working",
+    "too_many_checks",
+    "invalid_settings",
+)
+# the codes a refused change may carry, by the status they come with
+_REFUSAL_CODES = {409: (STALE_VERSION, PROVIDER_NOT_CONFIGURED, MODEL_NOT_WORKING), 429: (TOO_MANY_CHECKS,)}
+SETTING_ERRORS = (
+    "unknown_setting",
+    "wrong_type",
+    "out_of_range",
+    "not_a_choice",
+    "repeated",
+    "too_long",
+    "not_arabic",
+    "required",
+)
+MAX_SETTING_TEXT = 500
+MAX_SETTING_ITEMS = 20
+_ITEM = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _PACK_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CODE = re.compile(r"[a-z0-9_]{1,64}")
 _AMOUNT = re.compile(r"-?[0-9]{1,12}(\.[0-9]{1,12})?")
@@ -82,6 +129,16 @@ class ServiceError(Exception):
         super().__init__(code)
         self.code = code
         self.sent = sent
+
+
+class SettingsRefused(ServiceError):
+    """The service refused a change of its settings and saved nothing. ``settings``: the names it is about;
+    ``errors``: name -> code. Only names and codes the panel knows."""
+
+    def __init__(self, code: str, settings: tuple[str, ...] = (), errors: dict[str, str] | None = None):
+        super().__init__(code)
+        self.settings = settings
+        self.errors = errors or {}
 
 
 @dataclass(frozen=True)
@@ -190,6 +247,10 @@ class TenantCost:
     feedback: dict[str, int]
     unsplit_micro_usd: int
     cost_micro_usd: int
+    # the teachers' recordings: inside the two sums above, and never in ``attempts``. An older service has none
+    references: int = 0
+    references_billed_ms: int = 0
+    references_cost_micro_usd: int = 0
 
 
 @dataclass(frozen=True)
@@ -254,6 +315,49 @@ class ProviderTest:
     checked_at: datetime
 
 
+SettingValue = int | str | tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class Setting:
+    name: str
+    value: SettingValue  # in use now
+    default: SettingValue  # from the service's own server
+    source: str
+    problem: str | None  # why the stored value cannot be used
+    owner_only: bool
+    type: str
+    unit: str | None
+    min: int | None
+    max: int | None
+    choices: tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class ServiceSettings:
+    version: int  # 0: nothing was ever changed
+    changed_at: datetime | None
+    changed_by: str | None  # the panel's opaque id of the person
+    settings: dict[str, Setting]
+    incomplete: bool  # the service has a setting the panel does not know or cannot read
+
+
+@dataclass(frozen=True)
+class SettingChange:
+    name: str
+    before: SettingValue  # None: the service's default
+    after: SettingValue
+
+
+@dataclass(frozen=True)
+class SettingsVersion:
+    version: int
+    changed_at: datetime
+    changed_by: str
+    changes: tuple[SettingChange, ...]
+    incomplete: bool
+
+
 # --- configuration --------------------------------------------------------------------------------------------------
 
 
@@ -293,7 +397,17 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def _request(method: str, path: str, body: dict | None = None, *, expect: int = 200, timeout: int = TIMEOUT_SECONDS):
+def _request(
+    method: str,
+    path: str,
+    body: dict | None = None,
+    *,
+    expect: int = 200,
+    timeout: int = TIMEOUT_SECONDS,
+    refusal=None,
+):
+    """``refusal(status, data)``: for a route whose 409, 422 and 429 say more than their status; the error to raise,
+    or None for the usual one."""
     host, port, admin_key = _config()
     headers = {"Accept": "application/json", "User-Agent": "control-plane", "X-Admin-Key": admin_key}
     payload = None
@@ -314,6 +428,8 @@ def _request(method: str, path: str, body: dict | None = None, *, expect: int = 
         raise ServiceError(UNAUTHORIZED)
     if status == 404:
         raise ServiceError(NOT_FOUND)
+    if refusal is not None and status in (409, 422, 429) and (refused := refusal(status, data)) is not None:
+        raise refused
     if status == 409:
         raise ServiceError(CONFLICT)
     if status == 422:
@@ -540,8 +656,12 @@ def _cycle_usage(row: dict) -> CycleUsage:
 
 def _tenant_cost(row: dict) -> TenantCost:
     feedback = {
-        _one_of(part["provider"], FEEDBACK_SOURCES): _whole(part["micro_usd"]) for part in _rows(row["feedback"])
+        # any name (``template``, or one the panel does not know yet): its cost counts, and one new name must not take
+        # the whole report down
+        _code(part["provider"]): _whole(part["micro_usd"])
+        for part in _rows(row["feedback"])
     }
+    references = row.get("references", {"count": 0, "billed_ms": 0, "cost_micro_usd": 0})
     cost = TenantCost(
         tenant_id=_uuid(row["tenant_id"]),
         attempts=_whole(row["attempts"]),
@@ -550,7 +670,12 @@ def _tenant_cost(row: dict) -> TenantCost:
         feedback=feedback,
         unsplit_micro_usd=_whole(row.get("unsplit_micro_usd", 0)),
         cost_micro_usd=_whole(row["cost_micro_usd"]),
+        references=_whole(references["count"]),
+        references_billed_ms=_whole(references["billed_ms"]),
+        references_cost_micro_usd=_whole(references["cost_micro_usd"]),
     )
+    if cost.references_billed_ms > cost.billed_ms or cost.references_cost_micro_usd > cost.cost_micro_usd:
+        raise ValueError("a part is more than its whole")
     if cost.speech_micro_usd + sum(feedback.values()) + cost.unsplit_micro_usd != cost.cost_micro_usd:
         raise ValueError("the parts do not add up")
     return cost
@@ -608,6 +733,110 @@ def _provider(row: dict) -> Provider:
 
 def _provider_test(row: dict) -> ProviderTest:
     return ProviderTest(ok=_yes_no(row["ok"]), code=_maybe(_code, row["code"]), checked_at=_moment(row["checked_at"]))
+
+
+def _setting_value(value) -> SettingValue:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return _text(value, MAX_SETTING_TEXT)
+    return _items(value) if isinstance(value, list) else _whole(value)
+
+
+def _items(value) -> tuple[str, ...]:
+    if len(_rows(value)) > MAX_SETTING_ITEMS or not all(isinstance(v, str) and _ITEM.fullmatch(v) for v in value):
+        raise ValueError("items")
+    return tuple(value)
+
+
+def _setting(name: str, row: dict) -> Setting:
+    kind = _one_of(row["type"], SETTING_TYPES)
+    choices = _maybe(_items, row["choices"])
+    parse = {"integer": _whole, "list": _items}.get(kind, lambda v: _text(v, MAX_SETTING_TEXT))
+    value, default = parse(row["value"]), parse(row["default"])
+    if kind == "choice" and not {value, default} <= set(choices or ()):
+        raise ValueError("choice")
+    problem = _maybe(_code, row["problem"])
+    return Setting(
+        name=name,
+        value=value,
+        default=default,
+        source=_one_of(row["source"], SETTING_SOURCES),
+        problem=problem if problem is None or problem in SETTING_ERRORS else "error",
+        owner_only=_yes_no(row["owner_only"]),
+        type=kind,
+        unit=_maybe(_code, row["unit"]),
+        min=_maybe(_whole, row["min"]),
+        max=_maybe(_whole, row["max"]),
+        choices=choices,
+    )
+
+
+def _service_settings(row: dict) -> ServiceSettings:
+    """A setting the panel does not know, or cannot read, is left out and hides none of the others."""
+    given = row["settings"]
+    if not isinstance(given, dict):
+        raise ValueError("settings")
+    found = {}
+    for name in SETTING_NAMES:
+        if name in given:
+            try:
+                found[name] = _setting(name, given[name])
+            except (KeyError, TypeError, ValueError):
+                continue
+    if not found:
+        raise ValueError("settings")
+    return ServiceSettings(
+        version=_whole(row["version"]),
+        changed_at=_maybe(_aware_moment, row["changed_at"]),
+        changed_by=_maybe(lambda v: _text(v, 128), row["changed_by"]),
+        settings=found,
+        incomplete=len(found) < len(given),
+    )
+
+
+def _settings_version(row: dict) -> SettingsVersion:
+    given = _rows(row["changes"])
+    changes = []
+    for change in given:
+        name = change["name"]
+        if name in SETTING_NAMES:
+            try:
+                before, after = _setting_value(change["before"]), _setting_value(change["after"])
+            except ValueError:
+                continue
+            changes.append(SettingChange(name, before, after))
+    return SettingsVersion(
+        version=_whole(row["version"]),
+        changed_at=_aware_moment(row["changed_at"]),
+        changed_by=_text(row["changed_by"], 128),
+        changes=tuple(changes),
+        incomplete=len(changes) < len(given),
+    )
+
+
+def _settings_refusal(status: int, data: bytes) -> SettingsRefused | None:
+    """The fixed codes and setting names inside a refused change, and never any other text of the answer. None: it
+    holds no code the panel knows."""
+    try:
+        answer = json.loads(data.decode("utf-8")) if len(data) <= MAX_BODY else None
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    if not isinstance(answer, dict):
+        return None
+    if status == 422:
+        given = answer.get("errors")
+        errors = {
+            name: code if code in SETTING_ERRORS else "error"
+            for name, code in (given.items() if isinstance(given, dict) else ())
+            if name in SETTING_NAMES
+        }
+        return SettingsRefused(INVALID_SETTINGS, errors=errors) if errors else None
+    code, names = answer.get("code"), answer.get("settings")
+    if code not in _REFUSAL_CODES[status]:
+        return None
+    given = names if isinstance(names, list) else []
+    return SettingsRefused(code, tuple(name for name in SETTING_NAMES if name in given))
 
 
 def _parse(parse, data):
@@ -733,3 +962,31 @@ def test_provider(provider_id: str) -> ProviderTest:
     """One small real call to the provider, made by the service."""
     path = f"/admin/providers/{_one_of(provider_id, PROVIDER_IDS)}/test"
     return _parse(_provider_test, _request("POST", path, {}, timeout=TEST_TIMEOUT_SECONDS))
+
+
+def get_settings() -> ServiceSettings:
+    """What the panel can change while the service runs. An older service answers 404."""
+    return _parse(_service_settings, _request("GET", "/admin/settings"))
+
+
+def update_settings(version: int, changes: dict, *, changed_by: str) -> ServiceSettings:
+    """Saves all of ``changes`` (null: back to the service's default) on ``version``, or none of them
+    (:class:`SettingsRefused`). A new model is tried with one real call by the service first."""
+    body = {"version": version, "changed_by": changed_by, "changes": changes}
+    answer = _request("PATCH", "/admin/settings", body, timeout=SETTINGS_TIMEOUT_SECONDS, refusal=_settings_refusal)
+    return _parse(_service_settings, answer)
+
+
+def settings_history(before: int | None, limit: int) -> list[SettingsVersion]:
+    """The changes, newest first, below version ``before``. An older service answers 404."""
+    older = f"before={_whole(before)}&" if before is not None else ""
+    data = _request("GET", f"/admin/settings/history?{older}limit={_whole(limit)}")
+    rows = _parse_list(_settings_version, _parse(lambda row: row["changes"], data))
+    versions = [row.version for row in rows]
+    if (
+        len(rows) > limit
+        or versions != sorted(set(versions), reverse=True)
+        or (before and max(versions, default=0) >= before)
+    ):
+        raise ServiceError(BAD_RESPONSE)
+    return rows

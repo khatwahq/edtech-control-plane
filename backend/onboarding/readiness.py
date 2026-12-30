@@ -1,4 +1,5 @@
-"""The wizard's record-completeness checks: what the database already holds for each of the design's 12 steps.
+"""The wizard's record-completeness checks: what the database already holds for each of the design's 12 steps,
+and for the optional "video" step while the video app offers it.
 
 Reads only. No outbound call, no write, and no value in the answer: a step, a fixed code and a status, so no name,
 address, domain or amount leaves here. ``ok`` = the record is there (it does not say it was verified); ``blocked`` = a
@@ -17,11 +18,13 @@ from __future__ import annotations
 from django.db.models import BigIntegerField, Case, F, Q, Sum, When
 from django.utils import timezone
 
+from envbackup import services as envbackup
 from finance.models import PAYMENT_READERS, READERS, Contract, Payment
+from fleet import services as fleet
 from fleet.models import ClientContact, Server, cairo_day
 from rbac import services as rbac
 
-from .models import BRAND_STEP, STEP_KEYS, Onboarding
+from .models import BRAND_STEP, OPTIONAL_STEPS, STEP_KEYS, Onboarding
 
 OK = "ok"
 BLOCKED = "blocked"
@@ -31,13 +34,28 @@ OFF = "off"
 
 # step -> (check, statuses), for a step that another app answers (onboarding may not import deployments)
 _REGISTERED: dict = {}
+_AVAILABLE: dict = {}
 
 
-def register(step: str, check, statuses) -> None:
+def register(step: str, check, statuses, available=None) -> None:
     """``check(user, client_id) -> (code, status)``. ``statuses(user, client_ids, held) -> {client_id: status}``
     answers for many clients in a fixed number of queries (``held``: the user's effective permissions); only whether it
-    is ``ok``, ``off`` or neither has to agree with ``check``."""
+    is ``ok``, ``off`` or neither has to agree with ``check``. ``available() -> bool``: whether the wizard has the step
+    at all now (not given: always)."""
     _REGISTERED[step] = (check, statuses)
+    if available is not None:
+        _AVAILABLE[step] = available
+
+
+def step_keys() -> tuple[str, ...]:
+    """The steps the wizard has now, in order."""
+    return tuple(key for key in STEP_KEYS if key not in _AVAILABLE or _AVAILABLE[key]())
+
+
+def step_numbers(keys) -> dict[str, int]:
+    """``{step: its number}``, from 1, among the ``keys`` a client cannot skip: the "Step 7 of 12" of every screen. An
+    optional step has none."""
+    return {key: number for number, key in enumerate((key for key in keys if key not in OPTIONAL_STEPS), 1)}
 
 
 def _not_checked() -> tuple[str, str]:
@@ -154,11 +172,28 @@ def _server_confirm(row, user, held) -> tuple[str, str]:
     return "host_key_missing", BLOCKED
 
 
+def _team_access(row, user, held) -> tuple[str, str]:
+    """The same list for every client; whether it has a key is no secret, whose they are is (servers.access.manage)."""
+    return ("access_key_listed", OK) if fleet.access_keys.any_listed() else ("access_key_missing", BLOCKED)
+
+
+def _recovery_key(row, user, held) -> tuple[str, str]:
+    return ("recovery_key_set", OK) if envbackup.configured_tag() else ("recovery_key_missing", BLOCKED)
+
+
+def _with_team_access(client_ids, user, held) -> set:
+    return set(client_ids) if fleet.access_keys.any_listed() else set()
+
+
+def _with_recovery_key(client_ids, user, held) -> set:
+    return set(client_ids) if envbackup.configured_tag() else set()
+
+
 def _brand(row, user, held) -> tuple[str, str]:
     return ("brand_finished", OK) if row.brand_done_at else ("brand_unfinished", BLOCKED)
 
 
-# the design's 12 steps, in order (panel-v2 handoff §14.1); None = answered by a registered check, else not checked yet
+# the wizard's steps, in order (``models.STEPS``); None = answered by a registered check, else not checked yet
 CHECKS = (
     ("client", _client),
     ("contract", _contract),
@@ -167,8 +202,9 @@ CHECKS = (
     ("server_setup", None),
     ("server_confirm", _server_confirm),
     ("domain", None),
-    ("team_access", None),
-    ("recovery_key", None),
+    ("video", None),
+    ("team_access", _team_access),
+    ("recovery_key", _recovery_key),
     ("prepare", None),
     ("brand", _brand),
     ("deploy", None),
@@ -180,34 +216,51 @@ _DONE = {
     "payment": _with_payment,
     "server": _with_server,
     "server_confirm": _with_host_key,
+    "team_access": _with_team_access,
+    "recovery_key": _with_recovery_key,
 }
 
 
 def checks_of(user, row: Onboarding) -> list[dict]:
-    """One ``{step, code, status}`` per step, in the wizard's order. ``row`` is one the caller was allowed to read."""
+    """One ``{step, number, code, status, optional}`` per step, in the wizard's order (``number``: ``step_numbers``,
+    None for an optional step). ``row`` is one the caller was allowed to read."""
     held = frozenset(rbac.effective_permissions(user))
     results = []
+    keys = step_keys()
+    numbers = step_numbers(keys)
     for step, check in CHECKS:
+        if step not in keys:
+            continue
         if check:
             code, status = check(row, user, held)
         elif step in _REGISTERED:
             code, status = _REGISTERED[step][0](user, row.client_id)
         else:
             code, status = _not_checked()
-        results.append({"step": step, "code": code, "status": status})
+        results.append(
+            {
+                "step": step,
+                "number": numbers.get(step),
+                "code": code,
+                "status": status,
+                "optional": step in OPTIONAL_STEPS,
+            }
+        )
     return results
 
 
 def progress_of(user, rows: list[Onboarding], held=None) -> dict:
     """``{onboarding pk: {step: True, False or None}}``: done, not done, or not known (not checked yet, or not for this
     person). It agrees with ``checks_of`` (``ok`` = True, ``off`` = None) in a number of queries that does not depend on
-    the number of rows. ``rows`` are ones the caller was allowed to read."""
+    the number of rows. It holds only the steps the wizard has now. ``rows`` are ones the caller was allowed to
+    read."""
     if not rows:
         return {}
     held = rbac.effective_permissions(user) if held is None else held
     ids = [row.client_id for row in rows]
-    found: dict = {row.pk: dict.fromkeys(STEP_KEYS) for row in rows}
-    for step in STEP_KEYS:
+    keys = step_keys()
+    found: dict = {row.pk: dict.fromkeys(keys) for row in rows}
+    for step in keys:
         if step in _DONE:
             done = _DONE[step](ids, user, held)
             answers = {} if done is None else {pk: pk in done for pk in ids}

@@ -11,6 +11,7 @@ from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Lower
 
+from core import receipt_files
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
 from fleet.models import Client
@@ -286,7 +287,7 @@ class ExpenseAllocation(_LedgerRow):
         return f"{self.expense_id} {self.client_id} {self.service}"
 
 
-RECEIPT_MAX_BYTES = 5 * 1024 * 1024
+RECEIPT_MAX_BYTES = receipt_files.MAX_BYTES
 
 
 class ExpenseReceipt(_LedgerRow):
