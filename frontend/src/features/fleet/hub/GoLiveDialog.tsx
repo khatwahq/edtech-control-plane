@@ -166,8 +166,8 @@ function GoLiveDialog({ client, onClose }: { client: ClientDetail; onClose: () =
                 </li>
               ))}
             </ul>
-            <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-4">
-              <FormField label={tx("UAT sign-off date")} required error={inFuture ? tx("The sign-off date cannot be in the future.") : undefined}><DatePicker value={day} onChange={setDay} aria-label={tx("UAT sign-off date")} /></FormField>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
+              <FormField label={tx("UAT sign-off date")} required error={inFuture ? tx("The sign-off date cannot be in the future.") : undefined}><DatePicker placeholder={tx("Pick a date")} value={day} onChange={setDay} aria-label={tx("UAT sign-off date")} /></FormField>
               <FormField label={tx("Sign-off note")} required help={tx("Who signed off and how.")}>
                 <TextControl maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
               </FormField>
