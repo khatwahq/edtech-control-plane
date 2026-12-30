@@ -160,6 +160,8 @@
     "/finance/expenses/:expenseId": {"page": "/finance/expenses/{expense}", "api": ["finance/expenses/{expense}/"]},
     "/finance/vendors": {"page": "/finance/vendors", "note": "eight made-up vendors, each way of billing", "api": ["finance/vendors/", {"path": "finance/vendors/due/", "check": ["subscriptions_due.vendors", "next_one"]}]},
     "/finance/profit-and-loss": {"page": "/finance/profit-and-loss", "api": [{"path": "finance/profit-and-loss/", "check": ["converted.by_month"]}]},
+    "/reports": {"exempt": "opens the first report this person may read"},
+    "/reports/money": {"page": "/reports/money", "api": [{"path": "reports/money/", "check": ["by_month", "by_client"]}]},
     "/finance/expense-categories": {"page": "/finance/expense-categories", "api": ["finance/expense-categories/"]},
     "/finance/rates": {"page": "/finance/rates", "api": ["finance/fx-rates/"]},
     "/khatwa-ai": {"exempt": "every read comes live from the AI service over the network, which a demo panel is not connected to: the page says so"},

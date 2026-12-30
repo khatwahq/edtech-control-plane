@@ -75,6 +75,7 @@ export const en = {
   "nav.expenses": "Expenses",
   "nav.vendors": "Vendors",
   "nav.profitLoss": "Profit and loss",
+  "nav.reports": "Reports",
   "nav.expenseCategories": "Expense categories",
   "nav.exchangeRates": "Exchange rates",
   "nav.group.admin": "Admin",
