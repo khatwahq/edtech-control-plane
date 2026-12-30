@@ -2157,3 +2157,17 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
   line is the only off-host evidence. Since phase 3 PR 3a the anchor line is also sent to the alert Telegram chat
   once a day (beat, `notifications.tasks.send_audit_anchor`): a copy off the server every day, without a person.
 - **Retention**: 3 years, a placeholder to confirm (OPEN_QUESTIONS.md Q9).
+
+### Server access: the people who may log in to client servers (2026-12-28)
+
+| Permission | Allows | Dangerous |
+| --- | --- | --- |
+| `servers.access.manage` | read and change the list of people's public SSH keys that "Prepare server" installs for the `deploy` login of new servers | yes |
+
+| Action | Who | Server checks |
+| --- | --- | --- |
+| read the list (`GET /api/server-access/`) | `servers.access.manage` | the servers each key was sent to; a removed key stays visible while a server still has it |
+| add a key (`POST /api/server-access/`) | `servers.access.manage` + step-up `servers.access` | one public key line of a type the platform accepts; a private key, a panel key and the recovery key are refused and never stored |
+| remove a key (`POST /api/server-access/<id>/remove/`) | `servers.access.manage` + step-up `servers.access` | the row is kept; servers that have the key keep it until a person removes it there |
+
+Every change is audited (the fingerprint, no name) and told to every Owner. Design: `docs/design/prepare-server.md` §9.
