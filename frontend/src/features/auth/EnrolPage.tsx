@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { useAppDispatch } from "@/app/hooks";
@@ -8,10 +8,13 @@ import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
 import { takeLinkToken } from "@/lib/linkToken";
 import { safeNext } from "@/lib/safeNext";
 
 import { AuthCard } from "./AuthCard";
+import { passwordProblem } from "./passwordProblem";
+import { AuthProblem } from "./AuthProblem";
 import { useAuthError } from "./authErrors";
 import {
   useAcceptInvitationMutation,
@@ -21,11 +24,13 @@ import {
   useStartEnrolmentMutation,
   type Enrolment,
 } from "./authApi";
+import { CODE_LENGTH } from "./code";
+import { CodeInput } from "./CodeInput";
 import { QrCode } from "./QrCode";
 import { RecoveryCodes } from "./RecoveryCodes";
 
 function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () => void }) {
-  const { t } = useT();
+  const { language, t } = useT();
   const authErrorMessage = useAuthError();
   const linkError = t("auth.enrol.linkError");
   const [invited, setInvited] = useState(true);
@@ -58,7 +63,7 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
     if (!result.error) return onSuccess();
     if (invited && "status" in result.error && result.error.status === 400 && result.error.code !== "invalid_link") {
       const messages = fieldErrors(result.error).new_password;
-      if (messages?.length) return setPasswordError(messages.join(" "));
+      if (messages?.length) return setPasswordError(passwordProblem(messages, t, language));
     }
     const { status, code } = result.error as { status?: number; code?: string };
     // Throttling, a network failure or an expired page say so; every other refusal is the one generic message,
@@ -68,9 +73,9 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
 
   return (
     <AuthCard title={t("auth.enrol.linkTitle")} description={t("auth.enrol.linkDescription")}>
-      <form className="space-y-4" onSubmit={submit}>
-        <fieldset className="space-y-2 text-sm" disabled={busy}>
-          <legend className="font-medium">{t("auth.enrol.which")}</legend>
+      <form className="flex flex-col gap-[18px]" onSubmit={submit}>
+        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0 text-[13.5px] leading-[1.6] text-t1 ar:text-[14px]" disabled={busy}>
+          <legend className="mb-1.5 p-0 text-[12.5px] font-medium text-t2">{t("auth.enrol.which")}</legend>
           <label className="flex items-baseline gap-2">
             <input type="radio" name="mode" className="accent-primary" checked={invited} onChange={() => changeMode(true)} />
             {t("auth.enrol.invited")}
@@ -81,11 +86,11 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
           </label>
         </fieldset>
         <Field label={t("auth.email")}>
-          <Input name="email" type="email" required autoComplete="username" />
+          <Input name="email" type="email" required autoComplete="username" dir="ltr" className="font-mono rtl:text-end" />
         </Field>
         {invited ? (
           <>
-            <div className="space-y-1.5">
+            <div className="flex flex-col gap-1.5">
               <Field label={t("auth.reset.newPassword")}>
                 <Input
                   name="new_password"
@@ -96,7 +101,7 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
                   aria-describedby={passwordError ? "password-hint password-error" : "password-hint"}
                 />
               </Field>
-              <p id="password-hint" className="text-xs text-gray-500">
+              <p id="password-hint" className="m-0 text-[12px] leading-normal text-t3">
                 {t("auth.enrol.passwordHint")}
               </p>
               {passwordError && <div id="password-error"><FormError message={passwordError} /></div>}
@@ -110,8 +115,8 @@ function EnrolmentLinkForm({ token, onSuccess }: { token: string; onSuccess: () 
             <Input name="password" type="password" required autoComplete="current-password" />
           </Field>
         )}
-        <FormError message={error} />
-        <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={busy}>{t("common.continue")}</Button>
+        <AuthProblem message={error} />
+        <Button type="submit" className="w-full" disabled={busy}>{t("common.continue")}</Button>
       </form>
     </AuthCard>
   );
@@ -133,6 +138,8 @@ export function EnrolPage() {
   const [stage, setStage] = useState<"link" | "start" | "scan" | "codes">(linkToken ? "link" : "start");
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
+  const [code, setCode] = useState("");
+  const codeField = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [start, startState] = useStartEnrolmentMutation();
   const [confirm, confirmState] = useConfirmEnrolmentMutation();
@@ -159,7 +166,12 @@ export function EnrolPage() {
     const result = await confirm({ code: String(new FormData(event.currentTarget).get("code")).trim() });
     if (result.error) {
       if ((result.error as { status?: number }).status === 401) return signInAgain();
-      setError(authErrorMessage(result.error));
+      const wrong = (result.error as Partial<ApiError>).code === "invalid_credentials";
+      if (wrong) {
+        setCode("");
+        codeField.current?.focus();
+      }
+      setError(wrong ? `${t("auth.totp.wrongTitle")}. ${t("auth.totp.wrongHelp")}` : authErrorMessage(result.error));
       return;
     }
     setEnrolment(null); // the seed is gone from memory once confirmed
@@ -190,16 +202,16 @@ export function EnrolPage() {
     return (
       <AuthCard title={t("auth.enrol.scanTitle")} description={t("auth.enrol.scanDescription")}>
         <QrCode rows={enrolment.qr} label={t("auth.enrol.qrLabel")} />
-        <details className="text-sm text-gray-500">
+        <details className="text-[12.5px] text-t2">
           <summary className="cursor-pointer">{t("auth.enrol.cantScan")}</summary>
-          <code dir="ltr" className="mt-2 block break-all rounded-md bg-gray-50 p-2 font-mono text-xs text-gray-900">{key}</code>
+          <code dir="ltr" className="mt-2 block break-all rounded-md bg-soft p-2 font-mono text-[12px] text-t1">{key}</code>
         </details>
-        <form key="code" className="space-y-4" onSubmit={submitCode}>
+        <form key="code" className="flex flex-col gap-[18px]" onSubmit={submitCode}>
           <Field label={t("auth.totp.codeLabel")}>
-            <Input name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+            <CodeInput name="code" required autoFocus ref={codeField} value={code} onChange={setCode} />
           </Field>
-          <FormError message={error} />
-          <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={confirmState.isLoading}>
+          <AuthProblem message={error} />
+          <Button type="submit" className="w-full" disabled={confirmState.isLoading || code.length < CODE_LENGTH}>
             {t("common.confirm")}
           </Button>
         </form>
@@ -212,8 +224,8 @@ export function EnrolPage() {
       title={t("auth.enrol.startTitle")}
       description={t("auth.enrol.startDescription")}
     >
-      <FormError message={error} />
-      <Button type="button" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" onClick={() => void begin()} disabled={startState.isLoading}>
+      <AuthProblem message={error} />
+      <Button type="button" className="w-full" onClick={() => void begin()} disabled={startState.isLoading}>
         {t("auth.enrol.showQr")}
       </Button>
     </AuthCard>

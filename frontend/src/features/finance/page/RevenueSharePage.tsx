@@ -123,7 +123,7 @@ function ShareTable({ data }: { data: Shown }) {
   const mixed = data.results.some((row) => row.share.source === "billed"); // when every row is an estimate, the card above says it once
   return (
     <ListTable label={tx("Our share per client")} cols={COLS}
-      head={<><Head>{tx("Client")}</Head><Head end>{tx("Sales reported")}</Head><Head end>{tx("Our share")}</Head><Head>{tx("Reconciliation")}</Head><Head className={WIDE} /><Head /></>}
+      head={<><Head>{tx("Client")}</Head><Head>{tx("Sales reported")}</Head><Head>{tx("Our share")}</Head><Head>{tx("Reconciliation")}</Head><Head className={WIDE} /><Head /></>}
       foot={tx("Sales are reported by each client. A mismatch means the sales reported by the client's platform and the sales we recorded do not agree.")}>
       {data.results.map((row) => {
         const wrong = row.reconciliation === "mismatch";
@@ -136,13 +136,13 @@ function ShareTable({ data }: { data: Shown }) {
         return (
           <ListRow key={row.client.id} cols={COLS} tone={wrong ? "warn" : undefined}>
             <ClientCell name={row.client.name} sub={<><span className="min-[760px]:hidden">{badge}</span>{gap && <span className="text-[12px] text-warn-text min-[1180px]:hidden">{gap}</span>}{why && !said && <span className="text-[12px] text-t3 min-[760px]:hidden">{why}</span>}</>} />
-            <div role="cell" className={cn("flex flex-col items-end pe-[18px]", MID)}>{row.sales.length ? row.sales.map((one) => <CellAmount key={one.currency} minor={one.paid_minor} currency={one.currency} />) : <span className="text-[12.5px] text-t3">—</span>}</div>
-            <div role="cell" className={cn("flex flex-col items-end pe-[18px] max-[760px]:pe-0", why && MID)}>
-              {share.amount_minor !== null ? <CellAmount minor={share.amount_minor} currency={share.currency} /> : <span className="text-end text-[12px] text-t3">{why}</span>}
+            <div role="cell" className={cn("flex flex-col items-start", MID)}>{row.sales.length ? row.sales.map((one) => <CellAmount key={one.currency} minor={one.paid_minor} currency={one.currency} />) : <span className="text-[12.5px] text-t3">—</span>}</div>
+            <div role="cell" className={cn("flex flex-col items-start max-[760px]:items-end", why && MID)}>
+              {share.amount_minor !== null ? <CellAmount minor={share.amount_minor} currency={share.currency} /> : <span className="text-[12px] text-t3">{why}</span>}
               {mixed && share.amount_minor !== null && share.source === "estimated" && <span className="text-[11.5px] text-t3">{tx("estimate")}</span>}
             </div>
             <div role="cell" className={MID}>{badge}</div>
-            <span role="cell" className={cn("text-end text-[12px] text-warn-text ar:text-[12.5px]", WIDE)}>{gap}</span>
+            <span role="cell" className={cn("text-[12px] text-warn-text ar:text-[12.5px]", WIDE)}>{gap}</span>
             <div role="cell" className={cn("flex justify-end", wrong && "max-[760px]:col-start-2 max-[760px]:row-start-2 max-[760px]:mt-1.5")}>{wrong && <Button size="compact" variant="secondary" onClick={() => void navigate(businessPath(row.client.id))}>{tx("Review")}</Button>}</div>
           </ListRow>
         );
