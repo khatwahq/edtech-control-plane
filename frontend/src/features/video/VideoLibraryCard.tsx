@@ -17,7 +17,7 @@ import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText, protectionOf, testTexts } from "./libraryCodes";
+import { ACTION_TEXT, CONTROL_TEXT, NO_BUTTON_TEXT, OPTION_TEXT, PROTECTION_NEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeOf, protectionOf } from "./libraryCodes";
 import {
   type LibraryAction, type LibraryJob, type LibrarySetting, VIDEO_MANAGE, VIDEO_VIEW, useGetVideoLibraryQuery, useLinkLibraryMutation, useRequestLibraryJobMutation,
 } from "./videoApi";
@@ -42,7 +42,8 @@ function Library({ client }: { client: ClientDetail }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const me = useMe();
-  const manages = hasPermission(me, VIDEO_MANAGE) && client.status !== "archived";
+  const archived = client.status === "archived";
+  const manages = hasPermission(me, VIDEO_MANAGE) && !archived;
   const opensFeatures = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // the Features tab's own
   const [poll, setPoll] = useState(0);
   const library = useGetVideoLibraryQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true }); // an old failed read is not shown again
@@ -88,7 +89,11 @@ function Library({ client }: { client: ClientDetail }) {
   );
   const found = job?.failure_code === "library_exists" && !linked ? job : null;
   const code = (refused as { code?: string } | null)?.code;
-  const outcome = job && outcomeText(job);
+  const outcome = job ? outcomeOf(job) : { said: [], next: [] };
+  const protection = protectionOf(newest, data.library_id);
+  // what to press is said only where the button is; anyone else reads who can go on
+  const has = manages && !problem && (job?.action === "create" && job.failure_code !== "created_not_set_up" ? !linked : linked);
+  const noButton = (outcome.next.length > 0 || found) && !manages ? NO_BUTTON_TEXT[archived ? "archived" : "permission"] : null;
   const connect = data.connected_at ? "Connect again" : "Connect · state"; // the button's name, in the sentences too
 
   return (
@@ -96,7 +101,8 @@ function Library({ client }: { client: ClientDetail }) {
       {problem && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill(REFUSAL_TEXT[problem]!)}</p>}
       <ol className="m-0 flex list-none flex-col p-0">
         <Step n={1} title={fill("Create the library")} badge={linked && <StatusBadge tone="ok" dot>{fill("Linked · state")}</StatusBadge>} action={!linked && button("create", "Create library", "default")}>
-          {fill(!linked ? "The panel makes it at VStream with this client's name, protected and open only to the client's own sites." : PROTECTION_TEXT[protectionOf(newest, data.library_id)])}
+          {fill(!linked ? "The panel makes it at VStream with this client's name, protected and open only to the client's own sites." : PROTECTION_TEXT[protection])}
+          {linked && protection === "unchecked" && manages && !problem && ` ${fill(PROTECTION_NEXT)}`}
         </Step>
         <Step n={2} title={fill("Get the two secrets from VStream")}>
           {fill("In VStream's dashboard, open this library, make its API key and show its webhook secret. Keep them there until the next step: never write them in the panel, a chat or an email.")}
@@ -140,17 +146,18 @@ function Library({ client }: { client: ClientDetail }) {
             {linked && <span className="ms-auto flex flex-wrap gap-2">{button("check", "Check settings")}{button("apply", "Apply settings")}</span>}
           </div>
           {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
-          {outcome && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{[outcome, ...testTexts(job)].map((text) => fill(text, { button: fill(connect) })).join(" ")}</p>}
+          {outcome.said.length > 0 && job && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{[...outcome.said, ...(has ? outcome.next : [])].map((text) => fill(text, { button: fill(connect) })).join(" ")}</p>}
           {found && (found.library_id ? (
             <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
-              <span>{fill("Its number is below. Check in VStream that it is this client's, then link it.")}</span>
+              <span>{fill("Its number is below.")}{manages && ` ${fill("Check in VStream that it is this client's, then link it.")}`}</span>
               <SelectableValue value={found.library_id} label="Library number" />
               {manages && (
                 <Button type="button" size="compact" variant="secondary" disabled={busy}
                   onClick={() => void link({ clientId: client.id, libraryId: found.library_id!, version }).then(settle)}>{fill("Link this library")}</Button>
               )}
             </div>
-          ) : <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("There is more than one with this name. Leave one of them with it in VStream, then press Create library again.")}</p>)}
+          ) : <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("There is more than one with this name.")}{has && ` ${fill("Leave one of them with it in VStream, then press Create library again.")}`}</p>)}
+          {noButton && <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill(noButton)}</p>}
           {/* only of the library that is linked now: a create may have read another client's */}
           {job && linked && job.library_id === data.library_id && job.settings.length > 0 && <Settings rows={job.settings} before={job.settings_before} fill={fill} />}
         </div>

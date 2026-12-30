@@ -294,13 +294,13 @@ describe("The client's video library: how a request ended", () => {
     ["en", "drm_changed", null, /check them in VStream\. The test message may have been sent: VStream's answer about it could not be read\.$/],
     ["en", "drm_changed", true, /check them in VStream\.$/],
     ["en", "drm_changed", undefined, /check them in VStream\.$/],
-    ["en", "not_applied", false, /then press Apply settings\. The test message was not sent either\. Once the settings are right, press BUTTON: only that asks for a test message\.$/],
+    ["en", "not_applied", false, /look at the list\. The test message was not sent either\. Press Apply settings\. Once the settings are right, press BUTTON: only that asks for a test message\.$/],
     ["en", "not_applied", null, /The test message may have been sent.* press BUTTON: only that asks/],
-    ["en", "not_applied", true, /then press Apply settings\. Once the settings are right, press BUTTON: only that/],
+    ["en", "not_applied", true, /look at the list\. Press Apply settings\. Once the settings are right, press BUTTON: only that/],
     ["en", "test_not_sent", false, /the test message was not sent\. Press BUTTON\.$/],
-    ["en", "test_unsure", null, /it may have been sent\. Check it on the client's platform, and press BUTTON if it is not there\.$/],
+    ["en", "test_unsure", null, /it may have been sent\. Check it on the client's platform\. If it is not there, press BUTTON\.$/],
     ["ar", "drm_changed", null, /ممكن تكون رسالة التجربة اتبعتت: رد VStream عليها مكانش مفهوم\.$/],
-    ["ar", "not_applied", false, /دوس «طبّق الإعدادات»\. كمان رسالة التجربة متبعتتش\. بعد ما الإعدادات تتظبط، دوس «BUTTON»: ده بس/],
+    ["ar", "not_applied", false, /بُص على القايمة\. كمان رسالة التجربة متبعتتش\. دوس «طبّق الإعدادات»\. بعد ما الإعدادات تتظبط، دوس «BUTTON»: ده بس/],
     ["ar", "test_not_sent", false, /رسالة التجربة متبعتتش\. دوس «BUTTON»\.$/],
     ["ar", "test_unsure", null, /فممكن تكون اتبعتت\. .*دوس «BUTTON»\.$/],
   ] as const)("(%s) a connect that ended with %s, test_sent %s, says what became of each, and names the button that is there", async (language, failure_code, test_sent, text) => {
@@ -341,6 +341,53 @@ describe("The client's video library: how a request ended", () => {
   it.each([["en", "The work stopped before its end. Press Check settings to try again."], ["ar", "الشغل وقف قبل ما يخلص. دوس «راجع الإعدادات» علشان تجرّب تاني."]] as const)("(%s) a check that was lost says to try again", async (language, text) => {
     open(serve([{ ...LINKED, job: job({ action: "check", state: "failed", failure_code: "worker_lost" }) }]), MANAGE, language);
     expect((await card(ENDS[language].title)).getByText(text)).toBeVisible();
+  });
+
+  const failed = (extra: Partial<LibraryJob>) => job({ state: "failed", ...extra });
+  const ADVISED: [string, VideoLibrary][] = [
+    ["created_not_set_up", { ...LINKED, job: failed({ failure_code: "created_not_set_up" }) }],
+    ["test_not_sent", { ...LINKED, job: failed({ action: "connect", failure_code: "test_not_sent", test_sent: false }) }],
+    ["test_unsure", { ...LINKED, job: failed({ action: "connect", failure_code: "test_unsure", test_sent: null }) }],
+    ["not_applied", { ...LINKED, job: failed({ action: "connect", failure_code: "not_applied", test_sent: false }) }],
+    ["too_soon", { ...LINKED, job: failed({ action: "apply", failure_code: "too_soon" }) }],
+    ["worker_lost", { ...LINKED, job: failed({ action: "check", failure_code: "worker_lost" }) }],
+    ["not_started", { ...LINKED, job: failed({ action: "apply", failure_code: "not_started" }) }],
+    ["client_changed", { ...LINKED, job: failed({ action: "apply", failure_code: "client_changed" }) }],
+    ["link_changed", { ...LINKED, job: failed({ action: "apply", failure_code: "link_changed" }) }],
+    ["an unsure change", { ...LINKED, job: job({ action: "apply", state: "unknown", failure_code: "network" }) }],
+    ["an unsure create", { ...NONE, job: job({ state: "unknown", failure_code: "network", library_id: null }) }],
+    ["one to link", { ...NONE, job: failed({ failure_code: "library_exists" }) }],
+    ["several of the name", { ...NONE, job: failed({ failure_code: "library_exists", library_id: null }) }],
+  ];
+  const PRESS = { en: /\bpress\b|try again|ask again|then link it|check settings/i, ar: /دوس «|جرّب تاني|اطلبه تاني|وبعدين اربطها|راجع الإعدادات/ };
+  const WHO = {
+    en: { viewer: "The next step is for someone who may manage clients' video.", archived: "The client is archived, so nothing more can be done here." },
+    ar: { viewer: "الخطوة الجاية محتاجة حد معاه صلاحية إدارة فيديو العملاء.", archived: "العميل ده متأرشف، فمفيش حاجة تانية تتعمل هنا." },
+  };
+  it.each((["en", "ar"] as const).flatMap((language) => ADVISED.map(([name, library]) => [language, name, library] as const)))("(%s) %s: what to press is said only beside the button; without one, who can go on", async (language, _name, library) => {
+    for (const who of ["manager", "viewer", "archived"] as const) {
+      open(serve([library], { client: who === "archived" ? { status: "archived" } : {} }), who === "viewer" ? VIEW : MANAGE, language);
+      const box = await card(ENDS[language].title);
+      const text = (box.getByRole("heading", { level: 2 }).closest("section")!.textContent ?? "").replace(/[\u2068\u2069]/g, "");
+      if (who === "manager") {
+        expect(text).toMatch(PRESS[language]);
+        for (const line of Object.values(WHO[language])) expect(text).not.toContain(line);
+      } else {
+        expect(text).not.toMatch(PRESS[language]);
+        expect(box.getByText(WHO[language][who])).toBeVisible();
+      }
+      cleanup();
+    }
+  });
+
+  it.each(["en", "ar"] as const)("(%s) with nothing left to press, nobody is sent to anybody; without a usable domain the card asks for that alone", async (language) => {
+    open(serve([{ ...LINKED, job: failed({ action: "connect", failure_code: "test_refused", test_sent: false }) }]), VIEW, language);
+    await card(ENDS[language].title);
+    for (const line of Object.values(WHO[language])) expect(screen.queryByText(line)).toBeNull();
+    cleanup();
+    open(serve([{ ...LINKED, server: null, job: failed({ action: "connect", failure_code: "test_not_sent", test_sent: false }) }], { client: { domain: "" } }), MANAGE, language);
+    const box = await card(ENDS[language].title);
+    expect((box.getByRole("heading", { level: 2 }).closest("section")!.textContent ?? "").replace(/[\u2068\u2069]/g, "")).not.toMatch(PRESS[language]);
   });
 
   /** The client is archived by someone else from the moment `archive` is called. */
