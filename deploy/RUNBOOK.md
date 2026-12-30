@@ -614,19 +614,22 @@ deploy/scripts/check-env.sh
 docker compose -f deploy/compose.prod.yml up -d
 cat > /etc/cron.d/control-plane-video-usage <<'EOF'
 # Hourly reading of the clients' video use (manage.py video_usage_read). Exit 1: a library could not be read.
-37 * * * * root cd /opt/control-plane && docker compose -f deploy/compose.prod.yml exec -T backend python manage.py video_usage_read >> /var/log/control-plane-video-usage.log 2>&1
+37 * * * * root cd /opt/control-plane && docker compose -f deploy/compose.prod.yml exec -T backend timeout 3000 python manage.py video_usage_read >> /var/log/control-plane-video-usage.log 2>&1
 EOF
 chmod 644 /etc/cron.d/control-plane-video-usage
 docker compose -f deploy/compose.prod.yml exec -T backend python manage.py video_usage_read
 ```
 
-**You should see:** `video usage: <n> read, <n> rows stored, 0 without storage, 0 skipped, settings not read: 0, failed: 0`.
+**You should see:** `video usage: <n> read, <n> rows stored, 0 without storage, 0 skipped, 0 finished, 0 days lowered, settings not read: 0, failed: 0`.
 Run it by hand right after the switch is turned on, as above: a library linked more than 26 hours ago with no reading
 opens the Inbox alert `video.reading_missing`, which closes by itself within a minute of a good reading.
 
 - `failed: <n> (<codes>)`: `unauthorized` is a wrong key or scope; `not_found`, a library that is not at the service;
   `bad_response`, an answer the panel does not understand (nothing is stored); `network` and `too_soon`, the next hour
   tries again.
+- `finished`: a library that left its client is read for three more days, for the traffic of its last days there.
+- `days lowered`: the service now says less traffic for a past day than it said before. Look at the client's month before
+  it is billed (`days_lowered`).
 - `settings not read: <n> (unauthorized)`: this key may not read a library's DRM setting. The use is stored all the same.
 - `is not set here, nothing read` or `is off here, nothing read`: step 2 is not done.
 

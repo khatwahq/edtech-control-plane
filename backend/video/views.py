@@ -109,7 +109,7 @@ def _month_use(found: usage.MonthUse) -> dict:
     return {
         "month": f"{found.month:%Y-%m}",
         "storage": _figure(found.storage, "mean_bytes"),
-        "delivery": _figure(found.delivery, "bytes"),
+        "delivery": {**_figure(found.delivery, "bytes"), "days_lowered": found.delivery_lowered},
         "gpu": {
             "minutes": found.gpu_minutes,
             "version": found.extra_version,

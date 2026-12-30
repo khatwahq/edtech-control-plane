@@ -6,7 +6,11 @@ library moves from one client to another, the day is the new client's alone: a l
 right, and one day must not be billed twice. A day on which nobody had the library is nobody's.
 
 **What is not known is None with a reason, never 0.** ``days_missing`` counts the ended days without a reading; today
-is not missing before it ends. A sum or a mean with missing days is that of the days read."""
+is not missing before it ends. A sum or a mean with missing days is that of the days read.
+
+**A day whose traffic went down.** The service's newest value counts, as it is what the service charges by, but a day's
+traffic can only grow: ``delivery_lowered`` counts the days with a value below an earlier one, so that a wrong 0 is seen
+by a person before a month is billed."""
 
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from django.conf import settings
+from django.db.models import Max
 from django.utils import timezone
 
 from core.periods import month_of, months_between, next_month
@@ -44,6 +49,7 @@ class MonthUse:
     month: date
     storage: Figure  # the mean of the days read, in bytes
     delivery: Figure  # the sum of the days read, in bytes
+    delivery_lowered: int  # the days whose newest value is below an earlier one
     gpu_minutes: int | None
     extra_version: int  # of the typed minutes; 0: never typed
 
@@ -116,6 +122,8 @@ def of_client(client: Client, links, readings, extras, today: date | None = None
     months = months_between(min([*begun, *typed, current]), current)[-(CLOSED_MONTHS + 1) :]
     readings = readings.filter(client=client, day__gte=months[0], day__lte=today)
     storage, traffic = newest(readings, "storage_bytes"), newest(readings, "bandwidth_bytes")
+    most = readings.order_by().values_list("library_uuid", "day").annotate(most=Max("bandwidth_bytes"))
+    lowered = {(row[0], row[1]) for row in most if row[2] is not None and traffic[row[:2]].bandwidth_bytes < row[2]}
 
     def one(month: date) -> MonthUse:
         end = min(next_month(month) - timedelta(days=1), today)
@@ -129,6 +137,7 @@ def of_client(client: Client, links, readings, extras, today: date | None = None
             month,
             _storage(held, storage, today),
             _delivery(held, traffic, today),
+            sum(any((library, day) in lowered for library in mine) for day, mine in held.items()),
             extra.gpu_minutes if extra else None,
             extra.version if extra else 0,
         )

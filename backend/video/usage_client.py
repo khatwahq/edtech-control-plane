@@ -17,6 +17,7 @@ import json
 import os
 import re
 import ssl
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -24,7 +25,8 @@ from datetime import date
 HOST = "api.v-stream.net"
 LIBRARIES = "/api/v1/libraries"
 KEY_ENV = "VSTREAM_ACCOUNT_KEY"
-TIMEOUT_SECONDS = 8
+TIMEOUT_SECONDS = 8  # of each step on the wire
+ANSWER_SECONDS = 20  # of the whole answer: one that trickles in does not hold the run
 MAX_BODY = 1024 * 1024
 MAX_DAYS = 4000  # of the trend: how far back it goes is undocumented
 MAX_WHOLE = 2**63 - 1
@@ -82,6 +84,17 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
+def _body(response) -> bytes:
+    """What the answer holds, up to one byte more than the cap. One that is cut short is not JSON, and fails there."""
+    ends = time.monotonic() + ANSWER_SECONDS
+    data = b""
+    while len(data) <= MAX_BODY and (part := response.read1(MAX_BODY + 1 - len(data))):
+        data += part
+        if time.monotonic() > ends:
+            raise ReadError(NETWORK)
+    return data
+
+
 def _get(path: str):
     account_key = os.environ.get(KEY_ENV, "")
     if not _ACCOUNT_KEY.fullmatch(account_key):
@@ -91,7 +104,7 @@ def _get(path: str):
     try:
         connection.request("GET", path, headers=headers)
         response = connection.getresponse()
-        data = response.read(MAX_BODY + 1)
+        data = _body(response)
         status = response.status
     except (OSError, http.client.HTTPException, ValueError):  # ValueError's text may quote a header: dropped
         raise ReadError(NETWORK) from None

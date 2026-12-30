@@ -71,7 +71,10 @@ type is a failed read, not a zero).
 For each linked library of a client that is not archived it reads the analytics and the settings, stores today's row at
 every run (so `read_at` also says when the last good reading was), and stores each day of the bandwidth trend it has not
 stored with that value. Settings that cannot be read stay null and do not fail the reading. A day belongs to the client
-that had the library on it; on the day of a move, to the new client alone, so that no day is billed twice. A day nobody read stays
+that had the library on it; on the day of a move, to the new client alone, so that no day is billed twice. A library that left its
+client (unlinked, moved, or the client archived) is read for three more days, for the traffic of its last days there. A
+day whose traffic goes down keeps the newest value and is counted in `days_lowered`: a month with one is looked at by a
+person before it is billed. A day nobody read stays
 missing: it cannot be filled later for storage. **So reading starts as soon as the switch is on, before any billing.**
 
 ## 4. A month

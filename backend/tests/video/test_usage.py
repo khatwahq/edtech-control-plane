@@ -42,6 +42,7 @@ class Connection:
 
     calls: list = []
     answers: dict = {}
+    piece = 1024 * 1024 * 2  # how much of an answer arrives at once
 
     def __init__(self, host, port, **kwargs):
         assert (host, port, kwargs["timeout"]) == ("api.v-stream.net", 443, 8)
@@ -62,8 +63,11 @@ class Connection:
         self.status, self.body = found
         return self
 
-    def read(self, limit):
-        return (self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode())[:limit]
+    def read1(self, limit):
+        whole = self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode()
+        part = whole[: min(limit, self.piece)]
+        self.body = whole[len(part) :]
+        return part
 
     def close(self):
         pass
@@ -160,7 +164,8 @@ def school(owner, time):
 def test_a_reading_keeps_today_and_each_day_of_the_trend(school):
     says(school.link, 5_000, [("2026-03-18", 10, 1), ("2026-03-19", 0, 0), ("2026-03-20", 30, 3)])
     assert run() == (
-        "video usage: 1 read, 3 rows stored, 0 without storage, 0 skipped, settings not read: 0, failed: 0"
+        "video usage: 1 read, 3 rows stored, 0 without storage, 0 skipped, 0 finished, 0 days lowered, "
+        "settings not read: 0, failed: 0"
     )
     library = school.link.library_uuid
     assert Connection.calls == [f"/api/v1/libraries/{library}/analytics", f"/api/v1/libraries/{library}"]
@@ -384,6 +389,46 @@ def test_each_client_keeps_only_the_days_it_was_linked(owner, time):
     assert (after.storage.value, after.storage.days_read, after.storage.days_missing) == (200, 1, 2)
 
 
+@pytest.mark.parametrize("how", ["unlinked", "moved", "archived"])
+def test_the_last_day_of_a_library_that_left_is_finished(owner, time, how):
+    """The service goes on counting a day after we last asked, and may write it down days later."""
+    client, other = make_client(), make_client()
+    row = linked(owner.user, client, time, NOON - timedelta(days=4))
+    says(row, 100, [("2026-03-19", 7, 1), ("2026-03-20", 100, 1)])
+    run()
+    if how == "archived":
+        Client.objects.filter(pk=client.pk).update(status="archived")  # guard: unscoped-ok: test
+    else:
+        unlinked(row, owner.user, NOON + timedelta(hours=8))
+    time.now = NOON + timedelta(days=1)
+    if how == "moved":
+        linked(owner.user, other, time, time.now, row.library_uuid)
+    trend = [("2026-03-19", 7, 1), ("2026-03-20", 10_000, 9), ("2026-03-21", 5, 1)]
+    says(row, 100, trend)
+    assert "1 finished" in run()
+    assert [found.bandwidth_bytes for found in kept(client, TODAY)] == [100, 10_000]
+    assert kept(client, date(2026, 3, 21)) == []  # not a day after it left
+    assert used(client, date(2026, 3, 21)).current.delivery.value == 10_007
+    time.now += timedelta(hours=1)
+    assert "1 finished" in run() and len(kept(client, TODAY)) == 2  # nothing new, nothing stored
+    if how == "moved":
+        assert {found.day.day for found in kept(other)} == {21}
+    time.now = NOON + timedelta(days=4)
+    Connection.calls.clear()
+    assert "0 finished" in run()
+    assert len(Connection.calls) == (2 if how == "moved" else 0)  # the new client's own reading
+
+
+def test_a_library_that_left_and_was_deleted_is_no_failure(owner, time, school):
+    says(school.link)
+    run()
+    unlinked(school.link, owner.user, NOON)
+    Connection.answers[str(school.link.library_uuid), "analytics"] = (404, {})
+    assert "0 finished" in run()
+    Connection.answers[str(school.link.library_uuid), "analytics"] = (500, {})
+    assert failed_run().endswith("failed: 1 (bad_response)")
+
+
 # --- a month --------------------------------------------------------------------------------------------------------
 
 
@@ -412,6 +457,31 @@ def test_a_month_is_the_mean_of_the_storage_and_the_sum_of_the_traffic(owner, ti
     assert len(used(client, date(2027, 9, 9)).closed) == usage.CLOSED_MONTHS
 
 
+def test_a_day_whose_traffic_goes_down_is_said(school, time):
+    says(school.link, 100, [("2026-03-19", 5_000_000, 4)])
+    run()
+    assert used(school).current.delivery_lowered == 0
+    time.now = NOON + timedelta(hours=1)
+    says(school.link, 100, [("2026-03-19", 0, 4)])
+    assert "1 days lowered" in run()
+    found = used(school).current
+    assert (found.delivery.value, found.delivery_lowered) == (0, 1)
+    time.now = NOON + timedelta(hours=2)
+    says(school.link, 100, [("2026-03-19", 5_000_001, 4)])  # it was a slip of the service's
+    assert "0 days lowered" in run()
+    found = used(school).current
+    assert (found.delivery.value, found.delivery_lowered) == (5_000_001, 0)
+
+
+def test_an_answer_that_trickles_in_is_given_up(school, monkeypatch):
+    says(school.link)
+    monkeypatch.setattr(Connection, "piece", 16)
+    assert run().startswith("video usage: 1 read")  # in pieces, whole
+    ticks = iter(range(0, 1_000, 15))
+    monkeypatch.setattr(usage_client.time, "monotonic", lambda: next(ticks))
+    assert failed_run().endswith("failed: 1 (network)")
+
+
 def test_the_clients_answer_says_what_is_not_known_and_why(viewer, manager, clock, school):
     says(school.link, 700, [("2026-03-19", 11, 1)])
     run()
@@ -419,7 +489,7 @@ def test_the_clients_answer_says_what_is_not_known_and_why(viewer, manager, cloc
     assert body["current"] == {
         "month": "2026-03",
         "storage": {"mean_bytes": 700, "days_read": 1, "days_missing": 19, "reason": None},
-        "delivery": {"bytes": 11, "days_read": 1, "days_missing": 18, "reason": None},
+        "delivery": {"bytes": 11, "days_read": 1, "days_missing": 18, "reason": None, "days_lowered": 0},
         "gpu": {"minutes": None, "version": 0, "reason": "not_typed"},
     }
     assert [row["month"] for row in body["closed"]] == ["2026-02", "2026-01"]
@@ -428,7 +498,7 @@ def test_the_clients_answer_says_what_is_not_known_and_why(viewer, manager, cloc
     }  # fmt: skip
     never = viewer.get(path(make_client())).json()["use"]
     assert never["closed"] == [] and never["current"]["delivery"] == {
-        "bytes": None, "days_read": 0, "days_missing": 0, "reason": "no_library"
+        "bytes": None, "days_read": 0, "days_missing": 0, "reason": "no_library", "days_lowered": 0
     }  # fmt: skip
 
 

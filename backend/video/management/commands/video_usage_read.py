@@ -29,7 +29,8 @@ class Command(BaseCommand):
             return
         summary = (
             f"video usage: {report.read} read, {report.stored} rows stored, {report.without_storage} without storage, "
-            f"{report.skipped} skipped, settings not read: {_codes(report.settings_failed)}, "
+            f"{report.skipped} skipped, {report.finished} finished, {report.lowered} days lowered, "
+            f"settings not read: {_codes(report.settings_failed)}, "
             f"failed: {_codes(report.failed)}"
         )
         if report.failed:
