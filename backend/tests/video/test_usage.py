@@ -8,6 +8,8 @@ import http.client
 import inspect
 import json
 import logging
+import signal
+import time as clock
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from io import StringIO
@@ -42,7 +44,7 @@ class Connection:
 
     calls: list = []
     answers: dict = {}
-    piece = 1024 * 1024 * 2  # how much of an answer arrives at once
+    slow = None  # what waits: "headers" or "body"
 
     def __init__(self, host, port, **kwargs):
         assert (host, port, kwargs["timeout"]) == ("api.v-stream.net", 443, 8)
@@ -55,6 +57,8 @@ class Connection:
         self.path = path
 
     def getresponse(self):
+        if self.slow == "headers":
+            clock.sleep(10)
         library, _, kind = self.path.removeprefix("/api/v1/libraries/").partition("/")
         found = self.answers[library, kind]
         found = found() if callable(found) else found
@@ -63,11 +67,10 @@ class Connection:
         self.status, self.body = found
         return self
 
-    def read1(self, limit):
-        whole = self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode()
-        part = whole[: min(limit, self.piece)]
-        self.body = whole[len(part) :]
-        return part
+    def read(self, limit):
+        if self.slow == "body":
+            clock.sleep(10)
+        return (self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode())[:limit]
 
     def close(self):
         pass
@@ -389,34 +392,61 @@ def test_each_client_keeps_only_the_days_it_was_linked(owner, time):
     assert (after.storage.value, after.storage.days_read, after.storage.days_missing) == (200, 1, 2)
 
 
+def leaves(row, user, how, when, other, time) -> None:
+    kept, time.now = time.now, when
+    if how == "archived":
+        # guard: unscoped-ok: test
+        Client.objects.filter(pk=row.client_id).update(status="archived", updated_at=when)
+    else:
+        unlinked(row, user, when)
+    if how == "moved":
+        linked(user, other, time, when + timedelta(hours=30), row.library_uuid)
+    time.now = kept
+
+
+@pytest.mark.parametrize("read_before", [True, False], ids=["read before", "never read"])
 @pytest.mark.parametrize("how", ["unlinked", "moved", "archived"])
-def test_the_last_day_of_a_library_that_left_is_finished(owner, time, how):
-    """The service goes on counting a day after we last asked, and may write it down days later."""
+def test_the_last_days_of_a_library_that_left_are_finished(owner, time, how, read_before):
+    """The service goes on counting a day after we last asked. The last day is the link's, not the last reading's:
+    it left on the 21st, and the last reading, if any, was on the 20th."""
     client, other = make_client(), make_client()
     row = linked(owner.user, client, time, NOON - timedelta(days=4))
-    says(row, 100, [("2026-03-19", 7, 1), ("2026-03-20", 100, 1)])
-    run()
-    if how == "archived":
-        Client.objects.filter(pk=client.pk).update(status="archived")  # guard: unscoped-ok: test
-    else:
-        unlinked(row, owner.user, NOON + timedelta(hours=8))
-    time.now = NOON + timedelta(days=1)
-    if how == "moved":
-        linked(owner.user, other, time, time.now, row.library_uuid)
-    trend = [("2026-03-19", 7, 1), ("2026-03-20", 10_000, 9), ("2026-03-21", 5, 1)]
+    if read_before:
+        says(row, 100, [("2026-03-19", 7, 1), ("2026-03-20", 100, 1)])
+        run()
+    leaves(row, owner.user, how, NOON + timedelta(days=1), other, time)
+    time.now = NOON + timedelta(days=3)
+    trend = [
+        ("2026-03-15", 3, 1),
+        ("2026-03-19", 7, 1),
+        ("2026-03-20", 10_000, 9),
+        ("2026-03-21", 9_000, 5),
+        ("2026-03-22", 50, 1),
+    ]
     says(row, 100, trend)
     assert "1 finished" in run()
-    assert [found.bandwidth_bytes for found in kept(client, TODAY)] == [100, 10_000]
-    assert kept(client, date(2026, 3, 21)) == []  # not a day after it left
-    assert used(client, date(2026, 3, 21)).current.delivery.value == 10_007
+    found = {day: kept(client, date(2026, 3, day))[-1].bandwidth_bytes for day in (19, 20, 21)}
+    assert found == {19: 7, 20: 10_000, 21: 9_000}
+    assert kept(client, date(2026, 3, 15)) == []  # before its link
+    assert kept(client, date(2026, 3, 22)) == []  # after it left
+    assert all(reading.storage_bytes is None for reading in kept(client) if reading.read_at == time.now)
+    rows = len(kept(client))
     time.now += timedelta(hours=1)
-    assert "1 finished" in run() and len(kept(client, TODAY)) == 2  # nothing new, nothing stored
+    assert "1 finished" in run() and len(kept(client)) == rows  # nothing new, nothing stored
     if how == "moved":
-        assert {found.day.day for found in kept(other)} == {21}
-    time.now = NOON + timedelta(days=4)
+        assert min(reading.day.day for reading in kept(other)) >= 22
+    time.now = NOON + timedelta(days=9)
     Connection.calls.clear()
     assert "0 finished" in run()
     assert len(Connection.calls) == (2 if how == "moved" else 0)  # the new client's own reading
+
+
+def test_a_day_after_the_link_ended_is_nobodys(owner, time, school):
+    unlinked(school.link, owner.user, NOON)
+    time.now = NOON + timedelta(days=2)
+    says(school.link, 100, [("2026-03-20", 5, 1), ("2026-03-21", 6, 1)])
+    run()
+    assert [row.day.day for row in kept(school)] == [20]
 
 
 def test_a_library_that_left_and_was_deleted_is_no_failure(owner, time, school):
@@ -473,13 +503,17 @@ def test_a_day_whose_traffic_goes_down_is_said(school, time):
     assert (found.delivery.value, found.delivery_lowered) == (5_000_001, 0)
 
 
-def test_an_answer_that_trickles_in_is_given_up(school, monkeypatch):
+@pytest.mark.parametrize("part", ["headers", "body"])
+def test_a_request_that_trickles_is_given_up_whatever_it_waits_for(school, monkeypatch, part):
     says(school.link)
-    monkeypatch.setattr(Connection, "piece", 16)
-    assert run().startswith("video usage: 1 read")  # in pieces, whole
-    ticks = iter(range(0, 1_000, 15))
-    monkeypatch.setattr(usage_client.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(usage_client, "ANSWER_SECONDS", 0.2)
+    monkeypatch.setattr(Connection, "slow", part)
+    before, began = signal.getsignal(signal.SIGALRM), clock.monotonic()
     assert failed_run().endswith("failed: 1 (network)")
+    assert clock.monotonic() - began < 5
+    monkeypatch.setattr(Connection, "slow", None)
+    assert run().startswith("video usage: 1 read")
+    assert signal.getsignal(signal.SIGALRM) == before and signal.getitimer(signal.ITIMER_REAL) == (0, 0)
 
 
 def test_the_clients_answer_says_what_is_not_known_and_why(viewer, manager, clock, school):

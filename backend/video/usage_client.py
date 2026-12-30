@@ -16,9 +16,10 @@ import http.client
 import json
 import os
 import re
+import signal
 import ssl
-import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
@@ -26,7 +27,7 @@ HOST = "api.v-stream.net"
 LIBRARIES = "/api/v1/libraries"
 KEY_ENV = "VSTREAM_ACCOUNT_KEY"
 TIMEOUT_SECONDS = 8  # of each step on the wire
-ANSWER_SECONDS = 20  # of the whole answer: one that trickles in does not hold the run
+ANSWER_SECONDS = 20  # of a whole request: one that trickles in does not hold the run
 MAX_BODY = 1024 * 1024
 MAX_DAYS = 4000  # of the trend: how far back it goes is undocumented
 MAX_WHOLE = 2**63 - 1
@@ -84,15 +85,25 @@ def _reject_constant(value: str):
     raise ValueError("non-standard JSON constant")
 
 
-def _body(response) -> bytes:
-    """What the answer holds, up to one byte more than the cap. One that is cut short is not JSON, and fails there."""
-    ends = time.monotonic() + ANSWER_SECONDS
-    data = b""
-    while len(data) <= MAX_BODY and (part := response.read1(MAX_BODY + 1 - len(data))):
-        data += part
-        if time.monotonic() > ends:
-            raise ReadError(NETWORK)
-    return data
+class _TooSlow(Exception):
+    pass
+
+
+@contextmanager
+def _within(seconds: float):
+    """Ends whatever the network code waits for: the connection, the headers and the body together. The socket's own
+    timeout starts again with every byte. A timer signal, so for the main thread alone: the command's."""
+
+    def stop(*_):
+        raise _TooSlow
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
 
 
 def _get(path: str):
@@ -102,11 +113,12 @@ def _get(path: str):
     headers = {"Accept": "application/json", "User-Agent": "control-plane", "Authorization": f"Bearer {account_key}"}
     connection = http.client.HTTPSConnection(HOST, 443, timeout=TIMEOUT_SECONDS, context=ssl.create_default_context())
     try:
-        connection.request("GET", path, headers=headers)
-        response = connection.getresponse()
-        data = _body(response)
-        status = response.status
-    except (OSError, http.client.HTTPException, ValueError):  # ValueError's text may quote a header: dropped
+        with _within(ANSWER_SECONDS):
+            connection.request("GET", path, headers=headers)
+            response = connection.getresponse()
+            data = response.read(MAX_BODY + 1)
+            status = response.status
+    except (_TooSlow, OSError, http.client.HTTPException, ValueError):  # ValueError's text may quote a header: dropped
         raise ReadError(NETWORK) from None
     finally:
         connection.close()

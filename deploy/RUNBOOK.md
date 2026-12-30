@@ -627,8 +627,8 @@ opens the Inbox alert `video.reading_missing`, which closes by itself within a m
 - `failed: <n> (<codes>)`: `unauthorized` is a wrong key or scope; `not_found`, a library that is not at the service;
   `bad_response`, an answer the panel does not understand (nothing is stored); `network` and `too_soon`, the next hour
   tries again.
-- `finished`: a library that left its client is read for three more days, for the traffic of its last days there.
-- `days lowered`: the service now says less traffic for a past day than it said before. Look at the client's month before
+- `finished`: a library that left its client is read for seven more days, for the traffic of its last days there.
+- `days lowered`: the service now says less traffic for a day than it said before. Look at the client's month before
   it is billed (`days_lowered`).
 - `settings not read: <n> (unauthorized)`: this key may not read a library's DRM setting. The use is stored all the same.
 - `is not set here, nothing read` or `is off here, nothing read`: step 2 is not done.

@@ -3,8 +3,9 @@
 answer holds it), and a row for each other day of the trend whose value is new or changed. ``video.usage`` has the rule
 of whose day it is.
 
-**A library that left its client** (unlinked, moved, or the client archived) is read for ``FINISH_DAYS`` more after its
-last day here, for the traffic of its client's own days alone: the service goes on counting a day after we last asked.
+**A library that left its client** (unlinked, moved, or the client archived) is read for ``FINISH_DAYS`` more, for the
+traffic of the days it was its client's: the service goes on counting a day after we last asked. Its storage is not
+read any more: that would be another day's.
 
 The service's trend dates are kept as given. One library's failure stops no other. One run at a time (an advisory lock
 held by the whole run); the network calls run with no transaction open. **Locks**, per library: its client's row."""
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from django.db import connection, transaction
-from django.db.models import Max
+from django.db.models import Q
 from django.utils import timezone
 
 from fleet.models import Client
@@ -28,7 +29,7 @@ from .models import VideoLibrary, VideoUsageReading
 logger = logging.getLogger(__name__)
 RUN_LOCK = 734_612  # pg advisory lock, held by a whole run
 INTERNAL = "internal"
-FINISH_DAYS = 3
+FINISH_DAYS = 7
 
 
 @dataclass
@@ -38,7 +39,7 @@ class Report:
     without_storage: int = 0
     skipped: int = 0  # unlinked, moved or archived while it was being read
     finished: int = 0  # read for the traffic of a client that has the library no more
-    lowered: int = 0  # past days whose traffic the service now says is less than it said before
+    lowered: int = 0  # days whose traffic the service now says is less than it said before
     failed: list[str] = field(default_factory=list)  # the code of each library not read
     settings_failed: list[str] = field(default_factory=list)  # read, but not its DRM settings
 
@@ -69,8 +70,8 @@ def run() -> Report | None:
         links = list(links.order_by("created_at", "id"))
         for link in links:
             _try(report, link.pk, _read, link, report)
-        for client_id, library_uuid, last_day in _left({(link.client_id, link.library_uuid) for link in links}):
-            _try(report, library_uuid, _finish, client_id, library_uuid, last_day, report)
+        for client_id, library_uuid in _left({(link.client_id, link.library_uuid) for link in links}):
+            _try(report, library_uuid, _finish, client_id, library_uuid, report)
         return report
 
 
@@ -85,15 +86,18 @@ def _try(report: Report, name, step, *given) -> None:
 
 
 def _left(live: set) -> list[tuple]:
-    """``(client id, library, its last day here)`` of the libraries read lately that are not their client's now."""
-    since = timezone.localdate() - timedelta(days=FINISH_DAYS)
-    # guard: unscoped-ok: the system finishes the days of the libraries it read
-    rows = VideoUsageReading.objects.filter(day__gte=since, storage_bytes__isnull=False)
-    rows = rows.order_by().values_list("client_id", "library_uuid").annotate(last_day=Max("day"))
-    return sorted((row for row in rows if row[:2] not in live), key=str)
+    """``(client id, library)`` of the links that ended lately: by the link's own date, not by the last reading, which
+    may be older. An archived client keeps its link and has no date of its own; its row is not changed after that."""
+    since = timezone.now() - timedelta(days=FINISH_DAYS)
+    ended = Q(unlinked_at__gte=since) | Q(
+        unlinked_at__isnull=True, client__status=Client.Status.ARCHIVED, client__updated_at__gte=since
+    )
+    # guard: unscoped-ok: the system finishes the days of the libraries that left
+    rows = VideoLibrary.objects.filter(ended).order_by().values_list("client_id", "library_uuid").distinct()
+    return sorted((row for row in rows if row not in live), key=str)
 
 
-def _finish(client_id, library_uuid, last_day: date, report: Report) -> None:
+def _finish(client_id, library_uuid, report: Report) -> None:
     read_at = timezone.now()
     try:
         found = usage_client.use(library_uuid)
@@ -105,7 +109,10 @@ def _finish(client_id, library_uuid, last_day: date, report: Report) -> None:
     with transaction.atomic():
         # guard: unscoped-ok: the library's client, locked: no link of it changes meanwhile
         client = Client.objects.select_for_update(no_key=True).get(pk=client_id)
-        days = {day: traffic for day, traffic in _days_of(client, library_uuid, found).items() if day <= last_day}
+        days = _days_of(client, library_uuid, found)
+        if client.status == Client.Status.ARCHIVED:  # its link has no end: its days end with the day it was archived
+            last = timezone.localdate(client.updated_at)
+            days = {day: traffic for day, traffic in days.items() if day <= last}
         rows = _past(client, library_uuid, days, read_at, report)
         VideoUsageReading.objects.bulk_create(rows)  # guard: unscoped-ok: a write on the locked client
     report.finished += 1
@@ -156,6 +163,10 @@ def _keep(
                 drm_billing_mode=drm.billing_mode,
             )
         ]
+        # guard: unscoped-ok: the locked client's own readings
+        so_far = VideoUsageReading.objects.filter(client=client, library_uuid=link.library_uuid, day=today)
+        before = usage.newest(so_far, "bandwidth_bytes").get((link.library_uuid, today))
+        report.lowered += _fell(now.bandwidth_bytes, before)
         rows += _past(client, link.library_uuid, mine, read_at, report)
         VideoUsageReading.objects.bulk_create(rows)  # guard: unscoped-ok: a write on the locked client
         return len(rows)
@@ -177,13 +188,15 @@ def _past(client: Client, library_uuid, days: dict, read_at: datetime, report: R
         changed = False
         for name, found in known.items():
             value, before = getattr(traffic, name), found.get((library_uuid, day))
-            before = getattr(before, name) if before is not None else None
-            changed = changed or (value is not None and value != before)
-            if name == "bandwidth_bytes" and value is not None and before is not None and value < before:
-                report.lowered += 1
+            changed = changed or (value is not None and (before is None or value != getattr(before, name)))
+        report.lowered += _fell(traffic.bandwidth_bytes, known["bandwidth_bytes"].get((library_uuid, day)))
         if changed:
             rows.append(_row(client, library_uuid, day, read_at, traffic))
     return rows
+
+
+def _fell(value: int | None, before: VideoUsageReading | None) -> bool:
+    return value is not None and before is not None and value < before.bandwidth_bytes
 
 
 def _row(
