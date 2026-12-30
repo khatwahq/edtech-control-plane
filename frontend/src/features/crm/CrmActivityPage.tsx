@@ -49,7 +49,7 @@ export function CrmActivityPage() {
   return (
     <TooltipProvider>
       <section className="flex min-w-0 flex-col gap-[18px]">
-        <ListHeader title={tx("Activity")} note={tx("Every action on every lead, newest first")} actions={<SoonButton><File aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export Excel")}</SoonButton>} className="max-md:[&>div]:ms-0 max-md:[&>div]:flex-wrap" />
+        <ListHeader title={tx("Activity")} note={tx(readsAll ? "Every action on every lead, newest first" : "Every action on your leads, newest first")} actions={<SoonButton><File aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export Excel")}</SoonButton>} className="max-md:[&>div]:ms-0 max-md:[&>div]:flex-wrap" />
         <LeadTabs current="/crm/activity" />
         {summary.isError ? <ClientsError title={tx("We could not load the figures")} detail={tx(describeApiError(summary.error))} retry={() => void summary.refetch()} /> : (
           <>

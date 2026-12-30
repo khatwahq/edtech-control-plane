@@ -82,7 +82,7 @@ export const CRM_AR: Record<string, string> = {
   "Nothing overdue.": "مفيش متابعات متأخرة.", "Nothing due today.": "مفيش متابعات النهارده.", "Nothing coming up.": "مفيش متابعات جاية.", "Nothing done yet.": "مفيش متابعات خلصت لسه.", "Nothing due on {day}.": "مفيش متابعات يوم {day}.",
   "For the people chosen.": "للناس اللي اخترتهم.", "Follow-ups are set on a lead, or when you log an action.": "المتابعة بتتحدد من صفحة العميل، أو وإنت بتسجّل إجراء.",
   // the activity of all leads
-  "Every action on every lead, newest first": "كل إجراء على أي عميل، الأحدث فوق", "Salesperson": "المسؤول", "Salespeople": "المسؤولين", "Calls today": "مكالمات النهارده", "{n} answered": "{n} ردّوا",
+  "Every action on every lead, newest first": "كل إجراء على أي عميل، الأحدث فوق", "Every action on your leads, newest first": "كل إجراء على عملاءك إنت، الأحدث فوق", "Salesperson": "المسؤول", "Salespeople": "المسؤولين", "Calls today": "مكالمات النهارده", "{n} answered": "{n} ردّوا",
   "Calls this week": "مكالمات الأسبوع", "Calls this week · section": "مكالمات الأسبوع ده", "Week starts Saturday": "الأسبوع من السبت", "Leads contacted": "عملاء اتكلّموا", "this week": "الأسبوع ده", "Follow-ups done": "متابعات خلصت", "{n} still overdue": "{n} لسه متأخرين", "None overdue": "مفيش متأخر",
   "Follow-ups: done · overdue": "المتابعات: خلصت · متأخرة", "Done · state": "خلصت", "Custom · control": "مخصّص", "Salesperson: all": "المسؤول: الكل", "Kind: all": "النوع: الكل", "Result: all": "النتيجة: الكل",
   "When": "الساعة", "Who": "مين", "Stage change": "تغيير المرحلة", "Stage move": "نقل مرحلة",
