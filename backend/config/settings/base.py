@@ -480,6 +480,7 @@ CELERY_INCLUDE = [
     "remote.prepare_jobs",
     "remote.endpoint_jobs",
     "remote.video_jobs",
+    "remote.purge_jobs",
 ]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
