@@ -262,6 +262,12 @@ def _changing(actor, client_id):
         yield actor, client
 
 
+def library_is_a_clients(library_id) -> bool:
+    """Whether any client has this library now: for the host command that only ever touches the test library."""
+    # guard: unscoped-ok: a yes or no about one library, for a person on the panel's own server
+    return VideoLibrary.objects.filter(library_uuid=library_id, unlinked_at__isnull=True).exists()
+
+
 def _confirm(actor, request, purpose: str) -> None:
     rbac.require_session(actor, request)
     accounts.require_step_up(getattr(request, "staff_session", None), purpose)

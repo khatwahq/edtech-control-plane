@@ -636,6 +636,20 @@ opens the Inbox alert `video.reading_missing`, which closes by itself within a m
 - `settings not read: <n> (unauthorized)`: this key may not read a library's DRM setting. The use is stored all the same.
 - `is not set here, nothing read` or `is off here, nothing read`: step 2 is not done.
 
+## 16d. How the video service gives one library's key (once, by an Owner)
+
+It proves whether the panel can get a key of one library by itself. Run it in the ssh-worker, on the **test** library:
+
+```sh
+docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py vstream_key_probe \
+  --library <uuid of the test library> --other <uuid of any other library> --site https://<a site of the test library>
+```
+
+This makes nothing: it shows the fields of the signing credentials, by name and length. Then the same line with
+`--make-one-key` at its end. **You should see:** `this library: reached`, `the other library: not reached, right` and
+`the library's settings: unchanged`. No secret is printed, so the whole output can be sent on. The last line gives the
+last 4 characters of the key it made: **delete that key in the service's dashboard**, because the service has no call for it.
+
 ## 17. After one week of working HTTPS: raise HSTS
 
 HSTS tells browsers to use HTTPS only for this domain. It starts at 300 seconds (5 minutes) so a TLS mistake in the first
