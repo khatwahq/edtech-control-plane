@@ -62,23 +62,22 @@ describe("Resolve conflict: the comparison", () => {
   it("shows the kept report and the candidate side by side, in Cairo time, with short keys and hashes", async () => {
     renderApp("/finance/conflicts/r1", READER, serve());
     expect(await screen.findByRole("heading", { name: "Resolve conflict", level: 1 })).toBeVisible();
-    expect(screen.getByText("Client A — Dec 2026 — version 1")).toBeVisible();
+    expect(screen.getByText("Client A · Dec 2026 · version 1")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Kept report" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Candidate 1" })).toBeVisible();
     const received = rows().find((row) => row.textContent?.includes("Received (Cairo)"))!;
     expect(received).toHaveTextContent("2 Jan 2027, 12:00");
     expect(received).toHaveTextContent("2 Jan 2027, 13:30");
     expect(rows().find((row) => row.textContent?.includes("Signed by key"))).toHaveTextContent("cccccccccccc");
-    expect(rows().find((row) => row.textContent?.includes("Payload SHA-256"))).toHaveTextContent("aaaaaaaaaaaa");
+    expect(rows().find((row) => row.textContent?.includes("Content fingerprint"))).toHaveTextContent("aaaaaaaaaaaa");
   });
 
-  it("marks the differing rows the way the CRM marks differing fields, and only those", async () => {
+  it("marks the differing rows, and only those", async () => {
     renderApp("/finance/conflicts/r1", READER, serve());
     await screen.findByRole("table", { name: "Reports side by side" });
     const marked = rows().filter((row) => row.hasAttribute("data-differs")).map((row) => within(row).getByRole("rowheader").textContent);
-    expect(marked).toEqual(["Received (Cairo)⚠", "Payload SHA-256⚠", "XXX · INSTAPAY⚠"]);
-    const instapay = rows().find((row) => row.textContent?.includes("XXX · INSTAPAY"))!;
-    expect(instapay).toHaveClass("bg-amber-50/30");
+    expect(marked).toEqual(["Received (Cairo)Differs", "Content fingerprintDiffers", "InstaPay · XXXDiffers"]);
+    const instapay = rows().find((row) => row.textContent?.includes("InstaPay · XXX"))!;
     expect(instapay).toHaveTextContent("313.37 (2 paid)");
     expect(instapay).toHaveTextContent("999.99 (3 paid)");
     expect(screen.getByText("3 differences")).toBeVisible();
@@ -124,7 +123,7 @@ describe("Resolve conflict: the comparison", () => {
 });
 
 describe("Resolve conflict: Use this version", () => {
-  it("confirms in the merge-style dialog, then asks for the step-up, then resolves on the version shown", async () => {
+  it("confirms in the sheet, then asks for the step-up, then resolves on the version shown", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
     const proofs: unknown[] = [];
@@ -159,14 +158,11 @@ describe("Resolve conflict: Use this version", () => {
     await waitFor(() => expect(bodies).toEqual([{ choice: "k1", version: 1 }]));
     expect(proofs).toEqual([{ purpose: "finance.report_resolve", code: "123456" }]);
     expect(await screen.findByText("Resolved")).toBeVisible();
-    expect(screen.getByText("A candidate was chosen: it now counts for this version.")).toBeVisible();
+    expect(screen.getByText(/A candidate was chosen: it now counts for this version\./)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Use this version/ })).toBeNull();
-    // the chosen report carries the crown and the highlight now, and the stat names it; the old kept one does not
-    const chosen = screen.getByRole("heading", { name: "Candidate 1" }).closest("div.rounded-xl");
-    const old = screen.getByRole("heading", { name: "Kept report" }).closest("div.rounded-xl");
-    expect(chosen).toHaveClass("border-primary");
-    expect(old).not.toHaveClass("border-primary");
-    expect(screen.getByText("Counts now")).toBeVisible();
+    // the chosen report is the one marked as counting now; the old kept one is not
+    expect(screen.getByRole("columnheader", { name: /Candidate 1/ })).toHaveTextContent("Counts now");
+    expect(screen.getByRole("columnheader", { name: /Kept report/ })).toHaveTextContent("Not used");
     expect(screen.getByText(/A finance manager has chosen the report that counts\./)).toBeVisible();
     expect(screen.queryByText(/The kept report counts until/)).toBeNull();
   });
@@ -196,7 +192,6 @@ describe("Resolve conflict: Use this version", () => {
     const dialog = within(await screen.findByRole("dialog", { name: /Use this version\?/ }));
     await user.click(dialog.getByRole("button", { name: "Use this version" }));
     const said = await dialog.findByRole("alert");
-    expect(said).toHaveAttribute("data-code", "conflict_outdated");
     expect(said).toHaveTextContent("A newer version of this month's report has already settled the numbers");
   });
 
@@ -212,7 +207,6 @@ describe("Resolve conflict: Use this version", () => {
     const dialog = within(await screen.findByRole("dialog", { name: /Use this version\?/ }));
     await user.click(dialog.getByRole("button", { name: "Use this version" }));
     const said = await dialog.findByRole("alert");
-    expect(said).toHaveAttribute("data-code", "stale_version");
     expect(said).toHaveTextContent("while you were deciding. Nothing was changed.");
     await waitFor(() => expect(reads).toBeGreaterThan(1));
   });
@@ -221,7 +215,11 @@ describe("Resolve conflict: Use this version", () => {
     renderApp("/finance/conflicts/r1", MANAGER, serve({ ...CONFLICT, newer_version: 2 }));
     expect(await screen.findByText(/Version 2 of this month has already settled the numbers/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Use this version: Candidate 1" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Use this version: Kept report" })).toBeEnabled();
+    expect(screen.queryByText(/The kept report counts until/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Use this version: Kept report" }));
+    const dialog = within(await screen.findByRole("dialog", { name: /Use this version\?/ }));
+    expect(dialog.getByText("The conflict is closed. Version 2 still counts for this month.")).toBeVisible();
+    expect(dialog.queryByText(/stays the one that counts/)).toBeNull();
   });
 
   it("an invoiced month is said before the person confirms", async () => {
@@ -230,6 +228,20 @@ describe("Resolve conflict: Use this version", () => {
     await user.click(await screen.findByRole("button", { name: "Use this version: Candidate 1" }));
     const dialog = within(await screen.findByRole("dialog", { name: /Use this version\?/ }));
     expect(dialog.getByText(/This month is already invoiced. The invoice is not changed/)).toBeVisible();
+  });
+
+  it("reads in Arabic: the page, a differing total, the choice and a refusal", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/conflicts/r1", { ...MANAGER, language: "ar" }, serve(CONFLICT, (_request, url) =>
+      url.pathname === "/api/finance/conflicts/r1/resolve/" ? apiError(409, "conflict_closed") : undefined));
+    expect(await screen.findByRole("heading", { name: "حل التعارض", level: 1 })).toBeVisible();
+    const instapay = within(screen.getByRole("table", { name: "التقارير جنب بعض" })).getByRole("row", { name: /إنستاباي/ });
+    expect(instapay).toHaveTextContent("مختلف");
+    expect(instapay).toHaveTextContent(/313\.37.*عدد المدفوعات/);
+    await user.click(screen.getByRole("button", { name: /^استخدم النسخة دي: التقرير المختلف/ }));
+    const sheet = within(await screen.findByRole("dialog", { name: "تستخدم النسخة دي؟" }));
+    await user.click(sheet.getByRole("button", { name: "استخدم النسخة دي" }));
+    expect(await sheet.findByRole("alert")).toHaveTextContent("التعارض ده محلول خلاص. مفيش حاجة اتغيّرت.");
   });
 
   it("a conflict that does not exist says so", async () => {
