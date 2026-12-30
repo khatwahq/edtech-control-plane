@@ -13,6 +13,7 @@ import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText"
 
 import type { BrandDraft } from "./BrandStep";
 import { type OnboardingDetail, type OnboardingStep, useGetOnboardingChecksQuery, useGetOnboardingQuery, useKeepStepMutation } from "./onboardingApi";
+import { isKeyOnServers, recoveryCheck } from "./recovery";
 import { CheckNote, StepBody } from "./WizardStep";
 import { STEP_WORDS } from "./wizardSteps";
 
@@ -96,7 +97,8 @@ function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft
   const step = steps[open]!;
   const words = wordsOf(step);
   const checks = useGetOnboardingChecksQuery(detail.id, { pollingInterval: 30_000, refetchOnMountOrArgChange: true });
-  const check = checks.currentData?.results.find((row) => row.step === step.key);
+  const found = checks.currentData?.results.find((row) => row.step === step.key);
+  const check = step.key === "recovery_key" ? recoveryCheck(detail, found) : found;
   const keepPlace = useKeepPlace(detail.id, draft.version);
   const [leaving, setLeaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -125,7 +127,8 @@ function Wizard({ detail, draft }: { detail: OnboardingDetail; draft: BrandDraft
           <h2 id="wizard-step" ref={heading} tabIndex={-1} className="m-0 text-[20px] font-semibold text-t1 outline-none en:tracking-[-0.02em]">{tx(words.title)}</h2>
         </div>
         <div className="flex flex-col gap-3.5 rounded-xl bg-soft p-4"><Explain title={tx("What happens")}>{tx(words.happens)}</Explain>{words.todo && <Explain title={tx("What you do")}>{tx(words.todo)}</Explain>}</div>
-        {checks.isError ? <p role="alert" className="m-0 text-[13px] text-bad">{tx("The panel could not check this step now.")}</p> : <CheckNote check={check} />}
+        {step.key === "recovery_key" && isKeyOnServers(detail) ? null
+          : checks.isError && !(step.key === "recovery_key" && check) ? <p role="alert" className="m-0 text-[13px] text-bad">{tx("The panel could not check this step now.")}</p> : <CheckNote check={check} />}
         <StepBody step={step.key} detail={detail} draft={draft} onStep={(key) => void go(key)} />
         <div className="flex items-center gap-2 border-t border-line pt-[18px]">
           <Button type="button" variant="ghost" disabled={!before || leaving} onClick={() => before && void go(before.key)}>{tx("Back")}</Button>
