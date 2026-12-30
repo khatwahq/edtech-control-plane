@@ -6,7 +6,7 @@ import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { readSources } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
-import { ALL_TEXTS, CONTROL_TEXT, OPTION_TEXT, differingOptions, domainProblem } from "./libraryCodes";
+import { ALL_TEXTS, CONTROL_TEXT, FAILURE_TEXT, OPTION_TEXT, differingOptions, domainProblem } from "./libraryCodes";
 import type { LibraryJob, LibrarySetting, VideoLibrary } from "./videoApi";
 
 // the first render of a file pays the module transform: give the waits room on a busy machine
@@ -556,6 +556,15 @@ describe("The client's video library: words and rules", () => {
     expect(options.filter((name) => !(name in OPTION_TEXT))).toEqual([]);
     expect(names("CONTROLS").length).toBeGreaterThan(5);
     expect(names("CONTROLS").filter((name) => !(name in CONTROL_TEXT))).toEqual([]);
+  });
+
+  it("has words for every way that the backend says a test message, or a library left behind, went wrong", () => {
+    const source = Object.values(import.meta.glob<string>("../../../../backend/video/library_jobs.py", { query: "?raw", import: "default", eager: true }))[0]!;
+    const codes = ["TEST_FAILURES", "LEFT_BEHIND"].flatMap((block) => [...(new RegExp(`^${block} = \\(([^)]*)\\)`, "m").exec(source)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((match) => match[1]!));
+    expect(codes).toEqual(expect.arrayContaining(["test_not_sent", "test_refused", "test_unsure", "created_not_linked"]));
+    expect(codes.filter((code) => !(code in FAILURE_TEXT))).toEqual([]);
+    expect(source).toContain('"library_of_another"');
+    expect(FAILURE_TEXT).toHaveProperty("library_of_another");
   });
 
   it("has the Arabic of every sentence, and shows no English one", async () => {
