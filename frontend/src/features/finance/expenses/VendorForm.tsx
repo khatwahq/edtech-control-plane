@@ -8,6 +8,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useT } from "@/i18n";
 import { formatMonthLongIn } from "@/lib/datetime";
+import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/api/errors";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
@@ -117,7 +118,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
               <SegmentedControl label={tx("Billing")} value={billing ?? ""} onValueChange={(next) => { setBilling(next as Billing); setProblem({}); }} className="max-w-full flex-wrap self-start"
                 options={KINDS.map((kind) => ({ value: kind, label: tx(BILLING_TEXT[kind]) }))} />
             </V2Field>
-            <div className="grid grid-cols-[2fr_3fr] items-start sm:grid-cols-2 gap-3.5">
+            <div className={cn("grid items-start gap-3.5 sm:grid-cols-2", billing !== "prepaid" && "grid-cols-[2fr_3fr]")}>
               {billing === "prepaid" ? <V2Field label={tx("Remind me")}><Soon block><V2Select disabled label={tx("Remind me")} value="low" onValueChange={() => {}} options={[{ value: "low", label: tx("When it runs low") }]} /></Soon></V2Field> : dueDay}
               {billing === "yearly" ? (
                 <V2Field label={tx("Due month")}>

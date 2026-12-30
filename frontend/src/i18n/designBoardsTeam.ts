@@ -169,7 +169,7 @@ export const TEAM_AR: Record<string, string> = {
   "Some people still hold this role. Take it from them in Team first.": "لسه فيه ناس واخدين الدور ده. شيله منهم من صفحة الفريق الأول.",
   "Leave without saving?": "تسيب من غير ما تحفظ؟",
   "Your changes to this role are not saved.": "تعديلاتك على الدور ده لسه ما اتحفظتش.",
-  "Leave without saving": "سيب من غير حفظ",
+  "Leave without saving": "اخرج من غير حفظ",
   "Keep editing": "كمّل تعديل",
   "Could not load the roles": "ما قدرناش نحمّل الأدوار",
   // General
