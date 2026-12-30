@@ -271,6 +271,45 @@ def test_with_no_minute_used_the_server_cost_is_nobodys(fake, operator, example)
     assert body["cost_per_assessment_micro"] is None and body["seconds_per_assessment"] is None
 
 
+def test_an_average_leaves_out_the_teachers_recordings(fake, operator, example):
+    assert _read(operator)["teacher_recordings"] == {"count": 0, "used_ms": 0, "cost_micro": 0}  # an older service
+    taught = {"count": 7, "billed_ms": 2_000 * MINUTE, "cost_micro_usd": 20 * USD}
+    fake.cost_rows[0].update(references=taught, attempts=42_000)
+    body = _read(operator)
+    # still in the totals
+    assert _some(body["totals"], "provider", "server", "cost") == (186 * USD, 40 * USD, 226 * USD)
+    assert body["totals"]["used_ms"] == 10_000 * MINUTE
+    # a fifth of the minutes: 20 USD of their own and 8 of the server
+    assert body["teacher_recordings"] == {"count": 7, "used_ms": 2_000 * MINUTE, "cost_micro": 28 * USD}
+    assert body["cost_per_assessment_micro"] == 4125  # 198 USD / 48,000
+    assert body["seconds_per_assessment"] == 10
+
+
+def test_recordings_with_no_assessment_have_a_cost_and_no_average(fake, operator, example):
+    fake.cost_rows = []
+    taught = {"count": 1, "billed_ms": MINUTE, "cost_micro_usd": USD}
+    fake.add_cost(example[0], speech=USD, billed_ms=MINUTE, attempts=0, references=taught)
+    body = _read(operator)
+    assert body["teacher_recordings"]["cost_micro"] == body["totals"]["cost_micro"] == 41 * USD
+    assert body["cost_per_assessment_micro"] is None and body["seconds_per_assessment"] is None
+
+
+@pytest.mark.parametrize(
+    "references",
+    [
+        None,
+        {},
+        {"count": 1, "billed_ms": -1, "cost_micro_usd": 0},
+        {"count": 1, "billed_ms": 9_001 * MINUTE, "cost_micro_usd": 0},
+        {"count": 1, "billed_ms": 0, "cost_micro_usd": 176 * USD},
+    ],
+)
+def test_recordings_that_cannot_be_right_are_refused_not_averaged(fake, operator, example, references):
+    fake.cost_rows[0]["references"] = references
+    answer = operator.get(f"{MONEY}?{FEBRUARY}")
+    assert (answer.status_code, answer.json()["code"]) == (502, "ai_reviewer_bad_response")
+
+
 def test_usage_of_a_tenant_linked_to_nobody_is_in_the_total(fake, operator, example):
     fake.add_cost(fake.add_tenant("stray"), speech=5 * USD, billed_ms=10_000 * MINUTE, attempts=1)
     body = _read(operator)

@@ -93,9 +93,12 @@ def test_the_zone_s_state(user, client_row, server, fields, expected):
 
 
 def test_before_the_server_is_provisioned(user, client_row, server):
-    Server.objects.filter(pk=server.pk).update(status="planned")  # guard: unscoped-ok: test
+    planned = Server.objects.filter(pk=server.pk)  # guard: unscoped-ok: test
+    planned.update(status="planned", ssh_host_key_fingerprint="")
     zone(client_row, {})
     assert answer(user, client_row) == ("dns_waiting_for_server", "warn")
+    planned.update(ssh_host_key_fingerprint="SHA256:" + "A" * 43)  # confirmed: the records can be written now
+    assert answer(user, client_row) == ("dns_records_incomplete", "blocked")
 
 
 def test_the_zone_needs_a_domain_reader(clock, client_row, server):
