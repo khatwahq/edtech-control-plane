@@ -30,7 +30,9 @@ export const PREPARE_AR: Record<string, string> = {
   "Add at least one person's SSH key to Server access first.": "ضيف مفتاح SSH لشخص واحد على الأقل في «دخول السيرفرات» الأول.",
   "Set the company recovery key first: the server's secrets are sealed to it.": "حدّد مفتاح طوارئ الشركة الأول: أسرار السيرفر بتتقفل بيه.",
   "This client has one domain only; a staging server needs a domain of its own.": "العميل ده له دومين واحد بس؛ سيرفر التجربة محتاج دومين خاص.",
+  "The server now belongs to another client. Stop this, then start a new prepare.": "السيرفر بقى تبع عميل تاني. وقّف ده، وبعدين ابدأ تجهيز جديد.",
   // prepareCodes.ts, by its own English
+  "The server now belongs to another client than the one this prepare was started for. Cancel it if it is still waiting, then start a new prepare.": "السيرفر بقى تبع عميل غير اللي التجهيز ده بدأ علشانه. لو لسه مستني، وقّفه، وبعدين ابدأ تجهيز جديد.",
   "The platform's files": "ملفات المنصة",
   "The app folder, with the release's files in it.": "فولدر المنصة ومعاه ملفات الإصدار.",
   "The platform's settings": "إعدادات المنصة",
