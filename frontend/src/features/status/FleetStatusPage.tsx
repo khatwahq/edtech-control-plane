@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { millis, money, OUT_OF_TOUCH, percent, PERIOD_LABELS, REFRESH_OPTIONS, STATE_LABELS, totalsByCurrency, worstSeverity } from "./format";
-import { MaybeStale, StateBadge, WorstBadge } from "./parts";
+import { MaybeStale, PHONE_CARDS, StateBadge, WorstBadge } from "./parts";
 import { type FleetRow, type HealthState, useGetFleetStatusQuery } from "./statusApi";
 
 const FILTERS = ["state", "client", "provider"] as const;
@@ -32,7 +32,8 @@ const Figure = ({ children, className }: { children: ReactNode; className?: stri
 /**
  * A usage number, red at or above its critical mark and amber at or above its warning mark (the default limits). When
  * the row's values are not current it is dimmed, without a level colour, and says when it was measured (MaybeStale).
- * That line may wrap, so all the columns fit a 1440 px screen; on a narrower one the table scrolls inside its card.
+ * That line may wrap, so all the columns fit a 1440 px screen; on a narrower one the table scrolls inside its card, and
+ * on a phone each row is a card.
  */
 function usage(row: FleetRow, stale: boolean, now: string, value: number | null, warning: number, critical: number, text: string) {
   const level = value !== null && value >= critical ? "font-semibold text-bad" : value !== null && value >= warning ? "font-semibold text-warn-text" : "";
@@ -88,8 +89,9 @@ function Stat({ label, value, detail, alert }: { label: string; value: number | 
  * figures and filters by state, client and provider. The worst open alert and the reachability state (§4) are two
  * columns, so a server that answers but has a critical alert never reads as fine. Values of a server that is down or
  * silent are dimmed with their age. Monthly cost only for holders of servers.costs, one subtotal per currency (no
- * conversion); nothing here exports, and no business number appears. The table is never cut: where the card is narrower
- * it scrolls sideways inside the card, with an always-drawn scrollbar and a fade on the side that hides columns; the
+ * conversion); nothing here exports, and no business number appears. The table is never cut: on a phone each server is a
+ * card with every value under its name (PHONE_CARDS); on a wider screen where the card is narrower than the table it
+ * scrolls sideways inside the card, with an always-drawn scrollbar and a fade on the side that hides columns; the
  * filters and the cost line stay put.
  */
 export function FleetStatusPage() {
@@ -152,31 +154,31 @@ export function FleetStatusPage() {
             <div className="scroll-x-frame" {...edgeAttributes(edges)}>
               <div ref={scroller} role="region" aria-label={tx("Fleet status table, scrolls sideways")} tabIndex={0}
                 className="scroll-x-visible overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
-                <table aria-label={tx("Fleet status")} className="w-full! min-w-[1060px]! border-collapse text-[13px] text-t1">
-                  <thead className="border-b border-line bg-soft">
-                    <tr>{[...COLUMNS, ...(seesCosts ? ["Monthly cost"] : [])].map((heading) => <th key={heading} scope="col" className={HEAD}>{tx(heading)}</th>)}</tr>
+                <table role="table" aria-label={tx("Fleet status")} className={cn("w-full! border-collapse text-[13px] text-t1 min-[760px]:min-w-[1060px]!", PHONE_CARDS)}>
+                  <thead role="rowgroup" className="border-b border-line bg-soft">
+                    <tr role="row">{[...COLUMNS, ...(seesCosts ? ["Monthly cost"] : [])].map((heading) => <th key={heading} role="columnheader" scope="col" className={HEAD}>{tx(heading)}</th>)}</tr>
                   </thead>
-                  <tbody className="divide-y divide-line">
+                  <tbody role="rowgroup" className="divide-y divide-line">
                     {data.results.map((row) => {
                       const stale = OUT_OF_TOUCH.includes(row.state) || (!row.report_fresh && row.last_report_at !== null);
                       const days = row.features_days_left;
                       return (
-                        <tr key={row.id} data-stale={stale || undefined}>
-                          <td className={CELL}>
+                        <tr role="row" key={row.id} data-stale={stale || undefined}>
+                          <td role="cell" data-label={tx("Server")} className={CELL}>
                             <Link to={`/fleet/servers/${encodeURIComponent(row.id)}/status`} className="font-medium text-primary-text hover:underline"><bdi dir="ltr" className="font-sans">{row.label}</bdi></Link>
                             <p className="m-0 min-w-[9rem] whitespace-normal text-[12px] text-t3">
                               {row.client_name ? <span dir="auto">{row.client_name}</span> : tx("No client")}
                               {row.stage && <> · {tx(labelOf(STAGE_LABELS, row.stage))}</>}{row.provider && <> · <span dir="auto">{row.provider}</span></>}
                             </p>
                           </td>
-                          <td className={CELL}><WorstAlertCell row={row} /></td>
-                          <td className={CELL}><StateBadge state={row.state} /></td>
-                          <td className={CELL}>{usage(row, stale, data.now, row.cpu_pct, 80, 95, percent(row.cpu_pct, 0))}</td>
-                          <td className={CELL}>{usage(row, stale, data.now, row.mem_pct, 85, 95, percent(row.mem_pct, 0))}</td>
-                          <td className={CELL}>{usage(row, stale, data.now, row.disk_pct, 80, 90, percent(row.disk_pct, 0))}</td>
-                          <td className={CELL}>{usage(row, stale, data.now, row.p95_ms, 800, 2000, millis(row.p95_ms))}</td>
-                          <td className={CELL}><Figure>{row.uptime_30d === null ? "—" : `${row.uptime_30d} %`}</Figure></td>
-                          <td className={CELL}>
+                          <td role="cell" data-label={tx("Worst alert")} className={CELL}><WorstAlertCell row={row} /></td>
+                          <td role="cell" data-label={tx("Reachability")} className={CELL}><StateBadge state={row.state} /></td>
+                          <td role="cell" data-label={tx("CPU")} className={CELL}>{usage(row, stale, data.now, row.cpu_pct, 80, 95, percent(row.cpu_pct, 0))}</td>
+                          <td role="cell" data-label={tx("Memory")} className={CELL}>{usage(row, stale, data.now, row.mem_pct, 85, 95, percent(row.mem_pct, 0))}</td>
+                          <td role="cell" data-label={tx("Disk")} className={CELL}>{usage(row, stale, data.now, row.disk_pct, 80, 90, percent(row.disk_pct, 0))}</td>
+                          <td role="cell" data-label={tx("p95")} className={CELL}>{usage(row, stale, data.now, row.p95_ms, 800, 2000, millis(row.p95_ms))}</td>
+                          <td role="cell" data-label={tx("Uptime 30 d")} className={CELL}><Figure>{row.uptime_30d === null ? "—" : `${row.uptime_30d} %`}</Figure></td>
+                          <td role="cell" data-label={tx("Version")} className={CELL}>
                             <Figure>{row.version ?? "—"}</Figure>
                             {days !== null && (
                               <p className={cn("m-0 text-[12px]", days <= 30 ? "text-warn-text" : "text-t3")}>
@@ -184,11 +186,11 @@ export function FleetStatusPage() {
                               </p>
                             )}
                           </td>
-                          <td className={cn(CELL, "whitespace-nowrap text-t2")}>
+                          <td role="cell" data-label={tx("Reported")} className={cn(CELL, "whitespace-nowrap text-t2")}>
                             <RelativeTime value={row.last_report_at} now={data.now} />
                             {!row.report_fresh && row.last_report_at && <span className="block text-[12px] text-t3">{tx("stale")}</span>}
                           </td>
-                          {seesCosts && <td className={CELL}><CostCell cost={row.monthly_cost} /></td>}
+                          {seesCosts && <td role="cell" data-label={tx("Monthly cost")} className={CELL}><CostCell cost={row.monthly_cost} /></td>}
                         </tr>
                       );
                     })}
