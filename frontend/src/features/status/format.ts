@@ -106,6 +106,9 @@ export function when(value: string | null): string {
   return formatExact(value);
 }
 
+/** The client's stage; its own words here, as the finance page keeps "UAT" in Arabic too. */
+export const STAGE_TEXT: Record<string, string> = { uat: "UAT · state", live: "Live" };
+
 // --- money ---------------------------------------------------------------------------------------------------------
 
 /** "USD 1,234.50": an amount the server sent as a decimal string, with its currency first. */

@@ -11,6 +11,7 @@ export const STATUS_AR: Record<string, string> = {
   "No server matches these filters": "مفيش سيرفر مطابق للفلاتر دي", "Clear a filter to see more servers.": "شيل فلتر عشان تشوف سيرفرات أكتر.",
   "No server is watched yet": "لسه مفيش سيرفر بنراقبه", "Servers appear here once they are recorded in the panel.": "السيرفرات بتظهر هنا أول ما تتسجّل في البانل.",
   "Fleet status table, scrolls sideways": "جدول حالة السيرفرات، بيتحرك بالعرض",
+  "UAT · state": "تجربة",
   "Worst alert": "أسوأ تنبيه", "None · state": "مفيش", "{count} critical": "حرج: {count}", "{count} warning": "تحذير: {count}",
   "CPU": "المعالج", "Memory": "الميموري", "Uptime 30 d": "التشغيل في 30 يوم", "Reported": "آخر تقرير", "stale": "قديم",
   "p95": "زمن الرد (p95)", "Monthly cost": "التكلفة الشهرية", "No client": "من غير عميل",
