@@ -23,10 +23,12 @@ function ZeroNote({ children }: { children: string }) {
  * The commission terms fields (design/finance.md §11.1): the model, then only the numbers it uses. Every number starts
  * empty unless the terms being changed already carry it: the panel never offers a rate of its own.
  */
-export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel, models = NEW_MODELS }: {
+export function TermsFields({ draft, onChange, errors, withCurrency, ownCurrency, emptyLabel, models = NEW_MODELS }: {
   draft: TermsDraft;
   onChange: (next: TermsDraft) => void;
   errors: Record<string, string>;
+  /** The currency the default terms have now: it stays offered when the list hides it. */
+  ownCurrency?: string | null;
   /** The Settings' default has its own currency (optional); a contract's terms take the version's. */
   withCurrency?: boolean;
   /** When given, "" is a choice of its own ("No default terms"); else the model must be chosen. */
@@ -127,8 +129,7 @@ export function TermsFields({ draft, onChange, errors, withCurrency, emptyLabel,
       {withCurrency && draft.model && (
         <>
           <CurrencySelect label={tx("Currency")} hint={tx("Leave empty to use each contract version's currency.")} none={tx("Each version's currency")}
-            value={draft.currency} onValueChange={(currency) => set({ currency })} />
-          <FormError message={say(errors.currency)} />
+            value={draft.currency} own={ownCurrency ?? ""} onValueChange={(currency) => set({ currency })} error={say(errors.currency)} />
         </>
       )}
     </div>

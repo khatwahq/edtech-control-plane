@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { CurrencySelect } from "@/components/ui/currency-select";
 import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -31,9 +32,8 @@ import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
 import { ClientPicker } from "./ContractDialogs";
-import { CurrencyField } from "./CurrencyField";
 import {
-  type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useGetFxRatesQuery, useRecordPaymentMutation,
+  type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useGetContractsQuery, useGetFxRatesQuery, useRecordPaymentMutation,
   useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } from "./financeApi";
 import { amountText, parseAmount } from "./format";
@@ -264,7 +264,10 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const [pays, setPays] = useState(invoice?.id ?? "");
   const { tx, day, money } = useFinanceText();
   const { language } = useT();
-  const { preselect } = useCurrencies();
+  // money for a client can always come in a currency it already deals in, hidden or not
+  const contracts = useGetContractsQuery({ client: clientId }, { skip: known !== undefined || !clientId || !financeReaders.some((key) => hasPermission(me, key)) });
+  const theirCurrencies = [invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...(contracts.currentData?.results ?? []).flatMap((contract) => contract.versions.map((version) => version.currency))];
+  const { preselect, offered: listed } = useCurrencies();
   const [typedDraft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency, fx_rate: null, received_on: "", reference: "", note: "" });
   const draft = { ...typedDraft, currency: typedDraft.currency || preselect };
   const [shown, setShown] = useState<Record<string, string>>({});
@@ -296,7 +299,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const service = draft.service || suggested?.service || "";
 
   // money in another currency says what it was worth that day: the month's entered rate to start from, or a typed one
-  const foreign = draft.currency !== HOME;
+  const foreign = draft.currency !== "" && draft.currency !== HOME;
   const rates = useGetFxRatesQuery(undefined, { skip: !foreign || !financeReaders.some((key) => hasPermission(me, key)) });
   const monthRate = rates.currentData?.results.find((row) => row.current && row.month.slice(0, 7) === draft.received_on.slice(0, 7) && row.from_currency === draft.currency && row.to_currency === HOME)?.rate;
   const automatic = draft.fx_rate === null && monthRate !== undefined;
@@ -314,6 +317,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
     const parsed = parseAmount(draft.amount, code);
     if (parsed.error) errors.amount_minor = parsed.error;
     else if (!parsed.minor) errors.amount_minor = "Give the amount above zero.";
+    if (!code) errors.currency = "Choose a currency.";
     if (foreign && !rateText.trim()) errors.fx_rate = "Write what one unit of the currency was worth in EGP that day.";
     else if (foreign && !rate) errors.fx_rate = rateProblem(rateText);
     if (!draft.received_on) errors.received_on = "Choose the day the money was received.";
@@ -361,13 +365,13 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
     done();
   }
 
-  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.join(" "));
+  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   const matches = warning?.payments?.length ?? 0;
   return (
     <SheetForm onSubmit={submit} busy={recording.isLoading} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
       note={tx("After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.")}
       error={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null}>
-      {known === undefined && <ClientPicker value={picked} onChange={(next) => { setPicked(next); setPays(""); setWarning(null); setShown((errors) => ({ ...errors, client: "" })); }} error={errorFor("client")} />}
+      {known === undefined && <ClientPicker value={picked} onChange={(next) => { setPicked(next); setPays(""); if (!listed(typedDraft.currency)) set({ currency: "", fx_rate: null }); setWarning(null); setShown((errors) => ({ ...errors, client: "" })); }} error={errorFor("client")} />}
       {invoice && (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl bg-soft px-3.5 py-3 text-[13px] text-t2">
           <span>{tx("Pays invoice {number}", { number: invoice.number ?? "" })}</span>
@@ -394,7 +398,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
         <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value, ...(!typedDraft.currency && { currency: draft.currency }) })} />
         </Field>
-        <CurrencyField value={draft.currency} own={currency} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
+        <CurrencySelect required label={tx("Currency")} value={draft.currency} own={theirCurrencies} onValueChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
       </FieldPair>
       {foreign && (
         <FieldPair>

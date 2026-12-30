@@ -24,6 +24,9 @@ async function clientsList(request: Request, url: URL, handler: Handler): Promis
     : { ...body, results: body.results.map((row) => ({ health: hidden, version_running: hidden, share: hidden, package: hidden, ...row })) });
 }
 
+/** The list every money form offers (Settings, Catalogs): a test that needs another one answers `/api/catalogs/currencies/` itself. */
+const CURRENCIES = ["EGP", "USD", "EUR", "SAR", "AED", "GBP"].map((name, order) => ({ id: name, name, order, is_active: true, is_default: name === "EGP", version: 1, servers: null }));
+
 /**
  * Renders the real routes at `path` for `me`, with `fetch` stubbed: `/api/me/` answers `me` (a write to it asks `handler` first), `handler` answers the
  * rest (a missing answer is a 404). Returns the router and the fetch mock.
@@ -32,7 +35,7 @@ export function renderApp(path: string, me: Me, handler: Handler = () => undefin
   const fetch = vi.fn(async (request: Request) => {
     const url = new URL(request.url);
     if (url.pathname === "/api/me/") return (request.method === "GET" ? undefined : await handler(request.clone(), url)) ?? Response.json(me);
-    return (await handler(request, url)) ?? (await clientsList(request, url, handler)) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
+    return (await handler(request, url)) ?? (await clientsList(request, url, handler)) ?? (request.method === "GET" && url.pathname === "/api/catalogs/currencies/" ? Response.json({ results: CURRENCIES }) : undefined) ?? Response.json({ code: "not_found", message: "Not found.", fields: {} }, { status: 404 });
   });
   vi.stubGlobal("fetch", fetch);
   const store = configureStore({

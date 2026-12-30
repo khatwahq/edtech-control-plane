@@ -150,7 +150,7 @@ export const AI_AR: Record<string, string> = {
   "Choose a vendor.": "اختار مورّد.",
   "Paid on": "اتدفع يوم",
   "Amount paid": "المبلغ المدفوع",
-  "Currency": "العملة",
+  "Currency": "العملة", "Choose a currency.": "اختار العملة.", "Loading": "بيحمّل", "Exchange rate ({currency} to EGP)": "سعر الصرف ({currency} بالجنيه)",
   "Pounds for one dollar": "الدولار بكام جنيه",
   "Dollars the provider added": "الدولارات اللي المزوّد ضافها",
   "Paid from": "اتدفع من",

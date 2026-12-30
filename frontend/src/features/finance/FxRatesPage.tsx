@@ -9,6 +9,7 @@ import { CurrencySelect } from "@/components/ui/currency-select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { QueryError } from "@/components/ui/query-error";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -24,7 +25,6 @@ import { fxErrorText } from "./codes";
 import { DateText } from "./expenses/bits";
 import { EmptyBlock, LoadingLine } from "./expenses/states";
 import { type FxRate, useCreateFxRateMutation, useGetFxRatesQuery } from "./financeApi";
-import { CURRENCY_RE } from "./format";
 import { Head, ListRow, ListTable, PlusMark } from "./page/parts";
 import { useFinanceText } from "./text";
 
@@ -52,8 +52,8 @@ interface Draft {
 function readDraft(draft: Draft): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!draft.month) errors.month = "Choose the month.";
-  if (!CURRENCY_RE.test(draft.from.trim())) errors.from = "Give a currency as its three-letter ISO code, in capitals.";
-  if (!CURRENCY_RE.test(draft.to.trim())) errors.to = "Give a currency as its three-letter ISO code, in capitals.";
+  if (!draft.from) errors.from = "Choose a currency.";
+  if (!draft.to) errors.to = "Choose a currency.";
   if (!errors.from && !errors.to && draft.from.trim() === draft.to.trim()) errors.to = "A rate converts between two different currencies.";
   if (!RATE_RE.test(draft.value.trim())) errors.value = "Write the rate in digits, with at most one dot.";
   return errors;
@@ -71,7 +71,11 @@ function RateText({ from, to, value, className }: { from: string; to: string; va
  */
 function RateForm({ rates, onDone }: { rates: FxRate[]; onDone: () => void }) {
   const { tx, month: monthName } = useFinanceText();
-  const [draft, setDraft] = useState<Draft>({ month: "", from: "", to: "EGP", value: "", note: "" });
+  const { offered } = useCurrencies();
+  const [typed, setDraft] = useState<Omit<Draft, "to"> & { to: string | null }>({ month: "", from: "", to: null, value: "", note: "" });
+  const draft: Draft = { ...typed, to: typed.to ?? offered("EGP") };
+  // a currency the rates already use needs each month's rate, hidden or not
+  const used = rates.flatMap((rate) => [rate.from_currency, rate.to_currency]);
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [create, creating] = useCreateFxRateMutation();
@@ -106,9 +110,9 @@ function RateForm({ rates, onDone }: { rates: FxRate[]; onDone: () => void }) {
         options={[{ value: "", label: tx("Choose a month · control"), disabled: true }, ...recentMonths().map((value) => ({ value, label: monthName(value) }))]} />
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <CurrencySelect label={tx("From currency")} hint={tx("What the cost is in, for example USD.")} error={problem(shown.from, fields.from_currency)}
-          value={draft.from} onValueChange={(from) => set({ from })} />
+          value={draft.from} own={used} onValueChange={(from) => set({ from })} />
         <CurrencySelect label={tx("To currency")} hint={tx("What the client's invoices are in.")} error={problem(shown.to, fields.to_currency)}
-          value={draft.to} onValueChange={(to) => set({ to })} />
+          value={draft.to} own={used} onValueChange={(to) => set({ to })} />
       </div>
       <Field label={tx("Rate · section")} hint={tx("How many of the second currency one of the first buys in that month.")} error={problem(shown.value, fields.rate)}>
         <Input inputMode="decimal" value={draft.value} onChange={(event) => set({ value: event.target.value })} />

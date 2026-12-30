@@ -236,6 +236,7 @@ function ShareCard({ edit, canManage, settings }: { edit: Edit; canManage: boole
   const { tx } = useFinanceText();
   const { shown, fields } = edit.problems("share");
   const terms = settings.commission_terms;
+  const currency = fields["commission_terms.currency"]?.[0];
   const hint = tx("Which count picks a client's student band. Until it is chosen, a student-band contract gives no revenue share line.");
   return (
     <FormCard part="share" title={tx("Revenue share · section")} edit={edit} canManage={canManage}>
@@ -244,8 +245,8 @@ function ShareCard({ edit, canManage, settings }: { edit: Edit; canManage: boole
         <p className="m-0 text-[13px] leading-[1.65] text-t2">{terms && <><span className="font-medium text-t1">{tx(MODEL_TEXT[terms.model] ?? terms.model)}</span>. </>}{tx("Your role does not see its numbers, so it cannot change them.")}</p>
       ) : canManage ? (
         <>
-          <TermsFields draft={edit.draft.terms} onChange={(next) => edit.set({ terms: next })} errors={shown} withCurrency emptyLabel={tx("No default share")} />
-          <FormError message={fields.commission_terms?.map((text) => tx(text)).join(" ")} />
+          <TermsFields draft={edit.draft.terms} onChange={(next) => edit.set({ terms: next })} errors={{ ...(currency && { currency }), ...shown }} withCurrency ownCurrency={terms?.currency} emptyLabel={tx("No default share")} />
+          {!currency && <FormError message={fields.commission_terms?.map((text) => tx(text)).join(" ")} />}
         </>
       ) : terms ? <TermsSummary terms={{ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }} currency={terms.currency} />
         : <p className="m-0 text-[13px] text-t2">{tx("No default share yet. Each contract is given its own.")}</p>}

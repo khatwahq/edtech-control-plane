@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
-import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
+import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -21,6 +22,8 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { Amount, Mono, Soon, VendorAvatar } from "./bits";
+import { fieldErrors } from "@/lib/api/errorMessages";
+
 import { expenseErrorKey } from "./codes";
 import { HOME, amountDigits, currencyWord } from "./expenseMath";
 import { type ExpenseInput, type Service, SERVICES, type Vendor, useAddReceiptMutation, useCreateVendorMutation, useGetExpenseCategoriesQuery, useGetVendorsQuery, useRecordExpenseMutation } from "./expensesApi";
@@ -110,9 +113,11 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [spentOn, setSpentOn] = useState(cairoToday());
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
+  // until one is picked: the vendor's, or the list's default; none when the list hides the vendor's
   const [chosenCurrency, setCurrency] = useState("");
-  const { codes: currencies, preselect } = useCurrencies(vendor?.currency, chosenCurrency);
-  const currency = chosenCurrency || preselect;
+  const currencies = useCurrencies(chosenCurrency);
+  const currency = chosenCurrency || (vendor?.currency ? currencies.offered(vendor.currency) : currencies.preselect);
+  const foreign = currency !== "" && currency !== HOME;
   const [rate, setRate] = useState("");
   const [rateTyped, setRateTyped] = useState(false);
   const [mode, setMode] = useState<"company" | "service" | "client">("company");
@@ -134,7 +139,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   function pick(next: Vendor) {
     setVendor(next);
     if (next.category) setCategoryId(next.category.id);
-    if (next.currency) setCurrency(next.currency);
+    if (next.currency) setCurrency("");
     if (next.paid_from) { setPaidFrom(next.paid_from); setNewCard(false); }
     setProblems((current) => ({ ...current, vendor: "" }));
   }
@@ -146,14 +151,14 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
 
   const monthKey = spentOn.slice(0, 7);
   const automatic = useMemo(() => {
-    if (currency === HOME) return null;
+    if (!foreign) return null;
     const found = (rates.currentData?.results ?? []).find((row) => row.current && row.month.slice(0, 7) === monthKey && row.from_currency === currency && row.to_currency === HOME);
     return found?.rate ?? null;
-  }, [rates.currentData, currency, monthKey]);
+  }, [rates.currentData, currency, foreign, monthKey]);
   useEffect(() => { if (!rateTyped) setRate(automatic ? String(Number(automatic)).replace(/^(\d+)$/, "$1.00") : ""); }, [automatic, rateTyped]);
 
   const parsed = parseAmount(amount, currency);
-  const rateValue = currency === HOME ? null : rateString(rate);
+  const rateValue = foreign ? rateString(rate) : null;
   const pounds = parsed.minor && rateValue ? worthInEgp(parsed.minor, currency, rateValue) : null;
   const paidOptions = [...new Set([...list.map((row) => row.paid_from), paidFrom].filter(Boolean))].sort();
 
@@ -162,10 +167,11 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
     if (!vendor) found.vendor = "Choose a vendor.";
     if (!categoryId) found.category = "Choose a category.";
     if (!parsed.minor) found.amount = parsed.error ? parsed.error : "Write how much you paid.";
+    if (!currency) found.currency = "Choose a currency.";
     if (!paidFrom.trim()) found.paidFrom = "Choose where the money came from.";
     if (mode === "client" && !clientId) found.client = "Choose a client.";
     if (mode === "service" && !service) found.service = "Choose a service.";
-    if (currency !== HOME && rate.trim() && !rateValue) found.rate = rate.includes(",") ? "Write the rate with a dot before any decimals, like 48.5, and no commas." : "Write the exchange rate as a number above zero.";
+    if (foreign && rate.trim() && !rateValue) found.rate = rate.includes(",") ? "Write the rate with a dot before any decimals, like 48.5, and no commas." : "Write the exchange rate as a number above zero.";
     return found;
   }
 
@@ -178,10 +184,17 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
     const body: ExpenseInput = {
       spent_on: spentOn, vendor: vendor!.id, category: categoryId, amount_minor: parsed.minor!, currency, paid_from: paidFrom.trim(), note: note.trim(),
       recurring: repeats, ...(repeats ? { cycle } : {}), allocations: lines,
-      ...(currency !== HOME && rateValue ? { fx_rate: rateValue, fx_currency: HOME } : {}),
+      ...(rateValue ? { fx_rate: rateValue, fx_currency: HOME } : {}),
     };
     const result = await record(body);
-    if ("error" in result) { setFailure(tx(expenseErrorKey(result.error))); return; }
+    if ("error" in result) {
+      const words = expenseErrorKey(result.error);
+      const named = fieldErrors(result.error);
+      if (named.currency) setProblems({ currency: words });
+      else if (named.fx_currency) setProblems({ rate: words });
+      else setFailure(tx(words));
+      return;
+    }
     const saved = result.data;
     // the expense is recorded now whatever happens to the file: saving again would record it twice
     const attached = receipt ? await addReceipt({ id: saved.id, file: receipt }) : null;
@@ -223,7 +236,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
           if ("error" in result) setFailure(tx(expenseErrorKey(result.error)));
           else pick(result.data);
         }} />
-      {vendor && <p className="-mt-3 m-0 text-[12.5px] leading-[1.5] text-t3">{tx("Category, currency and card were filled from this vendor.")}</p>}
+      {vendor && (!vendor.currency || currencies.offered(vendor.currency)) && <p className="-mt-3 m-0 text-[12.5px] leading-[1.5] text-t3">{tx("Category, currency and card were filled from this vendor.")}</p>}
 
       <div className="grid grid-cols-2 gap-3.5">
         <V2Field label={tx("Date")} required>
@@ -240,12 +253,13 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
           <V2Input id="expense-amount" mono inputMode="decimal" dir="ltr" placeholder="0.00" value={amount} aria-invalid={Boolean(errors.amount) || undefined}
             onChange={(event) => { setAmount(event.target.value); setCurrency(currency); }} />
         </V2Field>
-        <V2Field label={tx("Currency")} required>
-          <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
+        <V2Field label={tx("Currency")} required error={errors.currency ? tx(errors.currency) : null}>
+          <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx(currencies.loading ? "Loading" : "Choose")} invalid={Boolean(errors.currency)} options={currencies.options} />
+          <CurrenciesUnread from={currencies} />
         </V2Field>
       </div>
 
-      {currency !== HOME && (
+      {foreign && (
         <div className="flex flex-col gap-1.5">
           <span className="text-[12.5px] font-medium text-t2">{tx("Exchange rate on {day}").replace("{day}", formatDayShortIn(spentOn, language))}</span>
           <div className="flex items-center gap-2.5">

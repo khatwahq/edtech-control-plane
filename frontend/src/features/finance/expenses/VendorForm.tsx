@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
+import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -28,8 +29,9 @@ const HINT: Record<Billing, string> = {
   prepaid: "No due day. You top it up when needed.",
 };
 /** The field a refusal belongs to; any other one is said at the end of the form. */
-const FIELD_OF: Record<string, "name" | "billing" | "due" | "owner"> = {
+const FIELD_OF: Record<string, "name" | "billing" | "due" | "owner" | "currency"> = {
   name_required: "name", name_taken: "name", invalid_billing: "billing", due_day_not_used: "due", due_month_not_used: "due", incomplete_due_date: "due", invalid_owner: "owner",
+  currency_not_listed: "currency", invalid_currency: "currency",
 };
 
 /**
@@ -49,11 +51,11 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const [day, setDay] = useState(vendor?.due_day ? String(vendor.due_day) : "");
   const [month, setMonth] = useState(vendor?.due_month ? String(vendor.due_month) : "");
   const [currency, setCurrency] = useState(vendor?.currency ?? "");
-  const { codes: currencies } = useCurrencies(vendor?.currency, currency);
+  const currencies = useCurrencies(vendor?.currency, currency);
   const [card, setCard] = useState(vendor?.paid_from ?? "");
   const [newCard, setNewCard] = useState(false);
   const [owner, setOwner] = useState(vendor?.owner?.id ?? "");
-  const [problem, setProblem] = useState<{ name?: string; billing?: string; due?: string; owner?: string; form?: string }>({});
+  const [problem, setProblem] = useState<{ name?: string; billing?: string; due?: string; owner?: string; currency?: string; form?: string }>({});
   const id = useId();
   const section = useRef<HTMLElement>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -97,8 +99,9 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
     </V2Field>
   );
   const currencyField = (
-    <V2Field label={tx("Currency")}>
-      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
+    <V2Field label={tx("Currency")} error={problem.currency}>
+      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx(currencies.loading ? "Loading" : "Choose")} invalid={Boolean(problem.currency)} options={currencies.options} />
+      <CurrenciesUnread from={currencies} />
     </V2Field>
   );
   return (

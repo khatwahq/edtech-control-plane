@@ -3,12 +3,12 @@ import { toast } from "sonner";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChoiceField } from "@/components/ui/choice-field";
+import { CurrencySelect } from "@/components/ui/currency-select";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { LabeledSelect } from "@/components/ui/select-field";
 import { amountText, parseAmount } from "@/features/finance/format";
 import { staleCurrent } from "@/features/rbac/rbacApi";
 import { useT } from "@/i18n";
@@ -16,7 +16,7 @@ import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { type CatalogEntry, type CatalogList, useAddCatalogEntryMutation, useEditCatalogEntryMutation } from "./catalogsApi";
-import { addableCurrencies, currencyFullLabel, currencyLabel, useCurrencies } from "./currencies";
+import { addableCurrencies, currencyFullLabel, useCurrencies } from "./currencies";
 
 const TITLES: Record<CatalogList, { add: string; edit: string; name: string; save: string }> = {
   providers: { add: "Add provider", edit: "Edit provider", name: "Provider name", save: "Save the provider" },
@@ -68,7 +68,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
   const { language } = useT();
   const [entry, setEntry] = useState(opened);
   const [typed, setTyped] = useState(() => typedOf(opened));
-  const { codes, preselect } = useCurrencies(opened?.currency, typed.currency);
+  const { preselect } = useCurrencies();
   const { name, vcpu, ramGb, disk, price, active, isDefault } = typed;
   const currency = typed.currency || preselect;
   const put = (patch: Partial<Typed>) => setTyped((now) => ({ ...now, ...patch }));
@@ -78,6 +78,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
     ? fill("Saved now: {value}", { value: keys.map((key) => String(saved[key]) || "—").join(" ") }) : undefined;
   const [error, setError] = useState<unknown>(null);
   const [priceError, setPriceError] = useState<string | null>(null);
+  const [currencyError, setCurrencyError] = useState<string | null>(null);
   const [add, adding] = useAddCatalogEntryMutation();
   const [edit, editing] = useEditCatalogEntryMutation();
   const busy = adding.isLoading || editing.isLoading;
@@ -95,9 +96,14 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
     if (busy) return;
     setError(null);
     setPriceError(null);
+    setCurrencyError(null);
     const amount = plan && prices ? parseAmount(price, currency) : { minor: null, error: undefined };
     if (amount.error) {
       setPriceError(fill("Write the price in digits, with a dot before any decimals."));
+      return;
+    }
+    if (amount.minor !== null && !currency) {
+      setCurrencyError(fill("Choose a currency."));
       return;
     }
     // the RAM is typed in GB, as the board writes it, and kept in MB
@@ -162,8 +168,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
                     <Input inputMode="decimal" dir="ltr" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
-                  <LabeledSelect label={fill("Currency")} value={currency} onValueChange={(next) => put({ currency: next })} error={wrong("currency")}
-                    options={codes.map((value) => ({ value, label: currencyLabel(value, language) }))} />
+                  <CurrencySelect label={fill("Currency")} value={currency} own={opened?.currency ?? ""} onValueChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
                 </FieldPair>
               )}
             </>

@@ -1,26 +1,27 @@
 import { useState } from "react";
 
-import { useT } from "@/i18n";
+import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { LabeledSelect } from "./select-field";
 
-/** The currencies the company works in, each with the word Arabic writes for it. */
-const CURRENCY_NAMES: Record<string, string> = { EGP: "جنيه مصري", USD: "دولار", EUR: "يورو", SAR: "ريال سعودي", AED: "درهم إماراتي", GBP: "جنيه إسترليني" };
-
 /**
- * A currency picked, never typed. A recorded code outside the list stays offered, also after another one is picked.
- * `none` is the empty choice's words.
+ * A currency picked from the list in Settings, never typed. `own`: what the record, or the client the money is from,
+ * already uses; it stays offered when the list hides it, also after another one is picked. Left out, it is the value the
+ * field opened with; a new record passes none (""). `none` is the empty choice's words.
  */
-export function CurrencySelect({ value, onValueChange, label, hint, error, required, none }: {
-  value: string; onValueChange: (code: string) => void; label: string; hint?: string; error?: string | null; required?: boolean; none?: string;
+export function CurrencySelect({ value, own, onValueChange, label, hint, error, required, none }: {
+  value: string; own?: string | readonly string[]; onValueChange: (code: string) => void; label: string; hint?: string; error?: string | null; required?: boolean; none?: string;
 }) {
-  const { language } = useT();
   const tx = useBoardText();
-  const [recorded] = useState(value);
-  const codes = [...new Set([...Object.keys(CURRENCY_NAMES), recorded, value])].filter(Boolean);
+  const [opened] = useState(value);
+  const list = useCurrencies(...[own ?? opened].flat(), value);
   return (
-    <LabeledSelect label={label} hint={hint} error={error} required={required} value={value} onValueChange={onValueChange}
-      options={[{ value: "", label: none ?? tx("Choose") }, ...codes.map((code) => ({ value: code, label: language === "ar" && CURRENCY_NAMES[code] ? `${CURRENCY_NAMES[code]} (\u2066${code}\u2069)` : code }))]} />
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <LabeledSelect label={label} hint={hint} error={error} required={required} value={value} onValueChange={onValueChange}
+        options={[...(required && value ? [] : [{ value: "", label: list.loading ? tx("Loading") : none ?? tx("Choose"), disabled: required }]), ...list.options]} />
+      <CurrenciesUnread from={list} />
+    </div>
   );
 }

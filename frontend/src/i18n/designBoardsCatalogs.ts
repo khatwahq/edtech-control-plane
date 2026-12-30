@@ -43,6 +43,7 @@ export const CATALOGS_AR: Record<string, string> = {
   "Save the currency": "احفظ العملة",
   "No currencies yet": "لسه مفيش عملات",
   "Choose a currency": "اختار العملة",
+  "Could not load the currencies": "ما قدرناش نحمّل العملات",
   "Search currencies": "دوّر على عملة",
   "No currency matches.": "مفيش عملة بالاسم ده.",
   "Every form with money offers these. A hidden currency stays on the records that have it.": "كل فورم فيها فلوس بتعرض دول. العملة المخفية بتفضل على السجلات اللي واخداها.",
