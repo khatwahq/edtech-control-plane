@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from django.db import IntegrityError, connection, transaction
 
 from audit import services as audit
-from core.currencies import require_listed
+from core.currencies import TOTALS, require_listed
 from core.querysets import ALL
 from fleet.models import SERVER_READERS, Server
 from rbac import services as rbac
@@ -301,6 +301,9 @@ def update(actor, kind: Kind, row, *, changes: dict, version: int | None, reques
         if "currency" in changes:
             require_listed(changes["currency"], "currency", kept=row.currency)
         fields = [field for field, value in changes.items() if getattr(row, field) != value]
+        gone = "name" in fields or ("is_active" in fields and not changes["is_active"])
+        if gone and isinstance(row, Currency) and row.name == TOTALS:
+            raise Conflict(f"Every total is in {TOTALS}: it stays on the list, with its code.", "currency_of_totals")
         for field in fields:
             setattr(row, field, changes[field])
         _check_entry(row)

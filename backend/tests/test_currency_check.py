@@ -91,6 +91,12 @@ class Desk:
         body |= {"received_on": cairo_today().isoformat(), **extra}
         return self.send("post", f"/api/finance/clients/{self.client.pk}/payments/", body, "finance.payment")
 
+    def charge(self, code):
+        """Extra minutes at an approved price, in another currency than the client's contract."""
+        charge = {"service": "khatwa_ai", "kind": "extra_minutes", "quantity": 5, "amount_minor": 700}
+        charge |= {"client": self.client, "currency": code, "source": "aireviewer.minutes_request", "source_ref": "r-1"}
+        return charges.record(self.actor.user, **charge)
+
     def refund(self, code):
         return self.payment(code, kind="refund")
 
@@ -245,6 +251,21 @@ def test_terms_keep_their_own_currency_and_the_contract_does_not_move_to_it(desk
     refused(again, "commission_terms.currency")
 
 
+def test_a_client_that_had_a_hidden_currency_gets_a_contract_in_it(desk):
+    ok(desk.payment(HELD))
+    hide(HELD)
+    ok(desk.contract(HELD, commission_terms=terms(currency=HELD)))
+    desk.client = make_client()
+    refused(desk.contract(HELD), "first_version.currency")
+
+
+def test_a_contract_goes_back_to_a_currency_it_had(desk):
+    contract = ok(desk.contract(HELD))
+    contract = ok(desk.next_version(contract, "EGP"))
+    hide(HELD)
+    ok(desk.next_version(contract, HELD, starts_on="2026-07-01"))
+
+
 def test_a_payment_and_a_refund_are_reversed(desk):
     rows = [ok(desk.payment(HELD)), ok(desk.refund(HELD))]
     hide(HELD)
@@ -254,9 +275,10 @@ def test_a_payment_and_a_refund_are_reversed(desk):
         assert ok(desk.send("post", path, {"reason": "A mistake"}, "finance.payment"))["currency"] == HELD
 
 
-@pytest.mark.parametrize("owes", ["contract", "payment"])
+@pytest.mark.parametrize("owes", ["contract", "payment", "charge"])
 def test_what_a_client_owes_in_a_hidden_currency_can_be_paid_and_returned(desk, owes):
-    ok(getattr(desk, owes)(HELD))
+    owed = getattr(desk, owes)(HELD)
+    assert owes == "charge" or ok(owed)
     hide(HELD)
     ok(desk.payment(HELD, amount_minor=700))
     ok(desk.refund(HELD))
@@ -272,23 +294,42 @@ def test_a_rate_is_corrected_and_a_currency_in_the_books_gets_its_next_one(desk)
     refused(desk.rate("CHF"), "from_currency")
 
 
-def test_a_payment_alone_puts_its_currency_in_the_books(desk):
-    ok(desk.payment(HELD))
+@pytest.mark.parametrize("held", ["payment", "contract", "expense", "server_cost"])
+def test_one_row_alone_puts_its_currency_in_the_books(desk, held):
+    ok(getattr(desk, held)(HELD))
     hide(HELD)
+    assert HELD in desk.actor.get("/api/finance/fx-rates/").json()["currencies_in_use"]
     ok(desk.rate(HELD))
 
 
-def test_a_loan_in_a_hidden_currency_is_repaid_and_a_new_one_is_refused(desk):
-    partner = ok(desk.send("post", "/api/finance/partners/", {"name": "Partner A"}, "finance.partners"))["id"]
+def test_a_partners_entry_says_nothing_about_its_currency(desk):
+    """The partners' records are private: whoever enters rates learns nothing of them."""
+    ok(desk.partner_entry(HELD))
+    hide(HELD)
+    refused(desk.rate(HELD), "from_currency")
+    assert HELD not in desk.actor.get("/api/finance/fx-rates/").json()["currencies_in_use"]
 
-    def entry(kind, code, amount=900):
+
+def test_a_loan_in_a_hidden_currency_is_repaid_and_recorded_again_for_that_partner_alone(desk):
+    def named(name):
+        return ok(desk.send("post", "/api/finance/partners/", {"name": name}, "finance.partners"))["id"]
+
+    lender, other = named("Partner A"), named("Partner B")
+
+    def entry(kind, code, amount=900, partner=lender):
         body = {"partner": partner, "kind": kind, "happened_on": cairo_today().isoformat(), "currency": code}
         return desk.send("post", "/api/finance/partner-entries/", {**body, "amount_minor": amount}, "finance.partners")
 
     ok(entry("loan", HELD))
     hide(HELD)
     ok(entry("loan_repayment", HELD, 400))
-    refused(entry("loan", HELD), "currency")
+    refused(entry("loan", HELD, partner=other), "currency")
+    wrong = ok(entry("loan", HELD, 300))
+    path = f"/api/finance/partner-entries/{wrong['id']}/reverse/"
+    ok(desk.send("post", path, {"reason": "Wrong amount"}, "finance.partners"))
+    ok(entry("loan", HELD, 200))
+    shown = {row["name"]: row["currencies"] for row in desk.actor.get("/api/finance/partners/").json()["results"]}
+    assert shown == {"Partner A": [HELD], "Partner B": []}
     never_lent = entry("loan_repayment", "CHF")
     assert (never_lent.status_code, never_lent.json()["code"]) == (409, "repayment_exceeds_loans")
 
@@ -309,6 +350,25 @@ def test_a_vendor_keeps_its_currency_and_may_drop_it(desk):
     refused(again, "currency")
 
 
+def test_a_vendor_billed_in_a_hidden_currency_gets_its_next_bill_in_it(desk):
+    ok(desk.expense(HELD))
+    billed = Vendor.objects.get()  # guard: unscoped-ok: test
+    hide(HELD)
+    ok(desk.expense(HELD))
+    path = f"/api/finance/vendors/{billed.pk}/"
+    assert desk.actor.get(path).json()["billed_in"] == [HELD]
+    other = ok(desk.vendor("EGP", name="Vendor B"))
+    for vendor, answer in ((str(billed.pk), 200), (other["id"], 400)):  # its own currency, by the same rule
+        now = desk.actor.get(f"/api/finance/vendors/{vendor}/").json()
+        body = {"version": now["version"], "currency": HELD}
+        sent = desk.send("patch", f"/api/finance/vendors/{vendor}/", body, "finance.expenses")
+        assert sent.status_code == answer, sent.content
+    assert other["billed_in"] == []
+    refused(desk.expense(HELD, vendor=other["id"]), "currency")  # never billed in it
+    refused(desk.expense("CHF"), "currency")
+    refused(desk.vendor(HELD, name="Vendor C"), "currency")
+
+
 def test_an_expense_and_a_partner_entry_are_reversed(desk):
     expense = ok(desk.expense(HELD, fx_rate="2.5", fx_currency="USD"))
     entry = ok(desk.partner_entry(HELD))
@@ -316,6 +376,59 @@ def test_an_expense_and_a_partner_entry_are_reversed(desk):
     ok(desk.send("post", f"/api/finance/expenses/{expense['id']}/reverse/", {"reason": "Twice"}, "finance.expenses"))
     path = f"/api/finance/partner-entries/{entry['id']}/reverse/"
     ok(desk.send("post", path, {"reason": "Twice"}, "finance.partners"))
+
+
+def test_a_servers_earlier_currency_keeps_its_rates_and_can_come_back(desk):
+    ok(desk.server_cost(HELD))
+    hide(HELD)
+    ok(desk.server_cost("EGP", version=2))  # before any cost month of the first one was worked out
+    ok(desk.rate(HELD))
+    shown = desk.actor.get(f"/api/servers/{desk.server.pk}/").json()
+    assert (shown["cost_currency"], shown["cost_currencies"]) == ("EGP", sorted(["EGP", HELD]))
+    reader = sign_in(desk.clock, "reader@example.test", {"servers.view": "all"})
+    assert "cost_currencies" not in reader.get(f"/api/servers/{desk.server.pk}/").json()
+    ok(desk.server_cost(HELD, version=3))
+    desk.server = make_server()
+    refused(desk.server_cost(HELD), "cost_currency")
+
+
+def test_a_reversed_bill_of_a_hidden_currency_is_recorded_again(desk):
+    wrong = ok(desk.expense(HELD))
+    hide(HELD)
+    ok(desk.send("post", f"/api/finance/expenses/{wrong['id']}/reverse/", {"reason": "Wrong"}, "finance.expenses"))
+    ok(desk.expense(HELD))
+
+
+def test_a_bill_in_a_hidden_currency_paid_in_another_is_recorded_again(desk):
+    wrong = ok(desk.expense("EGP", fx_rate="2.5", fx_currency=HELD))
+    hide(HELD)
+    ok(desk.send("post", f"/api/finance/expenses/{wrong['id']}/reverse/", {"reason": "Wrong"}, "finance.expenses"))
+    ok(desk.expense("EGP", fx_rate="2.6", fx_currency=HELD))
+    # guard: unscoped-ok: test
+    assert desk.actor.get(f"/api/finance/vendors/{Vendor.objects.get().pk}/").json()["billed_in"] == sorted(
+        [HELD, "EGP"]
+    )
+    other = ok(desk.vendor("EGP", name="Vendor B"))["id"]
+    refused(desk.expense("EGP", fx_rate="2.6", fx_currency=HELD, vendor=other), "fx_currency")
+
+
+def test_the_first_bill_of_a_vendor_is_in_its_own_currency(desk):
+    vendor = ok(desk.vendor(HELD))
+    hide(HELD)
+    assert vendor["billed_in"] == []
+    ok(desk.expense(HELD, vendor=vendor["id"]))
+
+
+def test_a_clients_own_currencies_are_offered_to_whoever_records_its_payment(desk):
+    path = f"/api/finance/clients/{desk.client.pk}/currencies/"
+    assert desk.actor.get(path).json() == {"currencies": []}
+    ok(desk.contract("EGP"))
+    desk.charge(HELD)
+    hide(HELD)
+    assert desk.actor.get(path).json() == {"currencies": sorted([HELD, "EGP"])}
+    assert desk.actor.get(f"/api/finance/clients/{desk.server.pk}/currencies/").status_code == 404
+    assert sign_in(desk.clock, "none@example.test", {"clients.view": "all"}).get(path).status_code == 403
+    assert sign_in(desk.clock, "pay@example.test", {"finance.record_payment": "all"}).get(path).status_code == 200
 
 
 def test_a_lead_a_server_and_a_plan_keep_theirs(desk):

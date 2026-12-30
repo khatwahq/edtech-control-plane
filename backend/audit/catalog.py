@@ -871,6 +871,23 @@ _register(
     "receipt_id",
     "reason_given",
 )
+_register(
+    "finance.payment_receipt_added",
+    "Receipt added to a client's payment or refund",
+    "payment_id",
+    "client_id",
+    "receipt_id",
+    "file_type",
+    "size",
+)
+_register(
+    "finance.payment_receipt_withdrawn",
+    "Receipt of a client's payment or refund marked withdrawn (it is kept)",
+    "payment_id",
+    "client_id",
+    "receipt_id",
+    "reason_given",
+)
 _register("finance.vendor_saved", "Vendor added or changed", "vendor_id", "created", "fields")
 _register(
     "finance.expense_category_saved", "Expense category added or changed", "expense_category_id", "created", "fields"
@@ -1110,10 +1127,30 @@ _register("aireviewer.provider_tested", "AI provider connection tested", "provid
 # --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
 _register("video.library_linked", "Video library linked to a client", "library_ref", "version")
 _register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register("video.library_job_requested", "Video library asked for at the video service", "job_id", "action")
 _register(
-    "video.plan_recorded", "Client's video plan recorded", "version", "mode", "drm_tier", "gpu_allowed", "starts_on"
+    "video.library_job_finished",
+    "Video library request answered (an unsure result opens an alert)",
+    "job_id",
+    "action",
+    "state",
+    "failure",
+    "library_ref",
+    "differed_before",
+    "differs",
+)
+_register(
+    "video.plan_recorded",
+    "Client's video plan recorded",
+    "version",
+    "mode",
+    "drm_tier",
+    "gpu_allowed",
+    "starts_on",
+    "reason",  # why a plan has no margin: a code of a closed list (video.models.NoMarginReason), never the note
 )
 _register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
+_register("video.prices_recorded", "Video selling price list recorded", "version", "starts_on", "reason")
 
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.

@@ -7,6 +7,7 @@ from . import (
     hub_money_views,
     invoice_views,
     payment_list,
+    payment_receipt_views,
     payment_views,
     revenue_views,
     share_overview_views,
@@ -74,6 +75,22 @@ urlpatterns = [
         payment_views.PaymentReverseView.as_view(),
         name="finance-payment-reverse",
     ),
+    # its receipts: added or marked withdrawn, never replaced or deleted
+    path(
+        "finance/payments/<uuid:pk>/receipts/",
+        payment_receipt_views.PaymentReceiptsView.as_view(),
+        name="payment-receipts",
+    ),
+    path(
+        "finance/payments/<uuid:pk>/receipts/<uuid:receipt_id>/",
+        payment_receipt_views.PaymentReceiptView.as_view(),
+        name="payment-receipt",
+    ),
+    path(
+        "finance/payments/<uuid:pk>/receipts/<uuid:receipt_id>/withdraw/",
+        payment_receipt_views.PaymentReceiptWithdrawView.as_view(),
+        name="payment-receipt-withdraw",
+    ),
     # which service it is for: a newer tag corrects an older one; the payment itself never changes
     path(
         "finance/payments/<uuid:pk>/service/",
@@ -95,6 +112,11 @@ urlpatterns = [
         "finance/allocations/<uuid:pk>/cancel/",
         payment_views.AllocationCancelView.as_view(),
         name="finance-allocation-cancel",
+    ),
+    path(
+        "finance/clients/<uuid:pk>/currencies/",
+        payment_views.ClientCurrenciesView.as_view(),
+        name="finance-client-currencies",
     ),
     path(
         "finance/clients/<uuid:pk>/open-invoices/",

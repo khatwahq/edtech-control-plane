@@ -1133,7 +1133,10 @@ def set_cost(actor, server: Server, *, changes: dict, version: int | None, reque
         _check_version(version, server.version)
         if server.archived_at is not None:
             raise Conflict("Restore the server before editing it.", "archived")
-        require_listed(changes["cost_currency"], "cost_currency", kept=server.cost_currency)
+        code = changes["cost_currency"]
+        # guard: unscoped-ok: one fact about the locked server, for the currencies list's exception
+        had = bool(code) and ServerCostChange.objects.filter(server=server, currency=code).exists()
+        require_listed(code, "cost_currency", kept=code if had else server.cost_currency)
         fields = _changed(server, changes, COST_FIELDS)
         rbac.require_session(actor, request)
         if not fields:

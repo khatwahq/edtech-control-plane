@@ -29,15 +29,14 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.db import connection, transaction
-from django.db.models import Q
 
 from accounts import services as accounts
 from audit import services as audit
-from core.currencies import require_listed
+from core.currencies import in_the_books, require_listed
 from rbac import services as rbac
 
 from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
-from .models import CURRENCY, MANAGE, FxRate, Payment
+from .models import CURRENCY, MANAGE, FxRate
 from .server_costs import cairo_today, parse_month
 
 PURPOSE = "finance.fx"  # the step-up purpose (accounts.services.STEP_UP_PURPOSES)
@@ -113,14 +112,6 @@ def _lock(month: date, from_currency: str, to_currency: str) -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [key])
 
 
-def _in_the_books(code: str) -> bool:
-    """Whether a rate or a payment holds this currency already: its amounts need each month's rate, hidden or not."""
-    # guard: unscoped-ok: a yes or no about one ISO code, for the currencies list's exception
-    held = FxRate.objects.filter(Q(from_currency=code) | Q(to_currency=code)).exists()
-    # guard: unscoped-ok: the same question about payments
-    return held or Payment.objects.filter(currency=code).exists()
-
-
 _MISSING = object()
 
 
@@ -144,8 +135,9 @@ def set_rate(
             error.extra = {"replaces": held}
             raise error
         if current is None:  # correcting the pair's rate is never refused, even if a currency of it is hidden now
+            in_use = in_the_books()
             for code, field in ((from_currency, "from_currency"), (to_currency, "to_currency")):
-                require_listed(code, field, kept=code if _in_the_books(code) else None)
+                require_listed(code, field, kept=code if code in in_use else None)
         rbac.require_session(actor, request)
         accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
         row = FxRate.objects.create(

@@ -1,4 +1,4 @@
-"""Payments recorded by hand (design/finance.md §1.3, §7, §9.3), PR F4. No gateway, no card data, no receipt file.
+"""Payments recorded by hand (design/finance.md §1.3, §7, §9.3), PR F4. No gateway, no card data.
 
 Every write needs ``finance.record_payment`` and a **fresh step-up** (purpose ``finance.payment``, single use, spent
 only on a write that would happen), and is audited with ids, the kind, the method and flags. **Never an amount, a
@@ -55,14 +55,13 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from . import allocations, payment_fx
+from .books import deals_in
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
     CURRENCY,
     NOTE_MAX,
     RECORD_PAYMENT,
     REFERENCE_MAX,
-    ContractVersion,
-    Invoice,
     Payment,
     PaymentAllocation,
     PaymentPurposeTag,
@@ -221,18 +220,6 @@ def _duplicates(client: Client, values: dict) -> list[tuple[str, date]]:
     return [(str(pk), received) for pk, received in rows.values_list("pk", "received_on")[:20]]
 
 
-def _deals_in(client: Client, code: str) -> bool:
-    """Whether the client already has a contract, an invoice or a payment in this currency: what it owes or is owed can
-    be recorded even when the currency is hidden now."""
-    # guard: unscoped-ok: one fact about the locked client, for the currencies list's exception
-    contract = ContractVersion.objects.filter(contract__client=client, currency=code)
-    # guard: unscoped-ok: the same question about its invoices
-    invoice = Invoice.objects.filter(client=client, currency=code)
-    # guard: unscoped-ok: the same question about its payments
-    payment = Payment.objects.filter(client=client, currency=code)
-    return contract.exists() or invoice.exists() or payment.exists()
-
-
 def _possible_duplicate(values: dict, found: list[tuple[str, date]]) -> Conflict:
     kind, first = values["kind"], found[0][1].isoformat()
     if values["reference"]:
@@ -340,7 +327,7 @@ def _record(
         _require(permissions)
         client = _lock_client(client_id)
         code = values["currency"]
-        require_listed(code, "currency", kept=code if _deals_in(client, code) else None)
+        require_listed(code, "currency", kept=code if deals_in(client, code) else None)
         found = _duplicates(client, values)
         if found and not confirm:
             raise _possible_duplicate(values, found)  # a warning, never a silent block: confirm with a reason
