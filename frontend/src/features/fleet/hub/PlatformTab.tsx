@@ -113,7 +113,8 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
                 <span />
               </div>
             ))}
-            {rows.length < 2 && <div className="flex h-[53px] items-center gap-3 border-t border-dashed border-line-panel px-4"><span className="text-[13px] text-t3">{tx("Production · not created yet")}</span></div>}
+            {/* a client that went live has its production on the server it has */}
+            {rows.length < 2 && client.stage !== "live" && <div className="flex h-[53px] items-center gap-3 border-t border-dashed border-line-panel px-4"><span className="text-[13px] text-t3">{tx("Production · not created yet")}</span></div>}
           </div></div>
         )}
       </Card>

@@ -33,6 +33,7 @@ import {
   useGetFeatureFilesQuery,
   useGetMacRotationsQuery,
   useGetSignableQuery,
+  sentByItself,
   useGetSigningRequestsQuery,
 } from "@/features/packages/signerApi";
 import { cn } from "@/lib/utils";
@@ -215,8 +216,13 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     </div>
   );
   const extraNote: Partial<Record<Phase, string>> = {
-    waiting: tx("The signer will sign this in a moment."),
-    held: tx("On hold. Any Owner can cancel it before it is signed."),
+    // a move to the panel's key is always held first, so it is never signed in a moment (at least 60 minutes in production)
+    waiting: requests.some((row) => row.state === "pending" && row.kind === "mac_rotation")
+      ? tx("It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.")
+      : tx("The signer will sign this in a moment."),
+    held: held.every(sentByItself)
+      ? tx("On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.")
+      : tx("On hold. Any Owner can cancel it before it is signed."),
     ready: tx("Signed. Send it to the server to finish."),
   };
 

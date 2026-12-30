@@ -280,6 +280,27 @@ describe("Client hub Features tab", () => {
     expect(await now.findByText("Held")).toBeVisible();
   });
 
+  it.each<[string, SigningRequest["kind"], boolean]>([
+    ["a file that removes a module", "sign", true],
+    ["a suspension", "suspend", true],
+    ["a move to the panel's key", "mac_rotation", true],
+    ["a key rotation, which a person sends", "rotation", false],
+  ])("a held request says what happens if nobody acts: %s", async (_name, kind, byItself) => {
+    renderApp(URL_FEATURES, MANAGER, serve({ requests: [{ ...HELD, kind }] }));
+    const after = within((await screen.findByRole("heading", { name: "What you see after Apply" })).closest("section")!);
+    expect(await after.findByText(/^On hold\./)).toHaveTextContent(byItself
+      ? "On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself."
+      : "On hold. Any Owner can cancel it before it is signed.");
+    const banner = within(screen.getByRole("region", { name: "Held features file" }));
+    expect(banner.queryAllByText(/sent to the client's server by itself/)).toHaveLength(byItself ? 1 : 0);
+  });
+
+  it("a move to the panel's key that the signer has not seen yet says it is held first, never in a moment", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({ requests: [{ ...HELD, kind: "mac_rotation", state: "pending", risky: null, hold_started_at: null, hold_ends_at: null, removed: null }] }));
+    expect(await screen.findByText("It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.")).toBeVisible();
+    expect(screen.queryByText("The signer will sign this in a moment.")).toBeNull();
+  });
+
   it("a client on an older version of its package: Apply records the package's current version", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
