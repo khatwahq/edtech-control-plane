@@ -23,6 +23,7 @@ from django.db.models import BigIntegerField, Case, F, Sum, When
 from django.utils import timezone
 
 from audit import services as audit
+from core.currencies import require_listed
 from core.periods import EARLIEST
 from finance.services import cairo_today
 from rbac import services as rbac
@@ -270,6 +271,7 @@ def record(
         row = _locked_partner(partner)
         if row is None:
             raise Invalid("This partner does not exist.", "unknown_partner")
+        require_listed(values["currency"], "currency")
         repays = kind == Kind.LOAN_REPAYMENT
         if not row.active and not repays:  # what the company still owes can always be repaid
             raise Invalid("This partner is switched off.", "inactive_partner")

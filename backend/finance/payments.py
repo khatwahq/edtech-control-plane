@@ -50,6 +50,7 @@ from django.utils import timezone
 
 from accounts import services as accounts
 from audit import services as audit
+from core.currencies import require_listed
 from fleet.models import Client
 from rbac import services as rbac
 
@@ -324,6 +325,7 @@ def _record(
         actor, permissions = rbac.lock_actor(actor)
         _require(permissions)
         client = _lock_client(client_id)
+        require_listed(values["currency"], "currency")
         found = _duplicates(client, values)
         if found and not confirm:
             raise _possible_duplicate(values, found)  # a warning, never a silent block: confirm with a reason

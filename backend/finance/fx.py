@@ -32,6 +32,7 @@ from django.db import connection, transaction
 
 from accounts import services as accounts
 from audit import services as audit
+from core.currencies import require_listed
 from rbac import services as rbac
 
 from .exceptions import Forbidden, Invalid, StaleVersion, VersionRequired
@@ -133,6 +134,9 @@ def set_rate(
             error = StaleVersion()
             error.extra = {"replaces": held}
             raise error
+        if current is None:  # correcting the pair's rate is never refused, even if a currency of it is hidden now
+            require_listed(from_currency, "from_currency")
+            require_listed(to_currency, "to_currency")
         rbac.require_session(actor, request)
         accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
         row = FxRate.objects.create(

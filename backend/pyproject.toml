@@ -289,14 +289,14 @@ source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releas
 forbidden_modules = ["clientlist"]
 
 [[tool.importlinter.contracts]]
-name = "catalogs only offers choices: no network, mail or SSH, no server, signer or KEK"
+name = "catalogs only offers choices and says which currencies are listed: no network, mail or SSH, no server, signer or KEK"
 type = "forbidden"
 source_modules = ["catalogs"]
 forbidden_modules = ["remote", "deployments", "monitoring", "features", "finance", "vault", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "fleet, finance, expenses and crm never import catalogs: a server keeps its own text, money its own currency, and a catalog only offers"
+name = "fleet, finance, expenses and crm never import catalogs, which imports fleet: they ask core.currencies whether new money may use a currency, and catalogs answers"
 type = "forbidden"
 source_modules = ["fleet", "finance", "expenses", "crm"]
 forbidden_modules = ["catalogs"]

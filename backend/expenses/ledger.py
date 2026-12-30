@@ -22,6 +22,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from audit import services as audit
+from core.currencies import require_listed
 from core.periods import EARLIEST
 from finance.services import cairo_today
 from fleet.models import Client
@@ -168,6 +169,8 @@ def record(
             raise Invalid("Choose a category.", "category_required")
         group = active_category(chosen)
         lines = _lines(allocations, amount)
+        require_listed(values["currency"], "currency")
+        require_listed(values["fx_currency"], "fx_currency")
         step_up(actor, request)
         # guard: unscoped-ok: system write under the vendor lock
         row = Expense.objects.create(
