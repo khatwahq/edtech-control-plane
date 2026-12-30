@@ -80,6 +80,7 @@ __all__ = [
     "prepare_close",
     "prepare_env",
     "prepare_scan",
+    "prepare_sites",
     "purge_demo_apply",
     "purge_demo_dry_run",
     "rotate_features",
@@ -100,6 +101,7 @@ TIMEOUTS = {
     RemoteAction.PREPARE: 15 * 60,
     RemoteAction.PREPARE_APP: 5 * 60,  # local files and one user: no network, no packages
     RemoteAction.PREPARE_ENV: 10 * 60,  # may install one package (age), and apt may wait 5 minutes for its lock
+    RemoteAction.PREPARE_SITES: 10 * 60,  # Let's Encrypt: the certificate, then a renewal rehearsal
     RemoteAction.PREPARE_CLOSE: 2 * 60,
     # GAP 15: set waits up to 120 s for deploy.sh's lock, then re-tags and recreates the agent
     RemoteAction.ENDPOINTS_SHOW: 60,
@@ -684,6 +686,9 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
                 command = actions.prepare_app_command(target.slug)
             elif step == RemoteAction.PREPARE_ENV:
                 command, extra = _env_command(target)
+            elif step == RemoteAction.PREPARE_SITES:
+                email = str(getattr(settings, "ACME_CONTACT_EMAIL", "") or "").strip()
+                command = actions.prepare_sites_command(target.slug, target.domain, email, target.address)
             else:
                 # a setup without the flag (an older release) gets none: it would refuse it as unknown
                 stage = ""
@@ -725,6 +730,12 @@ def prepare_env(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UU
     """After the app step: ``server-env.sh`` writes the production env files (``actions.prepare_env_command``). The
     secrets in them are made on the server; none is sent, and the script prints the names of the keys only."""
     return _prepare_session(RemoteAction.PREPARE_ENV, server_id, prepare_id, release_id)
+
+
+def prepare_sites(server_id: uuid.UUID, prepare_id: uuid.UUID, release_id: uuid.UUID) -> transport.Outcome:
+    """After the env files: ``server-sites.sh`` checks the four names' DNS on the server, then sets up the nginx sites
+    and the certificate (``actions.prepare_sites_command``). Exit 3: DNS not ready, nothing changed; 4: try later."""
+    return _prepare_session(RemoteAction.PREPARE_SITES, server_id, prepare_id, release_id)
 
 
 def prepare_close(server_id: uuid.UUID, prepare_id: uuid.UUID) -> bool:

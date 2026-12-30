@@ -19,8 +19,8 @@ the result is checked again against the form the server accepts, so a bug in one
   own key line from root's ``authorized_keys``). Each is one fixed text with checked values, matched again against its
   form.
 - the root commands of the steps after the setup (§9 there), each the same unpack and check, then one script:
-  :func:`prepare_app_command` (``server-app.sh`` for the client's folder) and :func:`prepare_env_command`
-  (``server-env.sh`` with four public values).
+  :func:`prepare_app_command` (``server-app.sh`` for the client's folder) :func:`prepare_env_command` (``server-env.sh``
+  with four public values) and :func:`prepare_sites_command` (``server-sites.sh``).
 - ``panel-endpoints show`` and ``panel-endpoints set`` (GAP 15, deployments.endpoints; platform
   EDTECH_OPS.md "Panel endpoints", v1.3.0): the literals, no argument. ``set`` takes ONE compact JSON line on stdin
   (:func:`endpoints_stdin`), its two values checked by the platform's own rules first. A dispatcher older than v1.3.0
@@ -89,6 +89,7 @@ class RemoteAction(models.TextChoices):
     PREPARE = "prepare"  # GAP 4: the server scripts on stdin, edtech-ops-setup.sh as root
     PREPARE_APP = "prepare_app"  # after the setup: the deploy user, the app folder, the release's files
     PREPARE_ENV = "prepare_env"  # after the app step: the production env files, their secrets made on the server
+    PREPARE_SITES = "prepare_sites"  # after the env files: the nginx sites and the certificate
     PREPARE_CLOSE = "prepare_close"  # GAP 4: the panel's own root key line removed
     ENDPOINTS_SHOW = "endpoints_show"  # GAP 15: ``panel-endpoints show``, read only
     ENDPOINTS_UPDATE = "endpoints_update"  # GAP 15: ``panel-endpoints set``, the panel's own values on stdin
@@ -283,6 +284,30 @@ PREPARE_ENV_FORM = re.compile(
     + rf"({re.escape(_SEAL)})?"
     + re.escape(_ENV.split("{seal}")[1])
 )
+# The sites step (§9): the client's slug and domain, the panel's contact address for the certificate, the server's own
+# address. Never ``--adopt`` or ``--staging``.
+_SITES = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-sites.sh" --app-dir /opt/edtech/{slug} --domain {domain} '
+    "--email {email} --public-ip {ip} </dev/null || rc=$?; "
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+EMAIL_MAX = 254
+EMAIL = re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+)  # the script's own rule: shell-safe characters only
+PREPARE_SITES_FORM = re.compile(
+    re.escape(_SITES.split("{slug}")[0])
+    + r"[a-z0-9]+(-[a-z0-9]+)*"
+    + re.escape(" --domain ")
+    + r"[a-z0-9-]+(\.[a-z0-9-]+)+"
+    + re.escape(" --email ")
+    + EMAIL.pattern
+    + re.escape(" --public-ip ")
+    + r"[0-9]{1,3}(\.[0-9]{1,3}){3}"
+    + re.escape(_SITES.split("{ip}")[1])
+)
 RECIPIENT = re.compile(r"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")
 KEY_BLOB = re.compile(r"AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}")  # an ssh-ed25519 public key's base64 (68 chars)
 _CLOSE = (
@@ -355,6 +380,26 @@ def prepare_env_command(slug: str, domain: str, features_key: str, registry_host
         seal=_SEAL if seal else "",
     )  # fmt: skip
     if not PREPARE_ENV_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def contact_email_ok(value) -> bool:
+    return _ascii(value) and len(value) <= EMAIL_MAX and bool(EMAIL.fullmatch(value))
+
+
+def prepare_sites_command(slug: str, domain: str, email: str, address: str) -> str:
+    """The sites step's one root command: unpack and check as the baseline's, then ``server-sites.sh`` with no stdin."""
+    if check_domain(domain).startswith(TAKEN_LABELS):
+        raise InvalidArgument("domain")
+    if not contact_email_ok(email):
+        raise InvalidArgument("contact email")
+    try:
+        ip = str(ipaddress.IPv4Address(address))
+    except ValueError:
+        raise InvalidArgument("address") from None
+    command = _SITES.format(slug=_app_slug(slug), domain=domain, email=email, ip=ip)
+    if not PREPARE_SITES_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
 

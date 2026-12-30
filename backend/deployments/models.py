@@ -447,12 +447,12 @@ class ServerPrepare(BaseModel):
     step-up ``deploy.provision``; docs/design/prepare-server.md §3).
 
     ``requested`` → ``host_key_shown`` → ``confirmed`` → ``fetching`` → ``baseline`` (GAP 4b) → ``running`` → ``app``
-    → ``env`` (a release with ``server_files``) → ``closing`` → ``ok``, or ``key_left`` (setup ok, the key still
-    accepted by root), or ``failed`` (``failure_code``: a fixed code). At most one active row per server. Kept: the
-    setup's parsed result line (``result_*``; ``result_reason`` is display text only, never decided on) and ``log``,
-    the session's output scrubbed and bounded (no key blob or PEM block); the baseline's the same way (``baseline``:
-    its typed summary, ``baseline_log``), and each later step's (``ServerPrepareStage``). Shown to Owners only. Never
-    stdin, a private key or a password."""
+    → ``env`` → ``sites`` (a release with ``server_files``) → ``closing`` → ``ok``, or ``key_left`` (setup ok, the key
+    still accepted by root), or ``failed`` (``failure_code``: a fixed code). At most one active row per server. Kept:
+    the setup's parsed result line (``result_*``; ``result_reason`` is display text only, never decided on) and
+    ``log``, the session's output scrubbed and bounded (no key blob or PEM block); the baseline's the same way
+    (``baseline``: its typed summary, ``baseline_log``), and each later step's (``ServerPrepareStage``). Shown to
+    Owners only. Never stdin, a private key or a password."""
 
     class State(models.TextChoices):
         REQUESTED = "requested"  # the host-key scan is queued
@@ -463,6 +463,7 @@ class ServerPrepare(BaseModel):
         RUNNING = "running"  # the ssh-worker runs the setup as root
         APP = "app"  # setup ok; the ssh-worker installs the deploy user, the app folder and the release's files
         ENV = "env"  # the ssh-worker writes the production env files, their secrets made on the server
+        SITES = "sites"  # the ssh-worker sets up the web server's sites and the certificate
         CLOSING = "closing"  # every root step ok; the panel removes its root key line and checks root refuses it
         KEY_LEFT = "key_left"  # setup ok, but root still accepts the panel's key: no first deploy offered
         OK = "ok"
@@ -516,7 +517,7 @@ class ServerPrepare(BaseModel):
 
     ACTIVE = (
         State.REQUESTED, State.HOST_KEY_SHOWN, State.CONFIRMED, State.FETCHING, State.BASELINE, State.RUNNING,
-        State.APP, State.ENV, State.CLOSING, State.KEY_LEFT,
+        State.APP, State.ENV, State.SITES, State.CLOSING, State.KEY_LEFT,
     )  # fmt: skip
 
     class Meta:
@@ -534,6 +535,7 @@ class ServerPrepare(BaseModel):
                         "running",
                         "app",
                         "env",
+                        "sites",
                         "closing",
                         "key_left",
                     ]
@@ -557,6 +559,7 @@ class ServerPrepareStage(BaseModel):
     class Name(models.TextChoices):
         APP = "app"  # server-app.sh: the deploy user, the app folder, the release's files
         ENV = "env"  # server-env.sh: .env and backend/.env.prod, and their copy sealed to the recovery key
+        SITES = "sites"  # server-sites.sh: the nginx sites and the Let's Encrypt certificate, after a DNS check
 
     prepare = models.ForeignKey(ServerPrepare, on_delete=models.PROTECT, related_name="stages")
     name = models.CharField(max_length=8, choices=Name.choices)

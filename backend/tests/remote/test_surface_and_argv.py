@@ -85,7 +85,7 @@ HOSTILE_DOMAINS = [
 
 SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
-    "prepare", "prepare_app", "prepare_env", "prepare_close", "endpoints_show", "endpoints_update",
+    "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_close", "endpoints_show", "endpoints_update",
     "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
 }  # fmt: skip
 
@@ -119,6 +119,7 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.prepare, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_app, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_env, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
+        (remote.prepare_sites, {"server_id": uuid.UUID, "prepare_id": uuid.UUID, "release_id": uuid.UUID}),
         (remote.prepare_close, {"server_id": uuid.UUID, "prepare_id": uuid.UUID}),
         (remote.endpoints_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.endpoints_update, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
@@ -526,6 +527,41 @@ def test_the_recovery_key_goes_as_one_line_without_its_comment():
     for bad in ("", "ssh-rsa AAAA", RECOVERY[:-1], RECOVERY.replace("ssh-ed25519 ", ""), None, RECOVERY + "A"):
         with pytest.raises(actions.InvalidArgument):
             actions.recipient_line(bad)
+
+
+SITES_COMMAND = (
+    'set -eu; umask 077; exec 2>&1; d=/root/edtech-prepare; rm -rf -- "$d"; mkdir -m 0700 -- "$d"; '
+    'tar -x -f - -C "$d" --no-same-owner --no-same-permissions; cd "$d"; sha256sum -c --quiet --strict SHA256SUMS; '
+    'rc=0; bash "$d/server-sites.sh" --app-dir /opt/edtech/client-a --domain client-a.example '
+    "--email certs@company.example --public-ip 203.0.113.9 </dev/null || rc=$?; "
+    'cd /; rm -rf -- "$d"; exit $rc'
+)
+
+
+def sites_command(slug="client-a", domain="client-a.example", email="certs@company.example", address="203.0.113.9"):
+    return actions.prepare_sites_command(slug, domain, email, address)
+
+
+def test_the_sites_command_is_the_one_fixed_form():
+    assert sites_command() == SITES_COMMAND
+    for changed in (SITES_COMMAND + ";", SITES_COMMAND.replace(" </dev/null", " --staging </dev/null"),
+                    SITES_COMMAND.replace(" </dev/null", " --adopt </dev/null")):  # fmt: skip
+        assert not actions.PREPARE_SITES_FORM.fullmatch(changed)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"slug": "ab"}, {"domain": ""}, {"domain": "www.client-a.example"}, {"domain": "a.example;id"}, {"email": ""},
+        {"email": "a@b"}, {"email": "a b@c.example"}, {"email": "a@c.example;id"}, {"email": "$(id)@c.example"},
+        {"email": "a" * 250 + "@c.example"}, {"email": None}, {"address": "2001:db8::1"},
+        {"address": "client-a.example"},
+        {"address": "203.0.113.9;id"}, {"address": ""},
+    ],
+)  # fmt: skip
+def test_the_sites_command_refuses_a_value_out_of_form(bad):
+    with pytest.raises(actions.InvalidArgument):
+        sites_command(**bad)
 
 
 def test_a_role_is_a_plain_name_in_the_files_folder():

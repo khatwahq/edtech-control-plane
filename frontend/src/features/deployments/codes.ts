@@ -17,8 +17,8 @@ export const WARNING_TEXT: Record<string, string> = {
     "This server has no monitoring agent yet, so the panel cannot see its nightly backups. deploy.sh takes its own " +
     "backup before it changes anything.",
   prepare_unfinished:
-    "Preparing this server stopped after the setup, so the app folder or its env files may be missing. Run Prepare again " +
-    "first, unless someone finished it by hand.",
+    "Preparing this server stopped after the setup, so the app folder, its env files or its sites may be missing. " +
+    "Run Prepare again first, unless someone finished it by hand.",
 };
 
 /** Why a deployment was refused or stopped before anything ran on the server (or why a request was not accepted). */

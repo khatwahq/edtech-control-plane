@@ -186,6 +186,10 @@ REGISTRY_INTERNAL_URL = env_str("REGISTRY_INTERNAL_URL", "")
 REGISTRY_AUTH_DIR = env_str("REGISTRY_AUTH_DIR", "")
 REGISTRY_BASE_CONFIG = env_str("REGISTRY_BASE_CONFIG", "")
 
+# The company address Let's Encrypt writes to about a client server's certificate ("Prepare server", the sites step;
+# docs/design/prepare-server.md §9). Empty or out of form: a prepare that needs it is refused (no_contact_email).
+ACME_CONTACT_EMAIL = env_str("ACME_CONTACT_EMAIL", "")
+
 # The sealed env backup vault (R27, decision 51; envbackup). ENV_BACKUP_RECIPIENT: the company recovery key's PUBLIC
 # half, one "ssh-ed25519 AAAA..." line (web only). Empty or not such a key: uploads are refused. The private half never
 # comes near the panel. ENV_BACKUP_DRILL_DAYS: how often each copy's restore drill is due.
