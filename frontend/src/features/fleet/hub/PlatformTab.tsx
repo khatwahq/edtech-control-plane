@@ -93,7 +93,7 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
   // on a phone each server is a card: its name, then each value under its own heading
   const COLS = "grid grid-cols-[minmax(0,1.5fr)_100px_110px_112px_minmax(0,1.3fr)_70px_40px] gap-x-4 max-[640px]:grid-cols-2 max-[640px]:gap-y-3";
   const cell = (label: string, value: ReactNode, wide = false) => (
-    <div className={cn("min-w-0", wide && "max-[640px]:col-span-2")}><div className="mb-1 hidden max-[640px]:block">{head(label)}</div>{value}</div>
+    <div className={cn("min-w-0", wide && "max-[640px]:order-last max-[640px]:col-span-2")}><div className="mb-1 hidden max-[640px]:block">{head(label)}</div>{value}</div>
   );
   /** What stands where a server would: never "No server yet" for a list that did not load. */
   const noServer = servers.isError ? <QueryError compact title={tx("Could not load")} error={servers.error} retry={servers.refetch} />
@@ -109,7 +109,7 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
           <div className="overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5"><div className="min-w-[800px] max-[640px]:min-w-0">
             <div className={`${COLS} border-b border-line px-4 py-2.5 max-[640px]:hidden`}>{head(tx("Server"))}{head(tx("Environment"))}{head(tx("Health · section"))}{head(tx("Status · section"))}{head(tx("Plan"))}{head(tx("Version"))}<span /></div>
             {rows.map((row) => (
-              <div key={row.id} className={`${COLS} h-12 items-center rounded-lg px-4 max-[640px]:h-auto max-[640px]:items-start max-[640px]:rounded-none max-[640px]:border-line max-[640px]:px-3 max-[640px]:py-3.5 max-[640px]:[&:not(:first-child)]:border-t`}>
+              <div key={row.id} className={`${COLS} h-12 items-center rounded-lg px-4 max-[640px]:h-auto max-[640px]:items-start max-[640px]:rounded-none max-[640px]:border-line max-[640px]:px-3 max-[640px]:py-3.5 max-[640px]:[&:nth-child(n+3)]:border-t`}>
                 <div className="min-w-0 max-[640px]:col-span-2"><Cut className="text-[12.5px] font-medium text-t1">{row.label}</Cut></div>
                 {cell(tx("Environment"), environment ? <StatusBadge>{tx(environment)}</StatusBadge> : <span className="text-t3">—</span>)}
                 {cell(tx("Health · section"), (() => { const state = healthOf(health.rows?.find((entry) => entry.id === row.id)?.state); return state ? <div className="flex items-center gap-[7px] text-[12.5px] text-t2"><span className={state === "ok" ? "size-[7px] rounded-full bg-success" : "size-[7px] rounded-full bg-warning"} />{tx(HEALTH_TEXT[state])}</div> : <span className="text-t3">—</span>; })())}
