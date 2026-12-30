@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
+import { catalogsApi } from "@/features/catalogs/catalogsApi";
 import { apiError, chooseOption, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
@@ -253,6 +254,24 @@ describe("Expenses: reversal", () => {
 });
 
 describe("Expenses: add", () => {
+  it("keeps the currency an amount was typed in when the company's list arrives late with another default", async () => {
+    const user = userEvent.setup();
+    let arrive = () => {};
+    const late = new Promise<void>((resolve) => { arrive = resolve; });
+    const { handler } = serve();
+    const { store } = renderApp("/finance/expenses", meWith("finance.expenses.manage"), async (request, url) => {
+      if (url.pathname !== "/api/catalogs/currencies/") return handler(request, url);
+      await late;
+      return Response.json({ results: [{ id: "s", name: "SAR", order: 1, is_active: true, is_default: true, version: 1 }, { id: "e", name: "EGP", order: 2, is_active: true, is_default: false, version: 1 }] });
+    });
+    await user.click(await screen.findByRole("button", { name: "Add expense" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add expense" }));
+    await user.type(sheet.getByLabelText(/^Amount/), "100");
+    arrive();
+    await waitFor(() => expect(catalogsApi.endpoints.getCurrencies.select()(store.getState()).isSuccess).toBe(true));
+    expect(sheet.getByRole("combobox", { name: "Currency" })).toHaveTextContent("EGP");
+  });
+
   it("records an expense through the vendor's defaults, with a step-up", async () => {
     const user = userEvent.setup();
     const { handler, seen } = serve();
