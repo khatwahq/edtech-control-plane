@@ -27,7 +27,7 @@ describe("Reports, Money", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
     expect(await kpi("Collected")).toHaveTextContent(/EGP 38,500.*24%vs November/);
     expect(await kpi("Not collected yet")).toHaveTextContent("EGP 1,850 of it is late");
-    expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85EGP 38,500 from 9 clients ÷ their 7,940 students");
+    expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85EGP 38,500 from 9 clients ÷ 7,940 students");
   });
 
   it("shows a chart and the same numbers as a table", async () => {
@@ -123,14 +123,25 @@ describe("Reports, Money", () => {
   it("names the money that the students' figure is made of, not all that was collected", async () => {
     const report = { ...MONEY_REPORT, per_student: { amount_minor: 440, collected_minor: 3_493_600, students: 7940, measured: 9, clients: 11 } };
     open(report);
-    expect(await kpi("Collected per student")).toHaveTextContent("EGP 34,936 from 9 clients ÷ their 7,940 students");
+    expect(await kpi("Collected per student")).toHaveTextContent("EGP 34,936 from 9 clients ÷ 7,940 students");
     expect(screen.getByText("From the panel's own records: the money of every client.")).toBeVisible();
     cleanup();
     open({ ...report, per_student: { ...report.per_student, collected_minor: undefined } });
     expect(await kpi("Collected per student")).toHaveTextContent("Collected ÷ 7,940 students (9 clients)");
     cleanup();
     arabic(report);
-    await waitFor(() => expect(plain()).toContain("34,936 ج.م من 9 عملاء ÷ 7,940 طالب عندهم"));
+    await waitFor(() => expect(plain()).toContain("34,936 ج.م من 9 عملاء ÷ 7,940 طالب"));
+  });
+
+  it.each([
+    ["en", 1, 1, "EGP 50 from 1 client ÷ 1 student"], ["en", 2, 2, "EGP 50 from 2 clients ÷ 2 students"], ["en", 11, 11, "EGP 50 from 11 clients ÷ 11 students"],
+    ["ar", 1, 1, "50 ج.م من عميل واحد ÷ طالب واحد"], ["ar", 2, 2, "50 ج.م من عميلين ÷ طالبين"], ["ar", 3, 3, "50 ج.م من 3 عملاء ÷ 3 طلاب"], ["ar", 11, 11, "50 ج.م من 11 عميل ÷ 11 طالب"],
+  ] as const)("counts the clients and the students of that figure (%s, %i)", async (language, measured, students, line) => {
+    const report = { ...MONEY_REPORT, per_student: { amount_minor: Math.round(5000 / students), collected_minor: 5000, students, measured, clients: measured } };
+    if (language === "ar") arabic(report); else open(report);
+    const label = language === "ar" ? "الإيراد لكل طالب" : "Collected per student";
+    const text = (await kpi(label)).textContent!.replace(/[\u2066-\u2069]/g, "");
+    expect(text.endsWith(line)).toBe(true);
   });
 
   it("asks for one day for Today, and hides the changes when the comparison is off", async () => {
