@@ -43,7 +43,7 @@ export const onboardReaders = ["clients.onboard"];
 export const brandEditors = ["clients.brand.edit"];
 export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
 export const releaseReaders = ["releases.view", "releases.manage"];
-export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLOY_READERS
+export const deployReaders = ["deploy.uat", "deploy.live", "deploy.approve"]; // deployments DEPLOY_READERS
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
 // Who opens the Alerts page: the API's HoldsAny(*ALERT_READERS, *AUDIENCES). A holder of an audience permission only
 // (finance.view) sees just the alerts meant for that audience, such as a conflicting monthly report (FQ12).

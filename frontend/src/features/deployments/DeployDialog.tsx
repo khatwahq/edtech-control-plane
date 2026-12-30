@@ -15,18 +15,20 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatInstantDay } from "@/lib/datetime";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 import { type ClientDetail, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { ELIGIBILITY_TEXT, SERVER_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
 
 import { REFUSAL_TEXT, WARNING_TEXT } from "./codes";
 import { type EligibleRelease, useRequestDeploymentMutation } from "./deploymentsApi";
 import { FirstGatedDialog, FirstGatedOption } from "./FirstGatedDialog";
+import { LiveSiteNote } from "./LiveApproval";
 import { deployErrorText } from "./logic";
 
 const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
 
-/** The live gate, in one sentence everywhere it shows (PHASES.md, "Gate: first live client"). */
-export function LiveGateNote() {
+/** A client marked live without the go-live record (`went_live_at`): the API refuses it live_gate_closed. */
+function LiveGateNote() {
   return (
     <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-foreground">
       <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" />
@@ -63,6 +65,7 @@ function DeployForm({ client, releases, warnings, onDone }: {
   const [send, sending] = useRequestDeploymentMutation();
   const [error, setError] = useState<unknown>(null);
   const [firstGatedOpen, setFirstGatedOpen] = useState(false);
+  const tx = useBoardText();
   const fields = fieldErrors(error);
   // GAP 11b: the API offers an Owner's first deploy with the client's features file on this refusal only
   const offer = (error as ApiError | null)?.code === "features_file_not_confirmed" && (error as ApiError).first_gated_available
@@ -86,6 +89,7 @@ function DeployForm({ client, releases, warnings, onDone }: {
     return (
       <p className="text-sm text-muted-foreground">
         No release can go to this client now: none is available, mirrored and built for it, and at or below its pin.
+        {client.stage === "live" && <> {tx("A live client also needs a release whose signature the panel checked.")}</>}
       </p>
     );
   }
@@ -175,8 +179,9 @@ function DeployForm({ client, releases, warnings, onDone }: {
 /**
  * "Deploy" on a client (design/phase-3.md §5.1 step 1): pick one of the releases the client may receive, its servers
  * and a reason; the server runs the pre-checks and asks for a fresh code (step-up `deploy.request`). A server with a
- * pre-check warning (no monitoring agent yet) shows it under its name: its deployment may go ahead. A live client shows
- * the closed live gate instead, and a client that may not receive updates says why.
+ * pre-check warning (no monitoring agent yet) shows it under its name: its deployment may go ahead. For a live client
+ * the form says so and what follows; one with no go-live record shows the closed gate instead, and a client that may not
+ * receive updates says why.
  */
 export function DeployDialog({ client, releases, warnings }: {
   client: ClientDetail;
@@ -186,7 +191,9 @@ export function DeployDialog({ client, releases, warnings }: {
 }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  const tx = useBoardText();
   const live = client.stage === "live";
+  const gateClosed = live && !client.went_live_at;
   const blocked = !client.update_eligibility.allowed;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -201,7 +208,10 @@ export function DeployDialog({ client, releases, warnings }: {
             slug and start the run yourself, within 30 minutes of the dry-run. Each step asks for a fresh code from your
             authenticator app and is recorded in the audit log.
           </DialogDescription>
-          {live ? (
+          {live && !gateClosed && !blocked && (
+            <LiveSiteNote>{tx("After the dry-run a second person approves it, or an Owner writes why they deploy alone. Only then can the run start.")}</LiveSiteNote>
+          )}
+          {gateClosed ? (
             <LiveGateNote />
           ) : blocked ? (
             <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">

@@ -30,8 +30,17 @@ export interface Deployment {
   stage: string;
   state: string;
   requested_by: string;
+  requested_by_name?: string;
   reason: string;
+  /** Set at the confirmation: "not_required", or for a live client "second_person", "single_holder" or "owner_bypass". */
   approval_rule: string;
+  /** The second person's email, once they approved. */
+  approved_by?: string | null;
+  approved_at?: string | null;
+  /** The dry-run's hash: an approval names the plan the approver saw. */
+  dry_run_digest?: string;
+  /** The server itself checked the signed release in the dry-run: a live client is confirmed only then. */
+  server_verified?: boolean;
   from_version: string;
   expected_version: string;
   dry_run_at: string | null;
@@ -122,8 +131,12 @@ export const deploymentsApi = api.injectEndpoints({
       query: ({ clientId, ...body }) => ({ url: `clients/${id(clientId)}/deployments/`, method: "POST", body }),
       ...write,
     }),
-    confirmDeployment: build.mutation<Deployment, { id: string; confirm: string }>({
-      query: ({ id: deploymentId, confirm }) => ({ url: `${deploymentPath(deploymentId)}confirm/`, method: "POST", body: { confirm } }),
+    confirmDeployment: build.mutation<Deployment, { id: string; confirm: string; /** A live client only: why an Owner deploys alone. */ reason?: string }>({
+      query: ({ id: deploymentId, ...body }) => ({ url: `${deploymentPath(deploymentId)}confirm/`, method: "POST", body }),
+      ...write,
+    }),
+    approveDeployment: build.mutation<Deployment, { id: string; confirm: string; dry_run_digest: string }>({
+      query: ({ id: deploymentId, ...body }) => ({ url: `${deploymentPath(deploymentId)}approve/`, method: "POST", body }),
       ...write,
     }),
     runDeployment: build.mutation<Deployment, string>({
@@ -147,6 +160,7 @@ export const {
   useGetDeploymentQuery,
   useRequestDeploymentMutation,
   useConfirmDeploymentMutation,
+  useApproveDeploymentMutation,
   useRunDeploymentMutation,
   useCancelDeploymentMutation,
   useReconcileDeploymentMutation,

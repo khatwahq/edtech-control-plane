@@ -601,13 +601,6 @@ describe("The deployment page", () => {
     expect(proofs).toEqual([{ purpose: "deploy.reconcile", code: "123456" }]);
   });
 
-  it("a live client's deployment shows the closed live gate and no Confirm", async () => {
-    renderApp("/deployments/d1", meWith("clients.view", "deploy.live"), servePage(deployment({ stage: "live" })).handler);
-    expect(await screen.findByText("The live gate is closed.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Confirm deployment" })).toBeNull();
-    expect(screen.queryByRole("textbox", { name: /to confirm/ })).toBeNull();
-  });
-
   it("polls while the deployment can change, shows steps as they arrive, and stops once it is final", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const running = { state: "running", confirm_until: null, started_at: "2026-12-08T09:58:00Z" } as const;
