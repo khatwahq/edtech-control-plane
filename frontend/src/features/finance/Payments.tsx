@@ -266,7 +266,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const { tx, day, money } = useFinanceText();
   const { language } = useT();
   // money for a client, or back to it, can always be in a currency it already deals in, hidden or not
-  const dealtIn = useGetClientCurrenciesQuery(clientId, { skip: !clientId || !readsInvoices });
+  const dealtIn = useGetClientCurrenciesQuery(clientId, { skip: !clientId });
   const { preselect, offered: listed } = useCurrencies();
   const [typedDraft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency, fx_rate: null, received_on: "", reference: "", note: "" });
   const draft = { ...typedDraft, currency: typedDraft.currency || preselect };

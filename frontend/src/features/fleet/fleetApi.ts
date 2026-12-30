@@ -142,6 +142,8 @@ export interface Server {
   /** Sent only to someone with servers.costs: absent otherwise. All three are set, or none. */
   cost_amount?: string | null;
   cost_currency?: string;
+  /** What it was ever priced in, with one server only: any of them may be set again, also one the list hides. */
+  cost_currencies?: string[];
   cost_period?: CostPeriod | "";
   archived_at: string | null;
   version: number;

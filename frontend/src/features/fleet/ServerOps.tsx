@@ -165,7 +165,7 @@ export function CostEditor({ server }: { server: Server }) {
               <Field required label={fill("Amount")} error={wrong("cost_amount")}>
                 <Input required inputMode="decimal" maxLength={11} dir="ltr" className="font-mono tabular-nums" value={amount} onChange={(event) => setAmount(latinAmount(event.target.value))} />
               </Field>
-              <CurrencyField error={wrong("cost_currency")} value={currency} own={[recorded, server.cost_currency ?? ""]} onChange={setCurrency} />
+              <CurrencyField error={wrong("cost_currency")} value={currency} own={[recorded, server.cost_currency ?? "", ...(server.cost_currencies ?? [])]} onChange={setCurrency} />
             </FieldPair>
             <LabeledSelect label={fill("Period")} value={period} error={wrong("cost_period")} onValueChange={(value) => setPeriod(value as CostPeriod)} options={PERIODS.map(({ value, label }) => ({ value, label: fill(label) }))} />
             {server.cost_amount != null && (

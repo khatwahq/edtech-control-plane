@@ -51,8 +51,8 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const [day, setDay] = useState(vendor?.due_day ? String(vendor.due_day) : "");
   const [month, setMonth] = useState(vendor?.due_month ? String(vendor.due_month) : "");
   const [currency, setCurrency] = useState(vendor?.currency ?? "");
-  const [recorded] = useState(currency); // stays offered, hidden or not, also after another one is picked
-  const currencies = useCurrencies(recorded, currency);
+  const [recorded] = useState(currency); // stays offered with those it was billed in, hidden or not, also after another one is picked
+  const currencies = useCurrencies(recorded, ...(vendor?.billed_in ?? []), currency);
   const [card, setCard] = useState(vendor?.paid_from ?? "");
   const [newCard, setNewCard] = useState(false);
   const [owner, setOwner] = useState(vendor?.owner?.id ?? "");

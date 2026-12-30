@@ -445,7 +445,7 @@ export const invoiceApi = api.injectEndpoints({
       providesTags: ["Payments"],
       extraOptions: { silent: true },
     }),
-    /** Every currency the client already deals in (backend finance/payment_views.py), with finance.view: codes only. */
+    /** Every currency the client already deals in (backend finance/payment_views.py), for whoever reads or records its payments: codes only. */
     getClientCurrencies: build.query<{ currencies: string[] }, string>({
       query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/currencies/`,
       providesTags: ["Contracts", "Invoices", "Payments"],

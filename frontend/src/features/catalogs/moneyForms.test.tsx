@@ -277,9 +277,10 @@ const EACH = CASES.flatMap(([name, form]) => form.refusals.map(([refusal, label]
 // The server takes a payment or a refund in any currency the client deals in (GET finance/clients/<id>/currencies/), hidden or not.
 describe.each(BOTH)("the currencies a client already deals in (%s)", (language) => {
   const EGP_PAYMENT = { id: "p1", client: CONTRACT.client, kind: "payment", purpose: "upfront", method: "cash", amount_minor: 1000, currency: "EGP", exponent: 2, received_on: "2026-12-01" };
-  async function open(user: User, theirs: () => Response | Promise<Response>, form = <RecordPaymentDialog clientId="c1" currency="EGP" rows={[EGP_PAYMENT] as never} />) {
+  const READER = ["finance.view", "finance.record_payment", "clients.view"];
+  async function open(user: User, theirs: () => Response | Promise<Response>, form = <RecordPaymentDialog clientId="c1" currency="EGP" rows={[EGP_PAYMENT] as never} />, keys = READER) {
     const rest = api();
-    renderPart(<In language={language}>{form}</In>, as(language, "finance.view", "finance.record_payment", "clients.view"), (request, url) => (
+    renderPart(<In language={language}>{form}</In>, as(language, ...keys), (request, url) => (
       url.pathname === "/api/finance/clients/c1/currencies/" ? theirs() : rest(request, url)));
     await user.click(await screen.findByRole("button", { name: /^(Record payment|تسجيل دفعة|سجّل دفعة)$/ }));
     return screen.findByRole("dialog");
@@ -291,6 +292,12 @@ describe.each(BOTH)("the currencies a client already deals in (%s)", (language) 
     await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]));
     await user.click(within(at).getByRole("radio", { name: say(language, "Refund paid out") }));
     expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]);
+  });
+
+  it("someone who only records payments is offered them too", async () => {
+    const user = userEvent.setup();
+    const at = await open(user, () => Response.json({ currencies: ["GBP"] }), undefined, ["finance.record_payment"]);
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]));
   });
 
   it("the client picked in the form brings its own", async () => {
@@ -347,6 +354,17 @@ describe.each(BOTH)("a vendor already billed in a currency hidden since (%s)", (
     await user.click(within(await screen.findByRole("option", { name })).getByRole("button"));
   };
 
+  it("its form offers that currency beside its own", async () => {
+    const user = userEvent.setup();
+    renderApp("/finance/vendors", as(language, "finance.expenses.manage"), serve);
+    const line = (await screen.findAllByText("Sample Hosting purpose"))[0]!.closest("[role=row]") as HTMLElement;
+    await user.click(within(line).getByRole("button", { name: new RegExp(say(language, "Actions")) }));
+    await user.click(await screen.findByRole("menuitem", button(language, "Edit vendor")));
+    const at = await screen.findByRole("region", { name: /Sample Hosting/ });
+    expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].USD);
+    expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD", "GBP"]);
+  });
+
   it("its next expense offers it and starts on the vendor's own, and a vendor never billed in it gets neither", async () => {
     const user = userEvent.setup();
     const at = await FORMS["a new expense"]!.open(user, language, serve);
@@ -357,6 +375,24 @@ describe.each(BOTH)("a vendor already billed in a currency hidden since (%s)", (
     await pick(user, at, /Sample New/);
     expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Choose"));
     expectNames(await offeredBy(user, field(language, at, "Currency")), language, ["EGP", "USD"]);
+  });
+});
+
+// A server may be priced again in a currency it was priced in before (`cost_currencies` of one server's answer).
+describe.each(BOTH)("a server priced earlier in a currency hidden since (%s)", (language) => {
+  it.each([[["EGP", "GBP"], ["EGP", "USD", "GBP"]], [undefined, ["EGP", "USD"]]] as const)("its cost form, priced earlier in: %s", async (earlier, offers) => {
+    const user = userEvent.setup();
+    const now = { ...SERVER, cost_currency: "EGP" };
+    const rest = api();
+    renderApp("/servers", as(language, "servers.view", "servers.costs"), (request, url) => {
+      if (request.method === "GET" && url.pathname === "/api/servers/") return Response.json(page([now]));
+      if (request.method === "GET" && url.pathname === "/api/servers/s1/") return Response.json({ ...now, cost_currencies: earlier });
+      return rest(request, url);
+    });
+    await user.click(await screen.findByRole("button", { name: "web-1" }));
+    await press(user, language, "Edit cost");
+    const at = await screen.findByRole("dialog", { name: language === "ar" ? /^تكلفة/ : /^Cost of/ });
+    await waitFor(async () => expectNames(await offeredBy(user, field(language, at, "Currency")), language, [...offers]));
   });
 });
 

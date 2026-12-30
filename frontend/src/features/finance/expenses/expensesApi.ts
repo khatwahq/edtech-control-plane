@@ -86,7 +86,7 @@ export interface Vendor {
   due_day: number | null;
   due_month: number | null;
   owner: StaffRef | null;
-  /** The currencies of its bills so far: the next bill may be in one the list hides since. Absent from an older server. */
+  /** The currencies of its bills so far: its next bill, and its own currency, may be one of them that the list hides since. Absent from an older server. */
   billed_in?: string[];
   /** The next day it is due: the cycle after once this one's expense is recorded. */
   next_due: string | null;
