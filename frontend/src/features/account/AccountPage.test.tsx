@@ -106,11 +106,28 @@ describe("Account page", () => {
     expect(words).toEqual([]);
   });
 
-  it.each([["en", "Permissions that start later", /: starts on 4 Dec 2026, 12:00\.$/], ["ar", "صلاحيات هتبدأ بعدين", /: هتبدأ 4 ديسمبر 2026، 12:00\.$/]] as const)("says which permissions start later, by name (%s)", async (language, title, text) => {
-    renderApp("/account", { ...me, language, permissions: {}, pending_permissions: [{ key: "users.manage", scope: "all", effective_at: "2026-12-04T10:00:00Z" }] }, accountServer());
-    const row = within(await screen.findByRole("list", { name: title })).getByRole("listitem");
-    expect(row.textContent).toMatch(text);
-    expect(row).not.toHaveTextContent("users.manage");
+  it.each([
+    ["en", "Permissions that start later", /\(everyone's, not only yours\): starts on 4 Dec 2026, 12:00\.$/, /\(only yours\): starts on 5 Dec 2026, 12:00\.$/, "Only yours"],
+    ["ar", "صلاحيات هتبدأ بعدين", /\(للكل مش بتاعك بس\): هتبدأ 4 ديسمبر 2026، 12:00\.$/, /\(بتاعك بس\): هتبدأ 5 ديسمبر 2026، 12:00\.$/, "بتاعك بس"],
+  ] as const)("says which permissions start later, by name and reach, also when a narrower one is held now (%s)", async (language, title, wider, own, held) => {
+    renderApp("/account", { ...me, language, permissions: { "users.manage": "own" }, pending_permissions: [
+      { key: "users.manage", scope: "all", effective_at: "2026-12-04T10:00:00Z" }, { key: "a.later_one", scope: "own", effective_at: "2026-12-05T10:00:00Z" }] }, accountServer());
+    const rows = within(await screen.findByRole("list", { name: title })).getAllByRole("listitem");
+    expect(rows[0]!.textContent).toMatch(wider);
+    expect(rows[0]).not.toHaveTextContent("users.manage");
+    expect(rows[1]!.textContent).toMatch(own);
+    expect(screen.getByText(held)).toBeVisible();
+  });
+
+  it("does not say that a person has no permissions above the ones that start later", async () => {
+    renderApp("/account", { ...me, permissions: {}, pending_permissions: [{ key: "users.manage", scope: "all", effective_at: "2026-12-04T10:00:00Z" }] }, accountServer());
+    await screen.findByRole("list", { name: "Permissions that start later" });
+    expect(screen.queryByText(/You have no permissions yet/)).toBeNull();
+  });
+
+  it.each([["en", "Roles", "Owner, Support"], ["ar", "الأدوار", "مالك، Support"]] as const)("names the person's roles (%s)", async (language, label, names) => {
+    renderApp("/account", { ...me, language, roles: [{ id: "r1", name: "Owner", is_system: true }, { id: "r2", name: "Support" }] }, accountServer());
+    expect((await screen.findByText(label, { selector: "dt" })).nextSibling).toHaveTextContent(names);
   });
 
   it("lists trusted devices and refreshes the list after individual and bulk revocation", async () => {

@@ -19,6 +19,7 @@ import { RecoveryCodes } from "@/features/auth/RecoveryCodes";
 import { useMe } from "@/features/auth/useMe";
 import { LoadingLine } from "@/features/finance/expenses/states";
 import { PERMISSION_GROUPS } from "@/features/rbac/permissionWords";
+import { useRoleNames } from "@/features/rbac/staffWords";
 import { Card, Columns, HINT, LABEL } from "@/features/settings/parts";
 import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
@@ -82,6 +83,7 @@ export function AccountPage() {
   const held = Object.entries(me.permissions ?? {}).filter(([, scope]) => scope === "all" || scope === "own");
   const known = PERMISSION_GROUPS.map(({ title, texts }) => ({ title: tx(title), rows: held.filter(([key]) => key in texts).map(([key, scope]) => ({ key, scope, text: tx(texts[key]!) })) }));
   const unknown = held.filter(([key]) => !PERMISSION_GROUPS.some(({ texts }) => key in texts)).map(([key, scope]) => ({ key, scope, text: key }));
+  const roleNames = useRoleNames();
   const pending = Array.isArray(me.pending_permissions) ? me.pending_permissions : [];
   const nameOf = (key: string) => { const text = PERMISSION_GROUPS.find(({ texts }) => key in texts)?.texts[key]; return text ? tx(text) : key; };
   const groups = [...known, { title: t("account.permissions.other"), rows: unknown }].filter(({ rows }) => rows.length);
@@ -154,7 +156,7 @@ export function AccountPage() {
         <div className="flex min-w-0 flex-col gap-5">
           <Card title={t("account.profile.title")}>
             <dl className="m-0 flex flex-col gap-3">
-              {([["account.profile.name", me.name || "—"], ["account.profile.email", me.email]] as const).map(([label, value]) => (
+              {([["account.profile.name", me.name || "—"], ["account.profile.email", me.email], ["account.profile.roles", roleNames((me.roles ?? []).map((role) => ({ name: role.name, is_system: Boolean(role.is_system) })))]] as const).map(([label, value]) => (
                 <div key={label} className="flex flex-col gap-1"><dt className="text-[12.5px] text-t3">{t(label)}</dt><dd className="m-0 break-words text-[13.5px] font-medium text-t1"><span dir="auto">{value}</span></dd></div>
               ))}
             </dl>
@@ -197,10 +199,10 @@ export function AccountPage() {
             ))}
             </div>
           </>
-        ) : <p className="m-0 text-[13.5px] text-t1">{t("account.permissions.none")}</p>}
+        ) : !pending.length && <p className="m-0 text-[13.5px] text-t1">{t("account.permissions.none")}</p>}
         {pending.length > 0 && (
           <ul aria-label={t("account.pending.title")} className="m-0 flex list-none flex-col gap-2 rounded-lg bg-soft px-3.5 py-3 text-[13.5px] leading-[1.6] text-t1">
-            {pending.map(({ key, scope, effective_at }) => <li key={`${key}:${scope}`}>{t("account.pending", { permission: nameOf(key), when: when(effective_at) })}</li>)}
+            {pending.map(({ key, scope, effective_at }) => <li key={`${key}:${scope}`}>{t(scope === "own" ? "account.pending.own" : "account.pending.all", { permission: nameOf(key), when: when(effective_at) })}</li>)}
           </ul>
         )}
       </Card>
