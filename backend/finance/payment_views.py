@@ -261,9 +261,9 @@ class ClientCurrenciesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        if VIEW not in rbac.effective_permissions(request.user):
+        if not rbac.effective_permissions(request.user).keys() & set(PAYMENT_READERS):
             raise PermissionDenied
-        # guard: unscoped-ok: the client named; the caller reads every client's invoices (scope all)
+        # guard: unscoped-ok: the client named; the caller reads or records every client's payments (scope all)
         client = Client.objects.filter(pk=pk).first()
         if client is None:
             raise NotFound

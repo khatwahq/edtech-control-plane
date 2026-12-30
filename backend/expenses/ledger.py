@@ -31,7 +31,7 @@ from rbac import services as rbac
 from . import reminders
 from .exceptions import Conflict, Invalid, NotFound
 from .models import FX_DIGITS, FX_PLACES, NOTE_MAX, Expense, ExpenseAllocation, ExpenseCounter, Service, Vendor
-from .services import active_category, currency, paid_from, require_manage, step_up, text
+from .services import active_category, billed_in, currency, paid_from, require_manage, step_up, text
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units, as finance's (design/finance.md §2.2)
 MAX_LINES = 50
@@ -52,13 +52,6 @@ def whole(value) -> int:
     if type(value) is not int or not 0 < value <= MAX_MINOR:
         raise Invalid("Give the amount as a whole number of minor units, above zero.", "invalid_amount")
     return value
-
-
-def _billed_in(vendor: Vendor, code: str) -> str | None:
-    """``code`` if this vendor has a bill in it: hidden means not offered for new vendors, not that a real bill of an
-    old one is refused (owner, 30 Dec)."""
-    # guard: unscoped-ok: one fact about the locked vendor, for the currencies list's exception
-    return code if Expense.objects.filter(vendor=vendor, currency=code).exists() else None
 
 
 def _fx(rate, to_currency, from_currency: str) -> dict:
@@ -176,7 +169,7 @@ def record(
             raise Invalid("Choose a category.", "category_required")
         group = active_category(chosen)
         lines = _lines(allocations, amount)
-        require_listed(values["currency"], "currency", kept=_billed_in(supplier, values["currency"]))
+        require_listed(values["currency"], "currency", kept=billed_in(supplier, values["currency"]))
         require_listed(values["fx_currency"], "fx_currency")
         step_up(actor, request)
         # guard: unscoped-ok: system write under the vendor lock

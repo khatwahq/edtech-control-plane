@@ -343,6 +343,11 @@ def test_a_vendor_billed_in_a_hidden_currency_gets_its_next_bill_in_it(desk):
     path = f"/api/finance/vendors/{billed.pk}/"
     assert desk.actor.get(path).json()["billed_in"] == [HELD]
     other = ok(desk.vendor("EGP", name="Vendor B"))
+    for vendor, answer in ((str(billed.pk), 200), (other["id"], 400)):  # its own currency, by the same rule
+        now = desk.actor.get(f"/api/finance/vendors/{vendor}/").json()
+        body = {"version": now["version"], "currency": HELD}
+        sent = desk.send("patch", f"/api/finance/vendors/{vendor}/", body, "finance.expenses")
+        assert sent.status_code == answer, sent.content
     assert other["billed_in"] == []
     refused(desk.expense(HELD, vendor=other["id"]), "currency")  # never billed in it
     refused(desk.expense("CHF"), "currency")
@@ -363,6 +368,10 @@ def test_a_servers_earlier_currency_keeps_its_rates_and_can_come_back(desk):
     hide(HELD)
     ok(desk.server_cost("EGP", version=2))  # before any cost month of the first one was worked out
     ok(desk.rate(HELD))
+    shown = desk.actor.get(f"/api/servers/{desk.server.pk}/").json()
+    assert (shown["cost_currency"], shown["cost_currencies"]) == ("EGP", sorted(["EGP", HELD]))
+    reader = sign_in(desk.clock, "reader@example.test", {"servers.view": "all"})
+    assert "cost_currencies" not in reader.get(f"/api/servers/{desk.server.pk}/").json()
     ok(desk.server_cost(HELD, version=3))
     desk.server = make_server()
     refused(desk.server_cost(HELD), "cost_currency")
@@ -384,6 +393,7 @@ def test_a_clients_own_currencies_are_offered_to_whoever_records_its_payment(des
     assert desk.actor.get(path).json() == {"currencies": sorted([HELD, "EGP"])}
     assert desk.actor.get(f"/api/finance/clients/{desk.server.pk}/currencies/").status_code == 404
     assert sign_in(desk.clock, "none@example.test", {"clients.view": "all"}).get(path).status_code == 403
+    assert sign_in(desk.clock, "pay@example.test", {"finance.record_payment": "all"}).get(path).status_code == 200
 
 
 def test_a_lead_a_server_and_a_plan_keep_theirs(desk):

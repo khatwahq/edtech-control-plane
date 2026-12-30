@@ -173,6 +173,13 @@ def _billing_fields(values: dict, current: Vendor | None) -> dict:
     return cleaned
 
 
+def billed_in(vendor: Vendor, code: str) -> str | None:
+    """``code`` if this vendor has a bill in it: hidden means not offered for new vendors, not that a real bill of an
+    old one is refused (owner, 30 Dec)."""
+    # guard: unscoped-ok: one fact about the locked vendor, for the currencies list's exception
+    return code if Expense.objects.filter(vendor=vendor, currency=code).exists() else None
+
+
 def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
     cleaned = {}
     if "name" in values:
@@ -188,7 +195,9 @@ def _clean_vendor_fields(values: dict, current: Vendor | None) -> dict:
             cleaned["category"] = active_category(pk)
     if "currency" in values:
         cleaned["currency"] = currency(values["currency"]) if values["currency"] else ""
-        require_listed(cleaned["currency"], "currency", kept=current.currency if current else None)
+        code = cleaned["currency"]
+        had = current is not None and (code == current.currency or billed_in(current, code))
+        require_listed(code, "currency", kept=code if had else None)
     if "paid_from" in values:
         cleaned["paid_from"] = paid_from(values["paid_from"])
     if "service" in values:
