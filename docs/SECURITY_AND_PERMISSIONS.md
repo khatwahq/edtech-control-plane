@@ -846,6 +846,9 @@ Added after review:
 | `video.view` (clients' video libraries and plans, without prices; as built §6.2zn) | all | |
 | `video.manage` (link or unlink a client's video library, set its plan, whose price it sees; step-up `video.client`) | all | **yes** |
 | `video.costs` (what the video service costs us, and what each client pays; a new cost list also needs an Owner and the step-up `video.rates`) | all | |
+| `content.view` (a client's website content: draft, pictures, versions; as built §6.2zo) | all | |
+| `content.edit` (save the draft, upload pictures; nothing reaches a client's site) | all | |
+| `content.publish` (make a version of the draft and, later, send it to the client's servers with a step-up) | all | **yes** |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -2103,6 +2106,30 @@ read or written.
 - Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice. Never a price,
   a markup, a limit or a rate.
 - No price stands in the code or in a setting. The app calls no server and holds no credential.
+
+### 6.2zo A client's content (`content/`; no screen; off by default, `CLIENT_CONTENT_ENABLED`)
+
+While the switch is off, every route answers `404` to whoever is signed in (and `401` to anyone else). No role holds the
+three permissions at install; Owners do, as every permission. Routes are under `/api/content/clients/<id>/`.
+
+| action | who | checks |
+|---|---|---|
+| see the draft, the pictures, the versions and what changed (`GET` of the client, `versions/`, `versions/<n>/`, `changes/`) | `content.view` | read only |
+| download a picture (`GET assets/<sha256>/`) | `content.view` | only through its own client. Always an attachment, not sniffed, not stored, sandboxed, as a receipt |
+| save the draft (`PATCH draft/`) | `content.edit` | the version; not an archived client; the client's release has a catalog (`no_content_catalog`); every rule of design/client-content.md §2 on the whole document |
+| upload a picture (`POST assets/`) | `content.edit` | as above, but the version; at most 100 new pictures a client a day |
+| make a version (`services.freeze`; **no route yet**) | `content.publish` | the draft's version; every rule again, on the release of now. The step-up is the publishing service's |
+
+- **Text** is plain: no HTML, no Markdown, no hidden or direction-override character, the same placeholders as the
+  built-in text. A link is `https` or a path of the site. Only the keys and slots the client's release offers.
+- **A picture** is a PNG, a JPEG or a WebP by its first bytes, never by its name; SVG is refused. At most 1.5 MB, 4096
+  pixels a side and 8 million pixels, read from its header before it is unpacked. The panel then writes it again from
+  the pixels alone, so metadata, a colour profile and anything hidden after the picture are gone.
+- A refusal names the key and a code, never the text (`content_refused`). An audit event names keys, slots, hashes and
+  sizes, never the words, an address or a number.
+- The app signs nothing, sends nothing and holds no key. `edtech-content/1` has a signing prefix of its own, so a
+  features signature never verifies as content, or the reverse.
+- The proxies still stop a body at 1 MB on this route: they change before the switch goes on.
 
 ## 7. Audit log
 

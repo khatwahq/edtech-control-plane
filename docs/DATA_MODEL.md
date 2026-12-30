@@ -331,6 +331,14 @@ day's the highest version counts. No row is ever deleted.
 | `video.VideoRate` | version (1, 2, … over the table), storage per GB-month, delivery per GB with Basic and with Enterprise DRM, GPU per hour, the account's monthly minimum (all `*_micro`), free_gpu_minutes_month, starts_on, created_by | what the service charges us. **Append-only** (model, queryset and triggers, video migration 0002) |
 | `video.VideoPlan` | → Client (`PROTECT`), version (1, 2, … per client), mode (`pass_through`/`markup`/`package`), markup_bp, package_price_micro, storage_limit_bytes, delivery_limit_bytes, drm_tier (`basic`/`enterprise`), gpu_allowed, starts_on, created_by | what a client pays. A check constraint gives each mode its own fields and leaves the others null. **Append-only** (the same) |
 
+### A client's content as built (app `content`, off by default; design/client-content.md; SECURITY_AND_PERMISSIONS.md §6.2zo)
+
+| Entity | Main fields | Notes |
+| --- | --- | --- |
+| `content.ContentAsset` | → Client (`PROTECT`), sha256, file_type (`png`/`jpeg`/`webp`), content (bytes, in the database), size, width, height, uploaded_by | a picture as the panel wrote it again, once per client and hash; at most 1.5 MB. The uploaded file and its name are not kept. **Append-only** (model, queryset and triggers, content migration 0002), because a version names it by hash |
+| `content.ContentDraft` | → Client (`PROTECT`, one per client), document (JSON: strings, contacts, page, landing, assets as slot and sha256), version, updated_by | what is being edited. Every save names the version it was made on |
+| `content.ContentVersion` | → Client (`PROTECT`), number (1, 2, … per client), document (JSON, the content part of the signed payload), sha256 of its canonical bytes, min_platform, draft_version, created_by | a document made to be published. Only `content.services.freeze` writes one, and nothing calls it yet. **Append-only** (the same) |
+
 ### Clients and servers linked to releases (phase 2 PR 2d)
 
 Display only: nothing here deploys anything or enforces anything on a server. Enforcement belongs to Phase 3

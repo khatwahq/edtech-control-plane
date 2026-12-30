@@ -58,6 +58,7 @@ so code review stays mandatory.
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
 | `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPlan`: which library of the hosted-video service is whose, what the service costs us and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service; reading use, months and charges (not built yet); a price in code or settings |
+| `content` (off by default) | `ContentAsset`, `ContentDraft`, `ContentVersion`: a client's words, contacts, pictures and landing page as data, every check on them, and the bytes of `edtech-content/1` (design/client-content.md; SECURITY_AND_PERMISSIONS.md §6.2zo). The only code that imports Pillow (`content.pictures`) | signing, delivery, restore, the import and the preview (not built yet); any network or server |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
