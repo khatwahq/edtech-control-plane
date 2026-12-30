@@ -90,7 +90,7 @@ export const PREPARE_AR: Record<string, string> = {
   "Exit code": "كود الخروج",
   "Packages installed": "باكدجات اتسطّبت",
   "Swap": "ملف الـ swap",
-  "Time zone": "التوقيت",
+  "Time zone": "المنطقة الزمنية",
   "SSH Include line": "سطر SSH Include",
   "Changes made": "تغييرات اتعملت",
   "App folder": "فولدر المنصة",

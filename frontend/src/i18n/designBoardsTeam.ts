@@ -93,6 +93,7 @@ export const TEAM_AR: Record<string, string> = {
   "See a client's business numbers": "يشوف أرقام شغل العميل",
   "Export clients' daily numbers as a file": "يصدّر أرقام العملاء اليومية في ملف",
   "Export clients as a file, contacts hidden": "يصدّر العملاء في ملف، من غير بيانات الاتصال",
+  "Export leads and their activity as a file, contacts hidden": "يصدّر العملاء المحتملين ونشاطهم في ملف، من غير بيانات الاتصال",
   "Move a client to Live": "ينقل العميل للتشغيل الفعلي",
   "Suspend a client or end its suspension": "يوقف عميل أو ينهي إيقافه",
   "Edit the packages and choose a client's package": "يعدّل الباقات ويختار باقة العميل",
@@ -169,7 +170,7 @@ export const TEAM_AR: Record<string, string> = {
   "Some people still hold this role. Take it from them in Team first.": "لسه فيه ناس واخدين الدور ده. شيله منهم من صفحة الفريق الأول.",
   "Leave without saving?": "تسيب من غير ما تحفظ؟",
   "Your changes to this role are not saved.": "تعديلاتك على الدور ده لسه ما اتحفظتش.",
-  "Leave without saving": "سيب من غير حفظ",
+  "Leave without saving": "اخرج من غير حفظ",
   "Keep editing": "كمّل تعديل",
   "Could not load the roles": "ما قدرناش نحمّل الأدوار",
   // General

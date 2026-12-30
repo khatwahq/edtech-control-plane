@@ -28,7 +28,8 @@ def _contact(**when):
 
 def groups(steps, leads, now: datetime) -> dict:
     """``steps`` (follow-ups) and ``leads`` (prospects): the caller's, already scoped and narrowed to a person.
-    Returns each group as ``[(prospect id, follow-up id or None)]``, and ``done``."""
+    Returns each group as ``[(prospect id, follow-up id or None)]``, how many leads it has in ``counts``, and ``done``.
+    Of ``never_contacted``, the leads of a whole import, only the first ``GROUP_MAX`` are read."""
     ordered = steps.order_by(*FollowUp._meta.ordering).values_list("prospect_id", "pk", "due_on")
     late: dict = {}
     for prospect, step, due_on in ordered.filter(tab_filter(OVERDUE_TAB, now)):
@@ -40,16 +41,19 @@ def groups(steps, leads, now: datetime) -> dict:
     # guard: unscoped-ok: a correlated subquery over the follow-ups of prospects already narrowed by for_user
     planned = Exists(FollowUp.objects.filter(prospect=OuterRef("pk")).open())
     fresh = leads.exclude(stage_id__in=[WON, LOST]).filter(~_contact(), ~planned).order_by("created_at", "pk")
-    never = list(fresh.values_list("pk", flat=True))
+    never = list(fresh.values_list("pk", flat=True)[:GROUP_MAX])
     start = midnight(timezone.localtime(now).date())
     done = set(steps.filter(done_at__gte=start).order_by().values_list("prospect_id", flat=True))
     first = leads.filter(_contact(occurred_at__gte=start), ~_contact(occurred_at__lt=start))
     done |= set(first.order_by().values_list("pk", flat=True))
+    done -= late.keys() | due.keys()
+    done -= set(fresh.filter(pk__in=done).order_by().values_list("pk", flat=True))
     return {
+        "counts": {"overdue": len(late), "today": len(due), "never_contacted": fresh.count()},
         "overdue": [(lead, step) for lead, (_, step) in sorted(late.items(), key=lambda row: row[1][0], reverse=True)],
         "today": list(due.items()),
         "never_contacted": [(lead, None) for lead in never],
-        "done": len(done - late.keys() - due.keys() - set(never)),
+        "done": len(done),
     }
 
 

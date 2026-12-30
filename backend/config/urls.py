@@ -29,6 +29,7 @@ urlpatterns = [
     path("api/", include("selfupdate.urls")),
     path("api/", include("exports.urls")),
     path("api/", include("clientlist.urls")),
+    path("api/", include("reports.urls")),  # the Reports section: reads that join finance, expenses and reports
     path("api/", include("catalogs.urls")),
     path("api/", include("learning.urls")),
     path("api/", include("video.urls")),
