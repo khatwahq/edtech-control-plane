@@ -7,6 +7,7 @@ from datetime import date
 
 import pytest
 
+from tests.currencies import offer
 from tests.fleet.conftest import make_client
 
 from .conftest import add_vendor, category
@@ -78,6 +79,7 @@ def pay(manager, clock):
     ],
 )
 def test_every_answer_gives_the_amount_in_egp(clock, manager, viewer, vendor, fields, expected):
+    offer("JPY")  # the panel's own list never takes it: an amount an older row may hold
     wanted = None if expected is None else pounds(expected)
     made = spend(manager, clock, vendor, spent_on="2030-03-01", **fields)
     undone = reverse(manager, clock, made["id"]).json()

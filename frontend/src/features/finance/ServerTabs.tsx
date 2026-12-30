@@ -66,7 +66,7 @@ export function ServersTab({ clientId }: { clientId: string }) {
           <TableRow>
             <TableHead>{tx("Server")}</TableHead><TableHead>{tx("Stage")}</TableHead><TableHead>{tx("Status")}</TableHead><TableHead>{tx("Release")}</TableHead>
             <TableHead>{tx("Health")}</TableHead><TableHead>{tx("Last report")}</TableHead>
-            {costs && <TableHead className="text-end">{tx("Monthly cost")}</TableHead>}
+            {costs && <TableHead>{tx("Monthly cost")}</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -81,7 +81,7 @@ export function ServersTab({ clientId }: { clientId: string }) {
                 <RelativeTime value={row.last_report_at} now={fleet.currentData!.now} />
                 {!row.report_fresh && row.last_report_at && <span className="block text-xs text-muted-foreground">{tx("stale")}</span>}
               </TableCell>
-              {costs && <TableCell className="text-end"><MonthlyCost cost={row.monthly_cost} /></TableCell>}
+              {costs && <TableCell><MonthlyCost cost={row.monthly_cost} /></TableCell>}
             </TableRow>
           ))}
         </TableBody>

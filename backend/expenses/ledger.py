@@ -22,6 +22,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from audit import services as audit
+from core.currencies import require_listed
 from core.periods import EARLIEST
 from finance.services import cairo_today
 from fleet.models import Client
@@ -30,7 +31,7 @@ from rbac import services as rbac
 from . import reminders
 from .exceptions import Conflict, Invalid, NotFound
 from .models import FX_DIGITS, FX_PLACES, NOTE_MAX, Expense, ExpenseAllocation, ExpenseCounter, Service, Vendor
-from .services import active_category, currency, paid_from, require_manage, step_up, text
+from .services import active_category, billed_in, currency, paid_from, require_manage, step_up, text
 
 MAX_MINOR = 10**13  # an amount's upper bound in minor units, as finance's (design/finance.md §2.2)
 MAX_LINES = 50
@@ -168,6 +169,8 @@ def record(
             raise Invalid("Choose a category.", "category_required")
         group = active_category(chosen)
         lines = _lines(allocations, amount)
+        require_listed(values["currency"], "currency", kept=billed_in(supplier, values["currency"]))
+        require_listed(values["fx_currency"], "fx_currency", kept=billed_in(supplier, values["fx_currency"]))
         step_up(actor, request)
         # guard: unscoped-ok: system write under the vendor lock
         row = Expense.objects.create(

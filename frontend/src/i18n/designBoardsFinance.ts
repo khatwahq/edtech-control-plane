@@ -56,6 +56,10 @@ export const FINANCE_LISTS_AR: Record<string, string> = {
   "No invoice matches these filters.": "مفيش فاتورة بالفلاتر دي.",
   "No invoice yet · control": "من غير فاتورة دلوقتي",
   "No invoices yet": "مفيش فواتير لسه",
+  "An invoice is what the client has to pay. A payment is money that has arrived. Link the payment to its invoice to know how much the client still owes.":
+    "الفاتورة = المطلوب من العميل. الدفعة = الفلوس اللي وصلت فعلاً. اربط الدفعة بالفاتورة علشان نعرف الباقي على العميل كام.",
+  "Paid {paid} of {total} · {credited} taken off · {left} left": "اتدفع {paid} من {total} · اتخصم {credited} · الباقي {left}",
+  "Paid {paid} of {total} · {left} left": "اتدفع {paid} من {total} · الباقي {left}",
   "No payment matches this search.": "مفيش دفعة بالبحث ده.",
   "No payment this month": "مفيش دفعات الشهر ده",
   "No payments yet": "مفيش مدفوعات لسه",

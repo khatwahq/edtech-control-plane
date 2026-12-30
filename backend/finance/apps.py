@@ -15,3 +15,10 @@ class FinanceConfig(AppConfig):
     (design/finance.md §5; an import-linter contract)."""
 
     name = "finance"
+
+    def ready(self) -> None:
+        from core import currencies
+
+        from . import books
+
+        currencies.held_by(books.held)

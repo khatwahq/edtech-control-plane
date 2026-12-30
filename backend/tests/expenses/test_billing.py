@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 
 from expenses import billing
 from expenses.models import Expense, Vendor
+from tests.currencies import offer
 
 from .conftest import VENDORS, add_vendor, category, events, sign_in, write
 
@@ -295,6 +296,7 @@ def test_the_cards_give_the_expected_amounts_in_egp_by_the_rate_of_their_own_exp
     first, _ = vendor("A", "2030-01-02", 1, "XXX", "0.5")  # 0.5 rounds up, on its own
     vendor("B", "2030-01-03", 1, "XXX", "0.5")
     vendor("C", "2030-01-04", 1_000, "EGP", "0.5", "XTS")  # EGP counts as it is
+    offer("JPY")  # the panel's own list never takes it: an amount an older row may hold
     vendor("D", "2030-01-05", 1_000, "JPY", "0.3215")  # a currency without decimals
     vendor("E", "2030-01-06", 700, "XXX")  # no rate
     vendor("F", "2030-01-07", 900, "XXX", "3", "XTS")  # a rate, not to EGP

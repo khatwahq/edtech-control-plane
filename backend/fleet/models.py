@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from core.models import BaseModel
@@ -159,6 +160,30 @@ class Client(BaseModel):
 
     def __str__(self) -> str:
         return self.slug
+
+
+# --- the clients that count in the company's totals (docs/design/reports.md §1) ---------------------------------------
+# Trials, our own clients and one marked live without the audited transition stay stored and are in no total.
+COUNTED = Q(kind=Client.Kind.CUSTOMER, stage=Client.Stage.LIVE, went_live_at__isnull=False)
+
+
+def counted_from(client: Client) -> date | None:
+    """The Cairo day from which the client's days count; ``None``: it is not counted at all. ``COUNTED`` for one row."""
+    counted = client.kind == Client.Kind.CUSTOMER and client.stage == Client.Stage.LIVE
+    return timezone.localdate(client.went_live_at) if counted and client.went_live_at else None
+
+
+def in_totals(clients, day: date | None = None):
+    """``clients`` narrowed to those that count, on ``day`` when one is given. Archived ones are the caller's matter."""
+    clients = clients.filter(COUNTED)
+    return clients if day is None else clients.filter(went_live_at__date__lte=day)
+
+
+def counted_days(rows):
+    """``rows`` with a ``client`` and a ``day``, without the days of a counted client before it went live. The rows of a
+    client that is not counted are left as they are: who adds clients up leaves those out first (``in_totals``)."""
+    counted = Q(**{f"client__{name}": value for name, value in COUNTED.children})
+    return rows.exclude(counted & Q(day__lt=TruncDate("client__went_live_at")))
 
 
 class ClientContact(BaseModel):

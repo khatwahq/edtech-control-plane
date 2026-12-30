@@ -261,6 +261,8 @@ def test_a_library_is_created_protected_and_linked(manager, viewer, clock, schoo
         "basic_drm_enabled": "not_reported",
         "player_settings_source": "not_reported",
         "player_settings": "not_reported",
+        "watermark_enabled": "not_reported",
+        "watermark_settings": "not_reported",
     }
     assert body["connected_at"] is None
     assert body["server"]["command"] == (
@@ -459,9 +461,11 @@ def test_a_check_shows_what_differs_and_changes_nothing(manager, clock, school, 
         "basic_drm_enabled": "not_reported",
         "player_settings_source": "not_reported",
         "player_settings": "not_reported",
+        "watermark_enabled": "not_reported",
+        "watermark_settings": "not_reported",
     }
     assert [item["name"] for item in done.settings_found if item["applied"]] == list(SENT)
-    assert [item["group"] for item in done.settings_found] == ["protection"] * 3 + ["drm"] * 2 + ["player"] * 2
+    assert [item["group"] for item in done.settings_found] == ["protection"] * 3 + ["drm"] * 2 + ["player"] * 4
     (event,) = events("video.library_job_finished")
     assert event.details["differs"] == ["require_signed_urls", "allowed_domains", "drm_policy"]
 
@@ -478,6 +482,19 @@ def test_an_apply_sends_the_protection_and_domains_and_never_drm(manager, clock,
     assert states(done.settings_before)["require_signed_urls"] == "differs"
     assert states(done.settings_found)["require_signed_urls"] == "same"
     assert states(done.settings_found)["drm_policy"] == "differs"  # shown, not fixed
+
+
+def test_a_library_set_up_with_the_longer_bar_is_put_right_by_an_apply(manager, clock, school, library):
+    features = PLAYER["player_settings"]["features"] | {"featuresModal": True}
+    older = {**GOOD, "player_settings": PLAYER["player_settings"] | {"features": features}}
+    ask(manager, clock, school, "check", 1)
+    done = work(school, (200, {"data": row(library, **older)}))
+    assert {name for name, state in states(done.settings_found).items() if state == "differs"} == {"player_settings"}
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, (200, {"data": row(library, **older)}), (200, {"data": row(library, **GOOD)}))
+    assert ended(done) == ("done", "") and set(states(done.settings_found).values()) == {"same"}
+    changed = Connection.calls[-1][2]["player_settings"]["features"]
+    assert (changed["featuresModal"], changed["shortcuts"]) == (False, True)
 
 
 def test_an_apply_with_nothing_to_put_right_sends_no_change(manager, clock, school, library):
@@ -590,12 +607,31 @@ def test_an_answer_about_another_library_or_of_another_shape_is_refused(manager,
 # --- the player -----------------------------------------------------------------------------------------------------
 
 
-def test_the_player_never_lets_a_lecture_out_and_keeps_the_watermark():
+def test_the_player_never_lets_a_lecture_out_and_shows_a_short_bar():
     options = PLAYER["player_settings"]["features"]
     off = {name for name, on in options.items() if not on}
-    assert off == {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
-    assert options["watermark"] is True and len(options) == 27  # all of them are named
+    out = {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
+    assert off == out | {"featuresModal", "watermark"} and options["shortcuts"] is True
+    assert len(options) == 27  # all of them are named
     assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
+
+
+def test_the_watermark_is_on_and_small_and_sent_whole(manager, clock, school, library):
+    """The set the platform tested on a real library. A part of it is never sent: it could reset the rest."""
+    whole = {
+        "opacity": 0.38, "font_size": "sm", "color": "#FFFFFF", "move_interval_seconds": 5, "show_ip": False,
+        "show_session_code": False,
+    }  # fmt: skip
+    assert (PLAYER["watermark_enabled"], PLAYER["watermark_settings"]) == (True, whole)
+    cut = {**GOOD, "watermark_settings": {**whole, "font_size": "md", "color": "#ffffff", "of_theirs": "x"}}
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, (200, {"data": row(library, **cut)}), (200, {"data": row(library, **GOOD)}))
+    before = next(item for item in done.settings_before if item["name"] == "watermark_settings")
+    assert before["state"] == "differs" and before["found"] == {**whole, "font_size": "md", "color": "#ffffff"}
+    assert ended(done) == ("done", "") and Connection.calls[1][2]["watermark_settings"] == whole
+    ask(manager, clock, school, "check", 1)
+    off = work(school, (200, {"data": row(library, **{**GOOD, "watermark_enabled": False})}))
+    assert states(off.settings_found)["watermark_enabled"] == "differs"
 
 
 @pytest.mark.parametrize("last", [(422, b"{}"), (500, b""), TimeoutError(), (200, {"data": []}), "answer"])
@@ -680,6 +716,13 @@ def test_a_player_is_compared_by_the_options_the_panel_sets(manager, clock, scho
         {"player_settings": {"features": {"download": 0}}},
         {"player_settings": {"controls": [1]}},
         {"player_settings": {"primary_color": "x" * 65}},
+        {"watermark_enabled": "yes"},
+        {"watermark_settings": []},
+        {"watermark_settings": {"opacity": True}},
+        {"watermark_settings": {"opacity": "0.38"}},
+        {"watermark_settings": {"move_interval_seconds": -1}},
+        {"watermark_settings": {"move_interval_seconds": 1e9}},
+        {"watermark_settings": {"font_size": 5}},
         {"webhook_events": "video.ready"},
         {"webhook_events": ["<b>"]},
         {"webhook_url": 5},

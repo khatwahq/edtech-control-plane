@@ -31,6 +31,7 @@ from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
 from audit import services as audit
+from core.currencies import require_listed
 from notifications import services as alerts
 from notifications.models import Severity, Subject
 from rbac import services as rbac
@@ -1133,6 +1134,10 @@ def set_cost(actor, server: Server, *, changes: dict, version: int | None, reque
         _check_version(version, server.version)
         if server.archived_at is not None:
             raise Conflict("Restore the server before editing it.", "archived")
+        code = changes["cost_currency"]
+        # guard: unscoped-ok: one fact about the locked server, for the currencies list's exception
+        had = bool(code) and ServerCostChange.objects.filter(server=server, currency=code).exists()
+        require_listed(code, "cost_currency", kept=code if had else server.cost_currency)
         fields = _changed(server, changes, COST_FIELDS)
         rbac.require_session(actor, request)
         if not fields:
