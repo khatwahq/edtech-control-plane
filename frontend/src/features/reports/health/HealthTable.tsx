@@ -11,7 +11,7 @@ import { ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import { FILL } from "../kit/tones";
 import type { HealthReport, HealthRow } from "../reportsApi";
-import { counted, countText, DAYS } from "../words";
+import { counted, countText, DAYS, numberWord } from "../words";
 import { daysSince, sinceText, STATE, whyText } from "./words";
 
 const COLS = "minmax(0,1.35fr) minmax(98px,1fr) 74px 74px 74px 74px 62px 74px 78px 106px minmax(0,1.4fr)";
@@ -61,7 +61,7 @@ export function HealthTable({ report }: { report: HealthReport }) {
       table={<ReportTable tall gap={8} label={title} cols={COLS} min={1060} columns={heads.map((head) => ({ key: head, head: fill(head) }))}
         rows={[
           ...report.rows.map((row) => ({ key: row.client.id, tone: row.state === "at_risk" ? "bad" as const : undefined, cells: cells(row) })),
-          ...(report.rows.length > 1 ? [{ key: "total", strong: true, tone: "soft" as const, cells: [fill("Total ({n} measured)", { n: report.measured }), null, <Count value={totals.students} />, <Count value={totals.active_7d} />, <Count value={totals.active_30d} />, null, null, null, <Count value={totals.ai_minutes_30d === null ? null : Math.round(totals.ai_minutes_30d)} />, null, null] }] : []),
+          ...(report.rows.length > 1 ? [{ key: "total", strong: true, tone: "soft" as const, cells: [fill(report.measured === 1 ? "Total (one measured)" : "Total ({n} measured)", { n: numberWord(report.measured, language) }), null, <Count value={totals.students} />, <Count value={totals.active_7d} />, <Count value={totals.active_30d} />, null, null, null, <Count value={totals.ai_minutes_30d === null ? null : Math.round(totals.ai_minutes_30d)} />, null, null] }] : []),
         ]} />} />
   );
 }

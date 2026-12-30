@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -16,6 +16,29 @@ const row = (region: ReturnType<typeof within>, name: string) => [...region.getB
 const table = async (region: ReturnType<typeof within>) => userEvent.click(region.getByRole("radio", { name: "Table" }));
 
 describe("Reports, Operations", () => {
+  it.each([
+    [0, "ولا واحد من 12 سيرفر عليه مراقبة.", null, null, "ولا واحد اتقفل، ولسه مفتوح واحد", "آخر 6 شهور", "0 يوم عليه مراقبة"],
+    [1, "واحد من 12 سيرفر عليه مراقبة.", "سيرفر واحد مش متقاس.", "نوع واحد كمان في الجدول.", "واحد اتقفل، ولسه مفتوح واحد", null, "يوم واحد عليه مراقبة"],
+    [2, "اتنين من 12 سيرفر عليهم مراقبة.", "سيرفرين مش متقاسين.", "نوعين كمان في الجدول.", "اتنين اتقفلوا، ولسه مفتوح اتنين", "آخر شهرين", "يومين عليهم مراقبة"],
+    [3, "3 من 12 سيرفر عليهم مراقبة.", "3 سيرفرات مش متقاسة.", "3 أنواع كمان في الجدول.", "3 اتقفلوا، ولسه مفتوح 3", "آخر 3 شهور", "3 أيام عليها مراقبة"],
+    [11, "11 من 12 سيرفر عليهم مراقبة.", "11 سيرفر مش متقاس.", "11 نوع كمان في الجدول.", "11 اتقفلوا، ولسه مفتوح 11", "آخر 11 شهر", "11 يوم عليه مراقبة"],
+  ])("counts in Arabic: %i", async (n, checked, unmeasured, kinds, closed, months, days) => {
+    const { alerts, deployments, disks, uptime } = OPERATIONS_REPORT;
+    if (alerts.hidden || deployments.hidden) throw new Error("the sample shows both");
+    const times = <T,>(count: number, make: (index: number) => T) => Array.from({ length: count }, (_, index) => make(index));
+    const body: OperationsReport = { ...OPERATIONS_REPORT, servers: 12, measured: n,
+      disks: [disks[0]!, ...times(n, (index) => ({ ...disks.at(-1)!, server: { id: `s${index}`, label: `srv-${index}` } }))],
+      uptime: { ...uptime, rows: [{ ...uptime.rows[0]!, days: times(12, (index) => (index < n ? 10_000 : null)) }] },
+      deployments: { ...deployments, by_month: times(n || 6, (index) => ({ month: `2026-${String(index + 1).padStart(2, "0")}-01`, worked: 1, failed: 0 })) },
+      alerts: { ...alerts, count: n === 0 ? 1 : 2 * n, open: n || 1, by_kind: times(6 + n, (index) => ({ kind: `kind.${index}`, count: 1, open: index === 0 ? 1 : 0 })) } };
+    renderApp("/reports/operations", { ...meWith("servers.view", "deployments.view", "alerts.view"), language: "ar" }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/operations/" ? body : { results: [], count: 0, next: null, previous: null }));
+    const bare = (text: string | null) => (text ?? "").replace(/[\u2066-\u2069]/g, "");
+    await waitFor(() => expect(bare(document.body.textContent)).toContain(checked));
+    for (const text of [unmeasured, kinds, closed, months]) if (text) expect(bare(document.body.textContent)).toContain(text);
+    expect(screen.getAllByRole("img").map((one) => bare(one.getAttribute("aria-label"))).filter((label) => label.startsWith(`${days}.`))).toHaveLength(1);
+  });
+
   it("shows the uptime, the deployments, the alerts and the newest version", async () => {
     open();
     expect(await kpi("Servers up")).toHaveTextContent("99.92%Down for 35 minutes in this period");
@@ -84,7 +107,7 @@ describe("Reports, Operations", () => {
   it("names the server past the limit and the next one to reach it", async () => {
     open();
     const disks = await card("Which server runs out of space first?");
-    expect(disks.getByText("srv-sample-12 is at 86%, past the limit of 80%. srv-bluebird passes 80% in about 21 days.")).toBeVisible();
+    expect(await screen.findByRole("region", { name: "Which server runs out of space first?" })).toHaveTextContent("srv-sample-12 is at 86%, past the limit of 80%. srv-bluebird passes 80% in about 21 days.");
     expect(disks.getByText("1 server not measured.")).toBeVisible();
     await table(disks);
     expect(row(disks, "srv-sample-15")).toEqual(["srv-sample-15", "22%", "Too few days to say"]);

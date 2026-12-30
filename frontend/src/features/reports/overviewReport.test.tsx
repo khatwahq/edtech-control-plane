@@ -24,7 +24,7 @@ describe("Reports, Overview", () => {
     expect(await kpi("Late")).toHaveTextContent("EGP 1,8501 invoice, 13 days late");
     expect(await kpi("Net profit")).toHaveTextContent("EGP 24,164");
     expect(await kpi("Khatwa AI margin")).toHaveTextContent("73%Cost $257 of $950 revenue");
-    expect(await kpi("Live clients")).toHaveTextContent("119 sent a report today");
+    expect(await kpi("Live clients")).toHaveTextContent("119 clients sent a report today");
     expect(await kpi("Students, active in 30 days")).toHaveTextContent(/4,655.*7%.*vs November.*of 7,940/);
   });
 
@@ -114,6 +114,31 @@ describe("Reports, Overview", () => {
     expect(await text()).toMatch(alone);
   });
 
+  it.each([
+    [0, "محدش بعت تقرير النهارده", null, null, null],
+    [1, "عميل واحد بعت تقرير النهارده", null, null, "عميل واحد بس دفع في الشهور دي."],
+    [2, "عميلين بعتوا تقرير النهارده", "فاتورتين متأخرين، الأقدم من 13 يوم", null, "عميلين دفعوا في الشهور دي."],
+    [3, "3 عملاء بعتوا تقرير النهارده", "3 فواتير متأخرة، الأقدم من 13 يوم", ["، وواحدة كمان", "، وواحد كمان"], "3 عملاء دفعوا في الشهور دي."],
+    [4, "4 عملاء بعتوا تقرير النهارده", "4 فواتير متأخرة، الأقدم من 13 يوم", ["، واتنين كمان", "، واتنين كمان"], null],
+    [5, "5 عملاء بعتوا تقرير النهارده", "5 فواتير متأخرة، الأقدم من 13 يوم", ["، وكمان 3 غيرهم", "، وكمان 3 غيرهم"], null],
+    [11, "11 عميل بعتوا تقرير النهارده", "11 فاتورة متأخرة، الأقدم من 13 يوم", ["، وكمان 9 غيرهم", "، وكمان 9 غيرهم"], null],
+    [13, "13 عميل بعتوا تقرير النهارده", "13 فاتورة متأخرة، الأقدم من 13 يوم", ["، وكمان 11 غيرهم", "، وكمان 11 غيرهم"], null],
+  ] as const)("counts in Arabic: %i", async (n, sent, late, more, paid) => {
+    const who = (index: number) => ({ id: `n${index}`, name: `Client ${index}` });
+    const some = Array.from({ length: Math.min(n, 5) }, (_, index) => index);
+    const items: AttentionItem[] = n < 2 ? [] : [
+      { code: "invoice_late", count: n, rows: some.map((index) => ({ ...OVERVIEW_MONEY.owed.latest[0]!, client: who(index), days: 13, invoice: `INV-000${index}` })) },
+      { code: "losing_students", count: n, rows: some.map((index) => ({ client: who(index), growth_bp: -2000 })) }];
+    renderApp("/reports/overview", { ...meWith(...ALL), language: "ar" }, (_request, url) => Response.json(url.pathname === "/api/reports/overview/" ? {
+      ...OVERVIEW_REPORT, ...attention(...items), clients: { ...OVERVIEW_REPORT.clients, reported_today: n },
+      money: { ...OVERVIEW_MONEY, by_client: { rows: some.map((index) => ({ client: who(index), amount_minor: 1000, share_bp: 100 })), others: { clients: 0, amount_minor: 0 }, top_share_bp: null } },
+    } : { results: [], count: 0, next: null, previous: null }));
+    expect((await kpi("عملاء لايف")).textContent!.replace(/[\u2066-\u2069]/g, "")).toBe(`عملاء لايف11${sent}`);
+    const page = document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+    for (const text of [late, ...(more ?? []), paid]) if (text) expect(page).toContain(text);
+    if (n >= 2) expect(screen.getAllByText(/^INV-000\d$/).map((one) => one.className)).toEqual(["whitespace-nowrap", "whitespace-nowrap"]);
+  });
+
   it("lists what needs a person, each with the page where it is dealt with", async () => {
     open();
     const needs = await card("Needs you");
@@ -190,7 +215,7 @@ describe("Reports, Overview", () => {
     const late = OVERVIEW_REPORT.attention.items.find((item) => item.code === "invoice_late")!;
     const [one] = late.rows as Extract<AttentionItem, { code: "invoice_late" }>["rows"];
     open(attention({ code: "invoice_late", count: 21, rows: [{ ...one!, invoice: "INV-1" }, { ...one!, invoice: "INV-2" }] }));
-    expect((await card("Needs you")).getByText(/· INV-1 · .*· INV-2 · .*and 19 more/)).toBeVisible();
+    expect((await card("Needs you")).getByRole("listitem")).toHaveTextContent(/· INV-1 · .*· INV-2 · .*and 19 more/);
   });
 
   it("answers its questions in the lines under the titles", async () => {

@@ -15,6 +15,9 @@ import { counted, countText, DAYS, percentOf, SERVERS } from "../words";
 
 const mono = (text: string) => <span className="font-mono">{text}</span>;
 type Disk = OperationsReport["disks"][number];
+const NOT_MEASURED: Parameters<typeof counted>[2] = {
+  en: ["server not measured.", "servers not measured."], ar: ["سيرفر واحد مش متقاس.", "سيرفرين مش متقاسين.", "سيرفرات مش متقاسة.", "سيرفر مش متقاس."],
+};
 const SHOWN = 8;
 const SOON_DAYS = 90; // a disk that passes the limit later than this is no warning yet
 
@@ -32,7 +35,7 @@ export function DisksCard({ disks }: { disks: Disk[] }) {
     : fill("{servers} are past the limit of {limit}, the fullest is {server} at {p}.", { servers: counted(passed.length, language, SERVERS), limit, server: passed[0]!.server.label, p: percentOf(passed[0]!.used_bp) });
   const then = next ? fill("{server} passes {limit} in about {days}.", { server: next.server.label, limit, days: counted(next.forecast.days!, language, DAYS) }) : "";
   const missing = disks.length - known.length;
-  const foot = [known.length > SHOWN ? fill("The {n} fullest are drawn. The table has them all.", { n: SHOWN }) : "", missing > 0 ? fill("{servers} not measured.", { servers: counted(missing, language, SERVERS) }) : ""].filter(Boolean).join(" ");
+  const foot = [known.length > SHOWN ? fill("The {n} fullest are drawn. The table has them all.", { n: SHOWN }) : "", missing > 0 ? counted(missing, language, NOT_MEASURED) : ""].filter(Boolean).join(" ");
   const when = ({ status, days }: Disk["forecast"]) => status === "passed" ? <span className="text-bad">{fill("Already past it")}</span> : status === "growing" && days !== null ? <span className="text-warn-text">{fill("In about {days}", { days: counted(days, language, DAYS) })}</span> : status === "not_growing" ? fill("Not growing") : fill("Too few days to say");
   return (
     <ReportCard title={title} sub={[over, then].filter(Boolean).join(" ") || fill("No disk is on its way to {limit}.", { limit })} foot={foot || undefined}

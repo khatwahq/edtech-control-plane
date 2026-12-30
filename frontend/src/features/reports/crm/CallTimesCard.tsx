@@ -9,8 +9,10 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { CrmActivityReport } from "../reportsApi";
-import { percentOf } from "../words";
+import { counted, percentOf } from "../words";
 import { dayOfWeekday, hourText, WEEK_ORDER } from "./words";
+
+const CALLS: Parameters<typeof counted>[2] = { en: ["call", "calls"], ar: ["مكالمة واحدة", "مكالمتين", "مكالمات", "مكالمة"] };
 
 /** Five strengths of blue, the weakest share to the strongest. Each keeps its own ink readable, in both themes. */
 const STRENGTH = [
@@ -51,7 +53,7 @@ export function CallTimesCard({ report }: { report: CrmActivityReport }) {
                   {hours.map((hour) => {
                     const one = at(day, hour);
                     const bp = one?.answered_bp ?? null;
-                    const said = `${dayName(day)}, ${hourText(hour, language)}: ${bp !== null ? fill("{p} of {n} calls answered", { p: percentOf(bp), n: one!.calls }) : one ? fill("{n} calls, too few to say", { n: one.calls }) : fill("no call")}`;
+                    const said = `${dayName(day)}, ${hourText(hour, language)}: ${bp !== null ? fill("{p} of {calls} answered", { p: percentOf(bp), calls: counted(one!.calls, language, CALLS) }) : one ? fill("{calls}, too few to say", { calls: counted(one.calls, language, CALLS) }) : fill("no call")}`;
                     return <Tooltip key={hour} content={said}><span role="img" aria-label={said} className={cn("flex h-6 items-center justify-center rounded text-[11px]", bp === null ? "border border-dashed border-line-panel" : strength(bp))}>{bp !== null && <bdi dir="ltr" className="font-mono">{percentOf(bp)}</bdi>}</span></Tooltip>;
                   })}
                 </Fragment>
