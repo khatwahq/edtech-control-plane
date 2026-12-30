@@ -44,6 +44,13 @@ describe("RolesPage", () => {
     for (const one of owner.getAllByRole("switch")) expect(one).toBeDisabled();
   });
 
+  it.each([["en", "Members", "Permissions"], ["ar", "أعضاء", "صلاحيات"]] as const)("in %s, each role's two numbers say what they count", async (language, members, permissions) => {
+    renderApp("/roles", { ...MANAGER, language }, serve().handler);
+    const row = within(await screen.findByRole("button", { name: /^Reader/ }));
+    expect(row.getByText(members).parentElement).toHaveTextContent(`2${members}`);
+    expect(row.getByText(permissions).parentElement).toHaveTextContent(`1${permissions}`);
+  });
+
   it("sends the version it opened; a stale save shows the role as it is now with the person's edit kept", async () => {
     const user = userEvent.setup();
     const current = { ...READER, version: 2, permissions: [...READER.permissions, grant("sessions.revoke_any")] };

@@ -82,7 +82,11 @@ export function RolesPage() {
                           {one.is_system && <span className="text-[12px] text-t3">{fill("System role · read only")}</span>}
                           <span className="sr-only">{`${holders} · ${count}`}</span>
                         </span>
-                        <span aria-hidden="true" className="flex flex-none items-center gap-2.5 text-[13px]"><span title={holders}><Mono className="text-t1">{one.holders}</Mono></span><span title={count}><Mono className="text-t3">{one.permissions.length}</Mono></span></span>
+                        <span aria-hidden="true" className="flex flex-none items-center gap-3 text-[13px]">
+                          {([["Members · section", holders, one.holders], ["Permissions · section", count, one.permissions.length]] as const).map(([label, title, n]) => (
+                            <span key={label} title={title} className="flex flex-col items-center gap-0.5"><Mono className="text-t1">{n}</Mono><span className="text-[11.5px] text-t3">{fill(label)}</span></span>
+                          ))}
+                        </span>
                       </Button>
                     </li>
                   );
