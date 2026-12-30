@@ -299,24 +299,27 @@ class ActivityKind(models.TextChoices):
     REOPENED = "reopened"
     CONVERTED = "converted"
     ERASED = "erased"
+    REVEALED = "revealed"  # a contact was shown in clear; ``outcome`` is which one
 
 
 PEOPLE_KINDS = ("call", "whatsapp", "meeting", "demo", "note")
 CONTACT_KINDS = ("call", "whatsapp", "meeting", "demo")  # someone was in touch with the lead; a note is not that
-SYSTEM_KINDS = ("created", "stage_changed", "assigned", "lost", "reopened", "converted", "erased")
-# the fixed outcomes of each kind a person logs (§2.3); a note and the system kinds have none
+SYSTEM_KINDS = ("created", "stage_changed", "assigned", "lost", "reopened", "converted", "erased", "revealed")
+# the fixed outcomes of each kind a person logs (§2.3): its own, and how the lead took it (the last three words of each
+# but the call's "wrong_number"); a note and the system kinds have none
 OUTCOMES: dict[str, tuple[str, ...]] = {
-    "call": ("answered", "no_answer", "busy", "wrong_number"),
-    "whatsapp": ("replied", "no_reply", "sent"),
-    "meeting": ("held", "no_show", "rescheduled", "cancelled"),
-    "demo": ("held", "no_show", "rescheduled", "cancelled"),
+    "call": ("answered", "no_answer", "busy", "call_back_later", "interested", "not_interested", "wrong_number"),
+    "whatsapp": ("replied", "no_reply", "sent", "call_back_later", "interested", "not_interested"),
+    "meeting": ("held", "no_show", "rescheduled", "cancelled", "call_back_later", "interested", "not_interested"),
+    "demo": ("held", "no_show", "rescheduled", "cancelled", "call_back_later", "interested", "not_interested"),
 }
 TIMED_KINDS = ("call", "meeting", "demo")  # the kinds that may carry a duration
 BODY_MAX = 2000
 
 
 def _outcomes_valid() -> Q:
-    condition = Q(kind__in=["note", *SYSTEM_KINDS], outcome="")
+    condition = Q(kind__in=["note", *(kind for kind in SYSTEM_KINDS if kind != "revealed")], outcome="")
+    condition |= Q(kind="revealed", outcome__in=list(CONTACT_FIELDS))
     for kind, outcomes in OUTCOMES.items():
         condition |= Q(kind=kind, outcome__in=list(outcomes))
     return condition
