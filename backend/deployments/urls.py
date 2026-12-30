@@ -26,6 +26,7 @@ urlpatterns = [
     path("clients/<uuid:pk>/suspension/", views.ClientSuspensionView.as_view(), name="client-suspension"),
     # GAP 4, prepare a new server (Owners only): no route returns a private key, stdin or an unscrubbed line
     path("servers/<uuid:pk>/prepare/", prepare_views.PrepareView.as_view(), name="server-prepare"),
+    path("servers/<uuid:pk>/prepare/keys/", prepare_views.KeysView.as_view(), name="server-prepare-keys"),
     path(
         "servers/<uuid:pk>/prepare/<uuid:prepare_pk>/confirm-host-key/",
         prepare_views.ConfirmHostKeyView.as_view(),
