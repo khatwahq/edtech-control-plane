@@ -145,7 +145,7 @@ the kinds that could not be looked at, so that an empty list is not read as "all
 
 ## 7. Sales (Screen 80), `GET /api/reports/sales/`
 
-Needs a CRM read permission; with scope `own` it is the report of the reader's own leads, and `scope` says so. There is no client filter: a
+Needs a CRM read permission; with scope `own` it is the report of the reader's own leads, and `scope` says so. Of `crm.view` and `crm.manage` the one with the wider scope decides. The leads are added up in the database, not read one by one. There is no client filter: a
 lead is not a client.
 
 Two sets, never mixed. **Came in**: the leads added in the period, followed to where they are now. **Ended**: the leads won or lost in the
@@ -174,7 +174,7 @@ per lead or per client. Both need a field first.
 
 ## 8. CRM activity (Screen 84), `GET /api/reports/crm-activity/`
 
-Needs a CRM read permission. With scope `own` it counts what was done on the reader's own leads, and `scope` says so. No client filter.
+Needs a CRM read permission. With scope `own` it counts what was done on the reader's own leads, and `scope` says so. The wider permission decides, as on the Sales page. No client filter.
 
 A **contact** is a logged call, WhatsApp, meeting or demo; a note is none. A call **reached** the lead unless it ended in no answer, busy or a
 wrong number.
