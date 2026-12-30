@@ -307,8 +307,9 @@ def _subjects(found: list[tuple[str, int, int]], came: int) -> dict:
 def _sources(user, leads, came, names: dict, to_win: list[tuple[str | None, float]]) -> dict:
     """Each source's leads that came in, how they went, and what the clients they became have paid **so far**: only for
     a reader of the revenue, else ``collected`` is hidden."""
-    paid, found = _paid(user), leads.sources(came)
-    clients = [] if paid is None else leads.won_clients(came)
+    found, clients = leads.sources(came), leads.won_clients(came) if _may_see_paid(user) else None
+    paid = None if clients is None else finance.money_from(user, {pk for _, pk in clients}, finance.cairo_today())
+    clients = clients or []
 
     def figures(held: list, days: list[float], ids: list) -> dict:
         count, won, demos = (sum(row[place] for row in held) for place in (1, 2, 3))
@@ -341,16 +342,10 @@ def _sources(user, leads, came, names: dict, to_win: list[tuple[str | None, floa
     return {"collected": {"hidden": paid is None}, "rows": rows, "total": total}
 
 
-def _paid(user) -> dict | None:
-    """``{client id: what was collected from it, ever}``; ``None`` when the caller may not see it."""
+def _may_see_paid(user) -> bool:
+    """Whether what the won clients paid may be shown."""
     held = rbac.effective_permissions(user)
-    if any(held.get(name) != "all" for name in ("finance.revenue", "clients.business_metrics")):
-        return None
-    found: dict = defaultdict(list)
-    if (first := finance.first_money_day(user)) is not None:
-        for row in finance.money_in_egp(user, first, finance.cairo_today()):
-            found[row.client_id].append(row)
-    return dict(found)
+    return all(held.get(name) == "all" for name in ("finance.revenue", "clients.business_metrics"))
 
 
 def week(user, first: date, last: date) -> dict:

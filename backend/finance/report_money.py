@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 
-from django.db.models import Max, Min
+from django.db.models import Case, F, Max, Min, Sum, When
 
 from core.periods import month_of
 
@@ -106,6 +106,30 @@ def received(user, first: date, last: date, client_id=None) -> list[Money]:
             Money(client, day, currency, signed, rates.egp(signed, currency, day, own), _kind(service, purpose))
         )
     return found
+
+
+def received_from(user, clients, last: date) -> dict:
+    """``{client id: money rows}``: all that these clients paid up to ``last``. What came in EGP is one row a client,
+    added up by the database; any other payment is its own row, because each is turned into EGP and rounded alone."""
+    from .services import money_received
+
+    rows = money_received(user).filter(client_id__in=clients, received_on__lte=last).order_by()
+    found: dict = defaultdict(list)
+    signed = Case(When(kind=Payment.Kind.REFUND, then=-F("amount_minor")), default=F("amount_minor"))
+    egp = rows.filter(currency=PAYMENT_FX_CURRENCY).values("client_id")
+    for row in egp.annotate(total=Sum(signed), day=Max("received_on")):
+        total = int(row["total"])
+        found[row["client_id"]].append(Money(row["client_id"], row["day"], PAYMENT_FX_CURRENCY, total, total))
+    others = rows.exclude(currency=PAYMENT_FX_CURRENCY)
+    first = others.aggregate(day=Min("received_on"))["day"]
+    if first is not None:
+        rates = _Rates(user, first, last)
+        for client, day, currency, amount, kind, own in others.values_list(
+            "client_id", "received_on", "currency", "amount_minor", "kind", "fx_rate"
+        ):
+            amount = -amount if kind == Payment.Kind.REFUND else amount
+            found[client].append(Money(client, day, currency, amount, rates.egp(amount, currency, day, own)))
+    return dict(found)
 
 
 def billed(user, first: date, last: date, client_id=None) -> list[Money]:

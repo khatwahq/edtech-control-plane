@@ -34,6 +34,16 @@ _email = EmailValidator()
 # in written text: an address; and 7 digits or more (Arabic ones too) with what people type between them, every dash
 # and a comma right between two digits included, but no date and no amount written in thousands (1,250,000)
 _ADDRESS_IN_TEXT = re.compile(r"[^\s@<>(),;:]+@[^\s@<>(),;:]+")
+# an address written to be read by people only: "name [at] site [dot] com", "name at site dot com", or in Arabic.
+# Without brackets "at" is a plain word, so there the dot must be spelled out too
+_AT, _DOT = r"(?:at|آت|أت|ات)", r"(?:dot|دوت|نقطة|نقطه)"
+_OPEN, _CLOSE = r"\s{0,3}[\[({<]\s{0,3}", r"\s{0,3}[\])}>]\s{0,3}"
+_SPELLED_DOT = rf"(?:{_OPEN}{_DOT}{_CLOSE}|\s{{1,3}}{_DOT}\s{{1,3}})"
+_SPELLED_ADDRESS = re.compile(
+    rf"(?<![\w.+-])[\w.+-]+(?:{_OPEN}{_AT}{_CLOSE}[\w-]+(?:(?:{_SPELLED_DOT}|\.)[\w-]+)*"
+    rf"|\s{{1,3}}{_AT}\s{{1,3}}[\w-]+(?:{_SPELLED_DOT}[\w-]+)+)",
+    re.IGNORECASE,
+)
 _NUMBER_IN_TEXT = re.compile(
     r"(?P<keep>(?:(?:19|20)\d\d([-/.])\d\d?\2\d\d?|\d\d?([-/.])\d\d?\3(?:19|20)\d\d)(?![-/.]?\d)"
     r"|(?<!\d)[1-9\u0661-\u0669]\d{0,2}(?:[,\u066c]\d{3})+(?![,\u066c]?\d))"
@@ -140,7 +150,8 @@ def mask(field: str, value: str | None) -> str | None:
 
 
 def hide_in_text(text: str) -> str:
-    """``text`` with every phone number and email address in it replaced by ``•••``: for a list of many leads, where a
-    contact somebody typed into a note would be read outside the reveal, its budget and its audit event."""
-    text = _ADDRESS_IN_TEXT.sub(MASK * 3, text)
+    """``text`` with every phone number and email address in it, one spelled out ("name [at] site") too, replaced by
+    ``•••``: for a list of many leads, where a contact somebody typed into a note would be read outside the reveal, its
+    budget and its audit event."""
+    text = _SPELLED_ADDRESS.sub(MASK * 3, _ADDRESS_IN_TEXT.sub(MASK * 3, text))
     return _NUMBER_IN_TEXT.sub(lambda found: found.group("keep") or MASK * 3, text)
