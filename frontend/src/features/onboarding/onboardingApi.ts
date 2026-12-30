@@ -82,7 +82,7 @@ export interface OnboardingSummary {
 export interface RecoveryServer {
   server: string;
   label: string;
-  /** When Prepare added the key to it; null before that. */
+  /** When Prepare added the key to it. Null before that, and for a server prepared with no key or an older one. */
   sealed_at: string | null;
   /** When the panel got the server's locked copy; null as long as it has none, which is no fault. */
   stored_at: string | null;
@@ -98,7 +98,10 @@ export interface OnboardingDetail extends OnboardingSummary {
   brand_request: { enabled: boolean; reason: string };
   /** The company recovery key's public side, one for every client; null when none is set. Absent from an older server. */
   recovery_key?: { fingerprint: string } | null;
-  /** Absent from an older server. */
+  /**
+   * Empty says nothing about the servers: also for someone who may not see them, and while no key is set. Absent from an
+   * older server.
+   */
   recovery_servers?: RecoveryServer[];
   /** The surfaces the preview draws on, as the contrast check uses them. */
   preview: { light_surface: string; dark_surface: string; header_text: string };
