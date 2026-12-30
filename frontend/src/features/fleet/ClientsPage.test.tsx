@@ -43,6 +43,14 @@ const openClient = (user: ReturnType<typeof userEvent.setup>) => openClientHub(u
 /** Opens the client's page on its People tab. */
 const openContacts = (user: ReturnType<typeof userEvent.setup>) => openClientHub(user, /^People/);
 
+it.each([[5, "1–1 من 5 عملاء"], [14, "1–1 من 14 عميل"]])("the footer counts %i clients in Arabic", async (count, text) => {
+  renderApp("/clients", { ...VIEW, language: "ar" as const }, serve(async (request, url) => {
+    if (url.pathname !== "/api/clients/summary/") return undefined;
+    return Response.json({ ...await (await serve()(request, url))!.json() as object, count });
+  }));
+  expect(await screen.findByText(text)).toBeVisible();
+});
+
 describe("Clients page: gating", () => {
   it("without a clients permission: no link and no data, even on a direct URL", async () => {
     const { fetch } = renderApp("/clients", meWith("servers.view"), serve());
