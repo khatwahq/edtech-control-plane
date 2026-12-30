@@ -23,7 +23,7 @@ export function DeploymentsFrame({ current, count, action, children }: { current
         {count !== undefined && <span dir="ltr" className="font-mono text-[14px] tabular-nums text-t3">{count}</span>}
         {action && <span className="ms-auto">{action}</span>}
       </div>
-      <nav aria-label={tx("Deployments and releases")} className="flex border-b border-line">
+      <nav aria-label={tx("Deployments and releases · section")} className="flex border-b border-line">
         {TABS.filter((tab) => tab.readers.every((keys) => keys.some((key) => hasPermission(me, key)))).map((tab) => (
           <Link key={tab.id} to={tab.to} aria-current={tab.id === current ? "page" : undefined}
             className={cn("-mb-px me-[22px] inline-flex h-10 items-center border-b-2 text-[13.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ar:text-[14px]", tab.id === current ? "border-primary font-semibold text-t1" : "border-transparent font-medium text-t3 hover:text-t1")}>

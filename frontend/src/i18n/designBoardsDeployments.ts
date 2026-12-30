@@ -1,9 +1,9 @@
 /** Arabic of the Deployments and Releases pages (Screens 23, 35 and 45). The English text is the key, as in BOARD_AR. */
 export const DEPLOYMENTS_AR: Record<string, string> = {
-  "Deployments and releases": "النشر والإصدارات",
+  "Deployments and releases · section": "النشر والإصدارات",
   "New deployment": "نشر جديد",
   "Choose a client": "اختار عميل",
-  "Could not load this client": "ما قدرناش نحمّل العميل ده",
+  "Could not load this client": "مقدرناش نحمّل العميل ده",
   "We could not load releases and history": "ما قدرناش نحمّل الإصدارات والسجل",
   "Nothing was changed on any server. Deploy is paused until this loads.": "مفيش حاجة اتغيّرت على أي سيرفر. النشر واقف لحد ما ده يتحمّل.",
   "Loading releases…": "بنحمّل الإصدارات…",
@@ -104,7 +104,7 @@ export const DEPLOYMENTS_AR: Record<string, string> = {
   "Waiting for an Owner": "مستني مالك",
   "Accepted": "اتقبل",
   "Accepted · state": "اتقبل",
-  "Superseded": "جه بعده أحدث",
+  "Superseded · state": "جه بعده أحدث",
   "Website": "الموقع",
   "Dashboard": "لوحة التحكم",
   "becomes": "بقى",
@@ -164,7 +164,7 @@ export const DEPLOYMENTS_AR: Record<string, string> = {
   // one deployment (Screens 24 and 25)
   "Deploy · state": "نشر",
   "Deploying": "بينشر",
-  "Deployment": "نشر",
+  "Deployment · section": "نشر",
   "All deployments": "سجل النشر",
   "Could not load this deployment": "ما قدرناش نحمّل النشر ده",
   "Loading the deployment": "بنحمّل النشر",
