@@ -2123,11 +2123,15 @@ read or written.
   only the client's own sites may show videos (the domain, `www.` and `dashboard.`). The whole list is read first: a
   library of that name stops the job (`library_exists`) for a person to decide, and so does a list that cannot be read
   to its end. A lost or unreadable answer to the create is `unknown`, and is never sent again by itself.
-- **The player.** The same for every client: download, screenshots and picture in picture are off, because the
-  student's watermark is not on what they give out, and the colour is a neutral grey (the client's site gives each
-  player the client's own colour). A create has no field for it, so a change follows at once. If that change fails, the
-  library is linked all the same and the job ends `created_not_set_up`; an apply repairs it. The whole player is sent
-  each time: a part of it could reset the rest.
+- **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
+  and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
+  on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on. The colour is the client's main brand
+  colour (its last merged brand edit, else the wizard's finished Brand step), in the nearest shade that can be seen on
+  the player's dark bar: the same rule as the platform's own players. A client with no finished brand in the panel gets
+  a neutral grey. A job keeps the colour it was asked with. After a brand change a check shows the difference and an
+  apply puts it right; nothing is sent by itself. A create has no field for the player, so a change follows at once. If
+  that change fails, the library is linked all the same and the job ends `created_not_set_up`; an apply repairs it. The
+  whole player is sent each time: a part of it could reset the rest.
 - **The two secrets the service does not give by API** (the library's API key and the webhook's secret) are typed once
   by a person on the client's server, by a script of the platform. They never pass through the panel, which shows only
   the line to run (`server.command`), with the library's id and the client's sites in it.
@@ -2137,6 +2141,8 @@ read or written.
 - **Apply.** It reads first, then sends signed links, the domains and the player, and nothing when they are right already. A
   DRM difference is shown and never fixed, because DRM costs money; if the answer shows that DRM changed all the same,
   the job fails with `drm_changed`. A setting that the answer does not hold is `not_reported`.
+  What the change did is judged first: `test_not_sent` is the reason only when the change itself is right, and
+  `test_sent` says it in either case.
 - **Each check runs again** when the ssh-worker takes the job: the switches, the person's permission, the client, its
   slug, its domains and its link. While a job is active, the library is not linked or unlinked by hand.
 - **Audit and alert.** `video.library_job_requested`, `video.library_job_finished`, and for a created library the same

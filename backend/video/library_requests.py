@@ -75,6 +75,7 @@ def request_job(actor, client_id, *, action: str, version: int | None, request=N
             requested_by=actor,
             name=client.slug,
             domains=domains,
+            colour=library_jobs.colour_of(client),
             library_uuid=before.library.library_uuid if before.library else None,
             deadline=timezone.now() + library_jobs.QUEUE_LIMIT,
         )

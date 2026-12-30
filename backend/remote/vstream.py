@@ -158,7 +158,7 @@ def _is_event(value) -> bool:
 
 def _player(value) -> dict:
     """The options the panel sets, and no other: a logo's address or a new option is not its business."""
-    wanted = video.library_jobs.player()["player_settings"]
+    wanted = video.library_jobs.player("")["player_settings"]
     if not isinstance(value, dict) or not isinstance(value.get("features", {}), dict):
         raise ValueError("player")
     found = {}
