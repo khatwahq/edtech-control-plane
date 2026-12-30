@@ -684,7 +684,7 @@ def test_the_step_up_must_have_been_fresh_when_the_request_was_made(requester, k
 def test_every_key_is_in_the_catalog_and_released(requester, key):
     client = make_client()
     assert _refusal(make_request(requester, client, [A, "no_such_feature"])) == "set_unknown_feature"
-    assert _refusal(make_request(requester, client, [A, "ai_speaking", "exams"])) == "set_unreleased_feature"
+    assert _refusal(make_request(requester, client, [A, "vstream_video", "lecture_studio"])) == "set_unreleased_feature"
 
 
 def test_archived_and_held_are_refused(requester, key):

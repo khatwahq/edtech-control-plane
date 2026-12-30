@@ -441,7 +441,7 @@ older version of a package and the per-client re-apply; the Packages page and th
   came from, and a bulk re-apply (one step-up, purpose `features.bulk_apply`, §3.3) can be added.
 - **Chosen as the most restrictive option, for the owner to confirm**: only holders of `features.manage` read
   packages (no read-only view for other roles); choosing a client's package also needs a client reader; a package may
-  hold only released, non-control keys (no `suspended_mode`, no unreleased key such as `ai_speaking`); an empty set is
+  hold only released, non-control keys (no `suspended_mode`, no unreleased key such as `vstream_video`); an empty set is
   refused; a package that a client is meant to have cannot be archived; core keys are forced into every package, but
   no catalog key is core today (§3.8 item 2 keeps the core outside the catalog).
 
