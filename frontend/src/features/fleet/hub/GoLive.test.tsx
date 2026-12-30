@@ -389,7 +389,7 @@ describe("Go live: the demo data", () => {
     renderApp("/clients/c1", { ...ME("clients.go_live"), language }, serveRun({}, 0, { ...STATE(true), demo_data_removed, demo_purge: purge }).handler);
     await userEvent.setup().click(await screen.findByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }));
     const alert = await screen.findByRole("alert");
-    const plain = (node: Element) => node.textContent!.replace(/[\u2066-\u2069]/g, "");
+    const plain = (node: Element) => node.textContent!.replace(/[\u2066-\u2069\u200f\u2060]/g, "");
     return { headline: plain(alert.querySelector("p")!), rows: within(alert).queryAllByRole("listitem").map(plain) };
   }
 
@@ -419,6 +419,47 @@ describe("Go live: the demo data", () => {
     expect(await failure("en", code, [...servers], overall)).toEqual({ headline: `${STOPPED.en} ${en}`, rows: enRows });
     cleanup();
     expect(await failure("ar", code, [...servers], overall)).toEqual({ headline: `${STOPPED.ar} ${ar}`, rows: arRows });
+  });
+
+  const HALF = [ROW("srv-a", { state: "done", marked_live: "yes" }), ROW("srv-b", { failure_code: "unreachable", marked_live: "no" })];
+  it.each([
+    ["one of two is live", HALF, "Servers live: 1 of 2. The client stays in UAT until the rest are live too. Press “Continue” to finish: a live server is not changed again.", ["srv-aMarked live", "srv-bThe server could not be reached."],
+      "السيرفرات اللي بقت لايف: 1 من 2. العميل هيفضل في UAT لحد ما الباقي يبقى لايف. دوس «كمّل» علشان تخلّص: السيرفر اللي بقى لايف مش هيتغيّر تاني.", ["srv-aبقى لايف", "srv-bمقدرناش نوصل للسيرفر."]],
+    ["both are live, the client is not", [HALF[0]!, ROW("srv-b", { state: "done", marked_live: "yes" })], "All of its servers are live, but the client is still in UAT. Press “Continue” to finish.", ["srv-aMarked live", "srv-bMarked live"],
+      "كل سيرفراته بقت لايف، بس العميل لسه في UAT. دوس «كمّل» علشان تخلّص.", ["srv-aبقى لايف", "srv-bبقى لايف"]],
+    ["live since an earlier attempt, though this one stopped before its turn", [ROW("srv-a", { failure_code: "aborted", marked_live: "yes" }), HALF[1]!], "Servers live: 1 of 2.", ["srv-aMarked live", "srv-bThe server could not be reached."],
+      "السيرفرات اللي بقت لايف: 1 من 2.", ["srv-aبقى لايف", "srv-bمقدرناش نوصل للسيرفر."]],
+    ["nobody knows whether one is live", [ROW("srv-a", { failure_code: "lost", marked_live: "maybe" }), HALF[1]!], `${STOPPED.en} Not sure yet whether these are live: srv-a.`, ["srv-aThe SSH session with this server was lost. Asking for go-live again checks it first.", "srv-bThe server could not be reached."],
+      `${STOPPED.ar} لسه مش مؤكد إذا كانت دي بقت لايف: srv-a.`, ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bمقدرناش نوصل للسيرفر."]],
+  ])("half done: %s, and the button continues", async (_case, servers, en, enRows, ar, arRows) => {
+    const first = await failure("en", "unreachable", servers, "yes");
+    expect(first.headline.startsWith(en)).toBe(true);
+    expect(first.rows).toEqual(enRows);
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled(); // the slug and the sign-off are asked again
+    cleanup();
+    const second = await failure("ar", "unreachable", servers, "yes");
+    expect(second.headline.startsWith(ar)).toBe(true);
+    expect(second.rows).toEqual(arRows);
+    expect(screen.getByRole("button", { name: "كمّل" })).toBeDisabled();
+  });
+
+  it("a server's name in the sentence does not break at its hyphens", async () => {
+    await failure("ar", "unreachable", HALF.map((row) => ({ ...row, deleted: { "courses.course": 1 }, backup_id: "b" })), "yes");
+    expect(screen.getByRole("alert").querySelector("p")!.textContent).toContain("\u200f\u2068srv\u2060-\u2060a\u2069، \u2068srv\u2060-\u2060b\u2069");
+  });
+
+  it.each([["the panel does not say it", {}], ["it is certain that none is", { marked_live: "no" }]])("a server that is done is not called live when %s", async (_case, said) => {
+    const { headline, rows } = await failure("en", "servers_changed", [ROW("srv-a", { state: "done", ...said }), ROW("srv-b", { failure_code: "unreachable", ...said })], "no");
+    expect(`${headline} ${rows.join(" ")}`).not.toMatch(/Servers live|Marked live|are live/);
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+
+  it("while it runs, each server says what its dry run found and which one is live", async () => {
+    const servers = [ROW("srv-a", { state: "ready", planned: { "courses.course": 12, "exams.exam": 30 } }), ROW("srv-b", { state: "ready" }), ROW("srv-c", { state: "done", marked_live: "yes" })];
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => (url.pathname === "/api/clients/c1/go-live/" ? Response.json({ ...STATE(true), demo_purge: { ...RUNNING, servers } }) : serve(true)(request, url)));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Go live" }));
+    const list = within(within(await screen.findByRole("status")).getByRole("list"));
+    expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["srv-aChecked. Demo rows to remove: 42", "srv-bChecked, waiting for the other servers", "srv-cMarked live"]);
   });
 
   it.each([
