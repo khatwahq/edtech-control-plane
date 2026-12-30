@@ -15,12 +15,14 @@ import { formatClock, formatInstantDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { ACTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText } from "./libraryCodes";
+import { ACTION_TEXT, CONTROL_TEXT, OPTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, differingOptions, domainProblem, outcomeText } from "./libraryCodes";
 import {
   type LibraryAction, type LibraryJob, type LibrarySetting, VIDEO_MANAGE, VIDEO_VIEW, useGetVideoLibraryQuery, useLinkLibraryMutation, useRequestLibraryJobMutation,
 } from "./videoApi";
 
 const POLL_MS = 5_000;
+/** The platform release that brings the server script, and the setup that puts it on a server. */
+const SCRIPT_FROM = { version: "v1.4.2", setup: "edtech-ops-setup.sh" };
 const JOB_TONE: Record<LibraryJob["state"], BadgeTone> = { queued: "neutral", running: "blue", done: "ok", failed: "bad", unknown: "warn" };
 const SETTING_TONE: Record<LibrarySetting["state"], BadgeTone> = { same: "ok", differs: "warn", not_reported: "neutral" };
 const SETTING_STATE: Record<LibrarySetting["state"], string> = { same: "As it should be", differs: "Different", not_reported: "Not reported" };
@@ -82,12 +84,18 @@ function Library({ client }: { client: ClientDetail }) {
           {fill("In VStream's dashboard, open this library, make its API key and show its webhook secret. Keep them there until the next step: never write them in the panel, a chat or an email.")}
         </Step>
         <Step n={3} title={fill("Run this on the client's server")}>
-          {fill("It asks for the two secrets there. It works only after this release's server setup has run on that server.")}
+          <ul className="m-0 list-disc ps-4">
+            <li>{fill("It asks for two hidden values: the library's API key, then the webhook secret. It needs a terminal: over ssh, use {command}.", { command: "ssh -t" })}</li>
+            <li>{fill("When it says ready, the values are set on the server. That does not mean that VStream accepted them.")}</li>
+            <li>{fill("The site's API restarts, for about a minute: choose a quiet moment.")}</li>
+            <li>{fill("The script is on a server only after {version} is deployed there and that release's server setup ({setup}) ran once.", SCRIPT_FROM)}</li>
+          </ul>
           {data.server ? (
-            <span className="mt-1.5 block">
-              <SelectableValue value={data.server.command} label="Command" />
+            <div className="mt-1.5">
+              {/* one line, never cut inside a word: it scrolls. A click selects the whole of it (no clipboard call: decision 22) */}
+              <pre dir="ltr" tabIndex={0} aria-label={fill("The line to run")} className="m-0 overflow-x-auto rounded-lg border border-line bg-soft px-3 py-2.5 text-start"><code className="select-all whitespace-pre font-mono text-[12.5px] text-t1">{data.server.command}</code></pre>
               <span className="mt-1 block text-[12px] text-t3">{fill("Click the line to select it, then copy it.")}</span>
-            </span>
+            </div>
           ) : !linked && <span className="mt-1 block text-t3">{fill("The line appears here once the library is linked.")}</span>}
         </Step>
         <Step n={4} title={fill("Connect the library")} badge={data.connected_at && <StatusBadge tone="blue" dot>{fill("Test message asked for")}</StatusBadge>}
@@ -154,6 +162,8 @@ function Settings({ rows, before, fill }: { rows: LibrarySetting[]; before: Libr
   const value = (of: unknown): ReactNode => typeof of === "boolean" ? fill(of ? "Yes · state" : "No · state")
     : of === null || of === undefined || of === "" ? "—"
       : <bdi className="break-all">{Array.isArray(of) ? of.join(", ") : String(of)}</bdi>;
+  const word = (of: unknown): ReactNode => Array.isArray(of) ? <bdi>{of.map((item) => fill(CONTROL_TEXT[String(item)] ?? String(item))).join(language === "ar" ? "، " : ", ")}</bdi>
+    : typeof of === "boolean" ? fill(of ? "On · state" : "Off · state") : value(of);
   const isObject = (of: unknown) => of !== null && typeof of === "object" && !Array.isArray(of);
   const fixed = before.filter((row) => row.state === "differs" && rows.find((now) => now.name === row.name)?.state === "same");
   const wrong = rows.filter((row) => row.state !== "same");
@@ -172,7 +182,14 @@ function Settings({ rows, before, fill }: { rows: LibrarySetting[]; before: Libr
                 <StatusBadge tone={SETTING_TONE[row.state]} dot className="ms-auto">{fill(SETTING_STATE[row.state])}</StatusBadge>
               </div>
               {row.state === "differs" && (isObject(row.wanted) ? (
-                <span className="text-t3">{fill("Different options:")} <bdi className="break-all">{differingOptions(row.wanted, row.found).join(", ")}</bdi></span>
+                <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-t3">
+                  {differingOptions(row.wanted, row.found).map((option) => (
+                    <li key={option.name} className="flex flex-wrap gap-x-5 gap-y-0.5">
+                      <span className="text-t2">{OPTION_TEXT[option.name] ? fill(OPTION_TEXT[option.name]!) : <bdi className="break-all">{option.name}</bdi>}</span>
+                      <span>{fill("Should be:")} {word(option.wanted)}</span><span>{fill("In VStream:")} {word(option.found)}</span>
+                    </li>
+                  ))}
+                </ul>
               ) : (
                 <span className="flex flex-wrap gap-x-5 gap-y-0.5 text-t3"><span>{fill("Should be:")} {value(row.wanted)}</span><span>{fill("In VStream:")} {value(row.found)}</span></span>
               ))}

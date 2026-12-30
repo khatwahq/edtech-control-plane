@@ -6,7 +6,7 @@ import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { readSources } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
-import { ALL_TEXTS, differingOptions, domainProblem } from "./libraryCodes";
+import { ALL_TEXTS, CONTROL_TEXT, OPTION_TEXT, differingOptions, domainProblem } from "./libraryCodes";
 import type { LibraryJob, LibrarySetting, VideoLibrary } from "./videoApi";
 
 const CLIENT = {
@@ -225,14 +225,73 @@ describe("The client's video library: how a request ended", () => {
     const box = await card();
     expect(box.getByText("Settings that need a look: 4 of 6")).toBeVisible();
     expect(box.getByText("b.example.test")).toBeVisible();
-    expect(box.getByText("pip")).toBeVisible();
+    const pip = box.getByText("Picture in picture").closest("li")!;
+    expect(pip).toHaveTextContent("Should be: Off");
+    expect(pip).toHaveTextContent("In VStream: On");
+    expect(box.queryByText("Notes")).toBeNull(); // the same on both sides
     expect(box.getByText("Not reported")).toBeVisible();
     expect(box.getByText("Put right: Signed links only, Player settings from.")).toBeVisible();
     expect(box.getAllByText("The panel only shows this one. Change it in VStream.")).toHaveLength(1);
   });
 });
 
+describe("The client's video library: the line to run", () => {
+  it("is one exact line in a box that scrolls, and says what it asks, what ready means, the restart and what it needs", async () => {
+    open(serve([LINKED]));
+    const box = await card();
+    const line = box.getByText(COMMAND);
+    expect(line.textContent).toBe(COMMAND);
+    expect(line).toHaveClass("select-all", "whitespace-pre");
+    expect(line.parentElement).toHaveClass("overflow-x-auto");
+    expect(line.parentElement).toHaveAttribute("dir", "ltr");
+    expect(box.getByText(/API key, then the webhook secret. It needs a terminal: over ssh, use ssh -t\./)).toBeVisible();
+    expect(box.getByText(/does not mean that VStream accepted them/)).toBeVisible();
+    expect(box.getByText(/API restarts, for about a minute/)).toBeVisible();
+    expect(box.getByText(/only after v1\.4\.2 is deployed there .* \(edtech-ops-setup\.sh\) ran once/)).toBeVisible();
+  });
+});
+
+describe("Where the videos are, in Data and video", () => {
+  const storage = async () => within((await screen.findByRole("heading", { name: "Data and video" })).closest("section")!);
+  it.each([
+    ["no library", [NONE], "On the server"],
+    ["the switch is off", [apiError(404, "not_found")], "On the server"],
+    ["a library not connected", [LINKED], "VStream library linked, not connected yet"],
+    ["a connected library", [{ ...LINKED, connected_at: "2026-12-30T10:00:00Z" }], "VStream library set up"],
+  ] as [string, (VideoLibrary | Response)[], string][])("with %s says so, from the library's own answer, asked for once", async (_case, answers, text) => {
+    const { fetch } = open(serve(answers));
+    const box = await storage();
+    expect(await box.findByText(text)).toBeVisible();
+    expect(box.queryByRole("radio")).toBeNull();
+    expect(box.queryByText("VStream")).toBeNull(); // no locked choice
+    expect(requestsOf(fetch).filter((line) => line.includes("/library/job/"))).toHaveLength(1);
+  });
+
+  it("claims nothing after a failed read", async () => {
+    open(serve([apiError(500, "server_error")]));
+    expect(await (await storage()).findByRole("button", { name: "Try again" })).toBeVisible();
+    expect((await storage()).queryByText("On the server")).toBeNull();
+  });
+
+  it("claims nothing without video.view", async () => {
+    open(serve([LINKED]), ["clients.view", "servers.view"]);
+    expect((await storage()).getByText("Not available for your role")).toBeVisible();
+    expect((await storage()).queryByText("On the server")).toBeNull();
+  });
+});
+
 describe("The client's video library: words and rules", () => {
+  it("has a name for every player option that the backend sends", () => {
+    const backend = import.meta.glob<string>("../../../../backend/video/library_jobs.py", { query: "?raw", import: "default", eager: true });
+    const source = Object.values(backend)[0]!;
+    const names = (block: string) => [...(new RegExp(`^${block} = \\(([^)]*)\\)`, "m").exec(source)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((match) => match[1]!);
+    const options = [...names("PLAYER_ON"), ...names("PLAYER_OFF"), "primary_color", "controls", "preset", "logo_enabled", "logo_position"];
+    expect(options.length).toBeGreaterThan(30);
+    expect(options.filter((name) => !(name in OPTION_TEXT))).toEqual([]);
+    expect(names("CONTROLS").length).toBeGreaterThan(5);
+    expect(names("CONTROLS").filter((name) => !(name in CONTROL_TEXT))).toEqual([]);
+  });
+
   it("has the Arabic of every sentence, and shows no English one", async () => {
     const source = readSources([".tsx"]).find(([path]) => path.endsWith("features/video/VideoLibraryCard.tsx"))![1];
     const inFile = [...source.matchAll(/(?:fill\(|button\("\w+", |same: |differs: |not_reported: |\? |: )"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]!).filter((text) => /^[A-Z].* /.test(text) && !/^[a-z-]+$/.test(text));
@@ -245,7 +304,7 @@ describe("The client's video library: words and rules", () => {
 
   it("compares options as the API does: order and letter case mean nothing, what else VStream holds is not ours", () => {
     expect(differingOptions({ color: "#64748B", controls: ["play", "seek"], features: { pip: false } }, { color: "#64748b", controls: ["seek", "play"], features: { pip: false, more: 1 }, other: 2 })).toEqual([]);
-    expect(differingOptions({ features: { pip: false } }, {})).toEqual(["features"]);
+    expect(differingOptions({ features: { pip: false } }, {})).toEqual([{ name: "pip", wanted: false, found: undefined }]);
     expect([domainProblem("a.example.test"), domainProblem(""), domainProblem("api.a.example.test")]).toEqual([null, "no_domain", "domain_not_apex"]);
   });
 });

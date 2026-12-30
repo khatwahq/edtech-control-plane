@@ -69,19 +69,33 @@ export const SETTING_TEXT: Record<string, string> = {
   webhook_events: "Which messages",
 };
 
-export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, UNSURE_CREATE, UNSURE_CHANGE);
+/** The player's options, as backend video/library_jobs.py sends them (`player`). One that is not here shows its own name. */
+export const OPTION_TEXT: Record<string, string> = {
+  primary_color: "Colour of the buttons", controls: "Buttons on the bar", preset: "Player style", logo_enabled: "Logo", logo_position: "Place of the logo",
+  timeline: "Timeline", skipButtons: "Skip buttons", speedControl: "Speed · control", qualitySelector: "Quality · control", airplay: "AirPlay", fullscreen: "Full screen",
+  volumeControl: "Volume · control", repeat: "Repeat · control", notes: "Notes · control", transcripts: "Transcript", transcriptDownload: "Download the transcript",
+  transcriptCopy: "Copy the transcript", subtitles: "Subtitles", subtitleCustomization: "Look of the subtitles", watermark: "Watermark", panZoom: "Zoom and move",
+  quizOnTop: "Questions over the video", progressTracking: "Follow the student's progress", resumePlayback: "Go on from where it stopped", shortcuts: "Keyboard shortcuts",
+  featuresModal: "Features window", contextMenuBlock: "Block the right-click menu", tokenRefresh: "Renew the viewing link", download: "Download the video",
+  screenshot: "Take a picture", screenshotEditor: "Edit the picture", pip: "Picture in picture",
+};
+export const CONTROL_TEXT: Record<string, string> = {
+  play: "Play · control", volume: "Volume · control", fullscreen: "Full screen", speed: "Speed · control", captions: "Subtitles", quality: "Quality · control", seek: "Timeline",
+};
+
+export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT].flatMap((texts) => Object.values(texts)).concat(OTHER_FAILURE, UNSURE_CREATE, UNSURE_CHANGE);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>
   !domain ? "no_domain" : /^(www|api|dashboard)\./.test(domain) ? "domain_not_apex" : null;
 
-/** The option names of an object setting that differ from the ones wanted: "download, pip". */
-export function differingOptions(wanted: unknown, found: unknown, at = ""): string[] {
+export interface DifferentOption { name: string; wanted: unknown; found: unknown }
+/** The options of an object setting that differ from the ones wanted, each with both values. */
+export function differingOptions(wanted: unknown, found: unknown, at = ""): DifferentOption[] {
   if (wanted !== null && typeof wanted === "object" && !Array.isArray(wanted)) {
     const holds = found !== null && typeof found === "object" && !Array.isArray(found) ? found as Record<string, unknown> : null;
-    if (!holds && at) return [at];
     return Object.entries(wanted).flatMap(([name, value]) => differingOptions(value, holds?.[name], name));
   }
-  return comparable(wanted) === comparable(found) ? [] : [at];
+  return comparable(wanted) === comparable(found) ? [] : [{ name: at, wanted, found }];
 }
 const comparable = (value: unknown): string => JSON.stringify(Array.isArray(value) ? value.map((item) => String(item).toLowerCase()).sort() : typeof value === "string" ? value.toLowerCase() : value ?? null);

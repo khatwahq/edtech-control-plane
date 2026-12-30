@@ -130,7 +130,7 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
           </Row>
         </div>
       </Card>
-      <DataVideoCard serverId={readsStatus ? certServer?.id : undefined} />
+      <DataVideoCard clientId={client.id} serverId={readsStatus ? certServer?.id : undefined} />
     </>
   );
 }
