@@ -4,7 +4,7 @@ import type { FilledText } from "@/pages/designV2/useBoardText";
 import { currencyWord } from "@/features/finance/expenses/expenseMath";
 import { formatMinor } from "@/features/finance/format";
 
-import type { ClientRef, Left, Span } from "./reportsApi";
+import type { AskedClient, ClientRef, Left, Span } from "./reportsApi";
 
 type Language = "en" | "ar";
 
@@ -76,6 +76,7 @@ export function counted(n: number, language: Language, words: { en: [string, str
 }
 export const INVOICES = { en: ["invoice", "invoices"] as [string, string], ar: ["فاتورة واحدة", "فاتورتين", "فواتير", "فاتورة"] as [string, string, string, string] };
 export const CLIENTS = { en: ["client", "clients"] as [string, string], ar: ["عميل واحد", "عميلين", "عملاء", "عميل"] as [string, string, string, string] };
+export const STUDENTS = { en: ["student", "students"] as [string, string], ar: ["طالب واحد", "طالبين", "طلاب", "طالب"] as [string, string, string, string] };
 export const MONTHS = { en: ["month", "months"] as [string, string], ar: ["شهر", "شهرين", "شهور", "شهر"] as [string, string, string, string] };
 export const DAYS = { en: ["day", "days"] as [string, string], ar: ["يوم", "يومين", "أيام", "يوم"] as [string, string, string, string] };
 
@@ -92,6 +93,9 @@ export function tickText(value: number, top: number): string {
   const [unit, size] = top >= 1_000_000 ? ["m", 1_000_000] as const : top >= 1000 ? ["k", 1000] as const : ["", 1] as const;
   return `${Number((value / size).toFixed(2))}${unit}`;
 }
+/** The day the platform's numbers of one client start on, as a sentence after where they come from. Money does not start on it, so never beside money alone. */
+export const sinceText = (client: AskedClient | null | undefined, language: Language, fill: FilledText): string =>
+  client?.counted_from ? ` ${fill("Its students and use are counted from {date}.", { date: formatDayIn(client.counted_from, language) })}` : "";
 export const LEADS = { en: ["lead", "leads"] as [string, string], ar: ["عميل محتمل واحد", "عميلين محتملين", "عملاء محتملين", "عميل محتمل"] as [string, string, string, string] };
 export const DEMOS = { en: ["demo", "demos"] as [string, string], ar: ["ديمو واحد", "2 ديمو", "ديمو", "ديمو"] as [string, string, string, string] };
 export const SERVERS = { en: ["server", "servers"] as [string, string], ar: ["سيرفر واحد", "سيرفرين", "سيرفرات", "سيرفر"] as [string, string, string, string] };
