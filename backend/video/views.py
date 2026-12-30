@@ -11,11 +11,13 @@
 | ``clients/<id>/plan/`` | POST a new version | ``video.manage``, step-up ``video.client`` |
 | ``rates/`` | GET | ``video.costs`` |
 | ``rates/`` | POST a new version | ``video.costs`` and an Owner, step-up ``video.rates`` |
+| ``prices/`` | GET, POST a new version | the same as ``rates/`` |
 
 The five job routes also need ``VIDEO_LIBRARY_ENABLED``. A POST answers 202: the ssh-worker does the work.
 
-Money is whole millionths of a US dollar (``*_micro``), sizes are bytes. A markup or a package price is null for a
-reader with neither ``video.costs`` nor ``video.manage``; ``may_see_prices`` says so.
+Money is whole millionths of a US dollar (``*_micro``), sizes are bytes. A markup, a package price and the
+reason for no margin are null for a reader with neither ``video.costs`` nor ``video.manage``; ``may_see_prices`` says
+so.
 """
 
 from __future__ import annotations
@@ -29,18 +31,18 @@ from rbac import services as rbac
 
 from . import library_requests, services
 from .exceptions import Invalid
-from .models import COSTS, VIEW, VideoRate
-from .serializers import LibrarySerializer, PlanSerializer, RateSerializer, VersionSerializer
+from .models import COSTS, PRICED_ITEMS, VIEW, VideoPrice, VideoRate
+from .serializers import (
+    DEFAULT_MODE,
+    LibrarySerializer,
+    PlanSerializer,
+    PriceSerializer,
+    RateSerializer,
+    VersionSerializer,
+)
 
 MONEY = {"currency": "USD", "exponent": 6}
-RATE_FIELDS = (
-    "storage_gb_month_micro",
-    "delivery_gb_basic_micro",
-    "delivery_gb_enterprise_micro",
-    "gpu_hour_micro",
-    "account_minimum_month_micro",
-    "free_gpu_minutes_month",
-)
+RATE_FIELDS = (*PRICED_ITEMS, "account_minimum_month_micro", "free_gpu_minutes_month")
 
 
 class _SwitchedOn(BasePermission):
@@ -93,6 +95,8 @@ def _plan(row, prices: bool) -> dict | None:
         "delivery_limit_bytes": row.delivery_limit_bytes,
         "drm_tier": row.drm_tier,
         "gpu_allowed": row.gpu_allowed,
+        "reason": (row.reason or None) if prices else None,  # it would tell a package price of 0
+        "note": (row.note or None) if prices else None,
         "starts_on": row.starts_on,
         "created_at": row.created_at,
     }
@@ -112,6 +116,7 @@ def _detail(request, found: services.Detail) -> dict:
     return {
         **MONEY,
         "may_see_prices": prices,
+        "default_mode": DEFAULT_MODE,
         **_line(found, prices),
         "library_version": found.library_version,
         "plan_version": found.plans[0].version if found.plans else 0,
@@ -207,13 +212,13 @@ class ClientPlanView(_View):
         return Response(_detail(request, found), status=status.HTTP_201_CREATED)
 
 
-def _rate(row: VideoRate | None) -> dict | None:
+def _list_row(row: VideoRate | VideoPrice | None, fields: tuple[str, ...]) -> dict | None:
     if row is None:
         return None
     return {
         "id": str(row.pk),
         "version": row.version,
-        **{name: getattr(row, name) for name in RATE_FIELDS},
+        **{name: getattr(row, name) for name in fields},
         "starts_on": row.starts_on,
         "created_at": row.created_at,
     }
@@ -223,8 +228,8 @@ def _rates(current, rows) -> dict:
     return {
         **MONEY,
         "version": rows[0].version if rows else 0,
-        "current": _rate(current),
-        "history": [_rate(row) for row in rows],
+        "current": _list_row(current, RATE_FIELDS),
+        "history": [_list_row(row, RATE_FIELDS) for row in rows],
     }
 
 
@@ -239,3 +244,31 @@ class RatesView(_View):
         values, version = _valid(RateSerializer, request)
         found = services.set_rates(request.user, values=values, version=version, request=request._request)
         return Response(_rates(*found), status=status.HTTP_201_CREATED)
+
+
+def _price(row: VideoPrice | None) -> dict | None:
+    found = _list_row(row, PRICED_ITEMS)
+    return found and {**found, "reason": row.reason or None, "note": row.note or None}
+
+
+def _prices(current, rows, low) -> dict:
+    return {
+        **MONEY,
+        "version": rows[0].version if rows else 0,
+        "current": _price(current),
+        "at_or_below_cost": low,
+        "history": [_price(row) for row in rows],
+    }
+
+
+class PricesView(_View):
+    read_key = COSTS
+
+    def get(self, request):
+        return Response(_prices(*services.prices(request.user)))
+
+    def post(self, request):
+        services.may_change_prices(request.user, request=request._request)
+        values, version = _valid(PriceSerializer, request)
+        found = services.set_prices(request.user, values=values, version=version, request=request._request)
+        return Response(_prices(*found), status=status.HTTP_201_CREATED)

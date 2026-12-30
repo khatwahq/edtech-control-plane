@@ -473,8 +473,9 @@ step by ascending id, so two transactions never wait on each other in a cycle:
 2g. **inbox rows**: the person's own `InboxState` rows by ascending alert id (`notifications.inbox`). A mark takes no
    other lock: it reads the alert without one, and names the revision it was made on.
 2h. **the catalogs** (`catalogs`): one advisory lock for the three lists, which may hold no row to lock.
-2i. **video**: a client's library link and plan are written under its `Client` row (step 2b); a new cost list takes one
-   advisory lock, because the table may hold no row to lock. A library job is asked for, claimed and recorded under the
+2i. **video**: a client's library link and plan are written under its `Client` row (step 2b); a new cost list and a
+   new selling price list take one advisory lock, the same for both, because a table may hold no row to lock and a
+   price is judged against the cost. A library job is asked for, claimed and recorded under the
    `Client` row, then its `VideoLibraryJob` row; the default worker's tick takes the same two, then the client's alert
    (step 2d). No path locks that alert and then a job.
 3. **`UserSession` rows** by ascending id: the sessions of every account the transaction may revoke, the actor's

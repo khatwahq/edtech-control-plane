@@ -29,4 +29,5 @@ urlpatterns = [
     ),
     path("video/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="video-client-plan"),
     path("video/rates/", views.RatesView.as_view(), name="video-rates"),
+    path("video/prices/", views.PricesView.as_view(), name="video-prices"),
 ]

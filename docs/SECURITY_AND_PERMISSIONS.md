@@ -843,7 +843,7 @@ Added after review:
 | `aireviewer.costs` (what a client's usage and each provider cost us, the providers' budgets, wallets and top-ups, and what the client pays; without it no cost or budget is returned, a price only to `aireviewer.manage`, and the Money tab answers 403) | all | |
 | `video.view` (clients' video libraries and plans, without prices; as built §6.2zn) | all | |
 | `video.manage` (link, unlink, create or set up a client's video library, set its plan, whose price it sees; step-up `video.client`) | all | **yes** |
-| `video.costs` (what the video service costs us, and what each client pays; a new cost list also needs an Owner and the step-up `video.rates`) | all | |
+| `video.costs` (what the video service costs us, and what each client pays; our selling prices; a new cost or selling price list also needs an Owner and the step-up `video.rates`) | all | |
 
 The four `finance.*` rows replace v0's planned `contracts.*`, `subscriptions.*` and `payments.*` rows, which were
 never registered in code (design/finance.md §7.1; as built §6.2p).
@@ -2083,23 +2083,46 @@ alerts all Owners at once and bars the actor from deploying alone for 30 days (r
 - More than 31 revisions of a day open an alert; from 100 on the day is refused. No figure stands in an alert, an audit
   event or a log line.
 
-### 6.2zn Video billing: libraries, rates and plans (`video/`; no screen; off by default, `VIDEO_BILLING_ENABLED`)
+### 6.2zn Video billing: libraries, costs, selling prices and plans (`video/`; no screen; off by default, `VIDEO_BILLING_ENABLED`)
 
 While the switch is off, every route answers `404` to whoever is signed in (and `401` to anyone else), and nothing is
 read or written.
 
 | action | who | checks |
 |---|---|---|
-| see the clients with a library or a plan, and one client (`GET /api/video/clients/`, `clients/<id>/`) | `video.view` | read only. A markup or a package price is null without `video.costs` or `video.manage` (`may_see_prices`), as for the AI plans (decision 57) |
+| see the clients with a library or a plan, and one client (`GET /api/video/clients/`, `clients/<id>/`) | `video.view` | read only. A markup, a package price and the reason for no margin are null without `video.costs` or `video.manage` (`may_see_prices`), as for the AI plans (decision 57) |
 | link a library (`PUT clients/<id>/library/`) | `video.manage` | step-up `video.client`; the version; not an archived client; the client has no library now (`already_linked`), and the library no client (`library_taken`) |
 | unlink it (`DELETE clients/<id>/library/?version=`) | `video.manage` | step-up `video.client`; the version. The row stays, dated |
-| record a plan (`POST clients/<id>/plan/`) | `video.manage` | step-up `video.client`; the version; not an archived client; exactly the fields of its mode; a first day from 2000 to a year ahead |
+| record a plan (`POST clients/<id>/plan/`) | `video.manage` | step-up `video.client`; the version; not an archived client; exactly the fields of its mode; a first day from 2000 to a year ahead. A plan with no margin: an Owner and a reason (below) |
 | see the cost list (`GET rates/`) | `video.costs` | read only |
 | record a cost list (`POST rates/`) | an Owner | step-up `video.rates`; the version; the same bounds of the first day |
+| see the selling prices (`GET prices/`) | `video.costs` | read only. `at_or_below_cost` names the items that today's list sells at or below today's cost |
+| record a selling price list (`POST prices/`) | an Owner | the same as a cost list; a cost list must count on its first day (`no_cost_list`); an item at or below our cost needs a reason (below) |
+
+**The margin** (owner rule):
+
+- The default plan is `price_list`: the client pays the selling price list of the day. Each item has its own price, so
+  storage and delivery have margins of their own. A request without a `mode` gets it, and `default_mode` in the answer
+  names it. A client nobody gave a plan has none: no charge is made up for it.
+- A `price_list` plan needs a price list in force on its first day (`409 no_price_list`).
+- **No margin only by an Owner's choice.** It is one of three: the plan `pass_through`, a package price of 0, or a
+  selling price at or below our cost. Each needs the Owner role (`403 owner_required`, audited) and a reason
+  (`400 reason_required`): `test_client`, `own_client`, `agreement` or `other`, with an optional note of up to 200
+  characters. Anything with a margin refuses a reason or a note (`400 reason_not_used`).
+- A selling price is compared with the cost on every day its list counts: its first day, and the first day of each
+  later cost list already recorded, up to the next price list.
+- A cost list recorded afterwards may reach a selling price. It is taken, because the cost is a fact. `at_or_below_cost`
+  shows it. No plan is put on that price list (`409 price_list_too_low`) unless an Owner had recorded the list with a
+  reason. Plans already on it stay.
+- A package price above 0 is not compared with a cost: the cost depends on the use, which is not read yet.
+- Check constraints hold the same shapes. The one for the plan's reason was added as `NOT VALID` (migration 0006):
+  Postgres checks every new row and leaves the older ones, which are append-only and cannot get a reason. So a plan
+  with no margin and no reason is older than the rule. The comparison with the cost is the service's alone.
+
 
 - A write without a version answers `428 version_required`; one made on an older version, `409 stale_version`.
-- Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice. Never a price,
-  a markup, a limit or a rate.
+- Each write is one audit event: ids, versions, the first day, the plan's mode, DRM tier and GPU choice, and the reason's
+  code. Never a price, a markup, a limit, a rate or the note.
 - No price stands in the code or in a setting. The app calls no server and holds no credential.
 
 **A client's library at the service** (`video/library_jobs.py`, `video/library_requests.py`, `remote/video_jobs.py`,
