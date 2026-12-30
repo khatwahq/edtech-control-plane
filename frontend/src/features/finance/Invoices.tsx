@@ -191,18 +191,18 @@ function IssuedDocument({ content, sha }: { content: string; sha: string | null 
         <Fact label={tx("Contract version")}>{doc.contract?.version ? `v${doc.contract.version}` : "—"}</Fact>
       </ul>
       <Table aria-label={tx("Issued lines")} className={PHONE_TABLE}>
-        <TableHeader><TableRow><TableHead>{tx("Line")}</TableHead><TableHead>{tx("Description")}</TableHead><TableHead className="text-end">{tx("Amount")}</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>{tx("Line")}</TableHead><TableHead>{tx("Description")}</TableHead><TableHead>{tx("Amount")}</TableHead></TableRow></TableHeader>
         <TableBody>
           {(Array.isArray(doc.lines) ? doc.lines : []).map((line, index) => (
             <TableRow key={index}>
               <TableCell className="whitespace-nowrap">{tx(labelOf(LINE_KIND_TEXT, line.kind))}</TableCell>
               <TableCell><span dir="auto">{line.description ?? "—"}</span><PerOrder basis={line.basis} amount={line.amount_minor} currency={currency} /></TableCell>
-              <TableCell className="whitespace-nowrap text-end tabular-nums">{money(whole(line.amount_minor), currency)}</TableCell>
+              <TableCell className="whitespace-nowrap tabular-nums">{money(whole(line.amount_minor), currency)}</TableCell>
             </TableRow>
           ))}
           <TableRow>
             <TableCell colSpan={2} className="font-medium">{tx("Total")}</TableCell>
-            <TableCell className="whitespace-nowrap text-end font-medium tabular-nums">{money(whole(doc.total_minor), currency)}</TableCell>
+            <TableCell className="whitespace-nowrap font-medium tabular-nums">{money(whole(doc.total_minor), currency)}</TableCell>
           </TableRow>
         </TableBody>
       </Table>
@@ -231,20 +231,20 @@ function Lines({ invoice }: { invoice: Invoice }) {
       <h3 id="invoice-lines" className="m-0 text-[13px] font-semibold text-t1">{tx(invoice.status === "draft" ? "Lines" : "Lines (frozen at issue)")}</h3>
       {invoice.lines.length ? (
         <Table aria-label={tx("Lines")} className={PHONE_TABLE}>
-          <TableHeader><TableRow><TableHead>{tx("Line")}</TableHead><TableHead>{tx("Description")}</TableHead><TableHead className="text-end">{tx("Amount")}</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{tx("Line")}</TableHead><TableHead>{tx("Description")}</TableHead><TableHead>{tx("Amount")}</TableHead></TableRow></TableHeader>
           <TableBody>
             {invoice.lines.map((line) => (
               <TableRow key={line.position}>
                 <TableCell className="whitespace-nowrap">{tx(labelOf(LINE_KIND_TEXT, line.kind))}</TableCell>
                 <TableCell><span dir="auto">{line.description}</span><PerOrder basis={line.basis} amount={line.amount_minor} currency={invoice.currency} /></TableCell>
-                <TableCell className="whitespace-nowrap text-end tabular-nums">
+                <TableCell className="whitespace-nowrap tabular-nums">
                   {line.amount_minor === null ? tx("Hidden") : money(line.amount_minor, invoice.currency)}
                 </TableCell>
               </TableRow>
             ))}
             <TableRow>
               <TableCell colSpan={2} className="font-medium">{tx("Total")}</TableCell>
-              <TableCell className="whitespace-nowrap text-end font-medium tabular-nums">{amount(invoice.total_minor, invoice.currency, hidden)}</TableCell>
+              <TableCell className="whitespace-nowrap font-medium tabular-nums">{amount(invoice.total_minor, invoice.currency, hidden)}</TableCell>
             </TableRow>
           </TableBody>
         </Table>

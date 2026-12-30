@@ -245,7 +245,7 @@ export function ExpensesPage() {
             <div role="row" className={cn(COLS, PHONE, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
               <span className="flex items-center gap-1 font-semibold text-t2">{tx("Date")}<Chevrons /></span>
               <span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE}>{tx("Description")}</span><span>{tx("Client or service")}</span><span className={CARD}>{tx("Paid from")}</span>
-              <span className="text-end">{tx("Amount")}</span><span className={CARD}>{tx("Repeats")}</span><span /><span />
+              <span>{tx("Amount")}</span><span className={CARD}>{tx("Repeats")}</span><span /><span />
             </div>
             <div className="flex flex-col gap-0.5 pt-1">
               {shown.map((row, index) => {
@@ -266,7 +266,7 @@ export function ExpensesPage() {
                     <span dir="auto" title={row.note || undefined} className={cn(WIDE, "max-w-full justify-self-start truncate text-meta", reversed ? "text-t3" : "text-t2")}>{row.note || "—"}</span>
                     <div className={cn(PHONE, "flex min-w-0 flex-col items-start gap-px")}>{clientOrService(row, tx)}</div>
                     <span className={cn(CARD, "inline-flex min-w-0 items-center text-meta text-t2")}>{row.paid_from ? <PaidFrom label={row.paid_from} /> : "—"}</span>
-                    <div className="flex flex-col items-end gap-0.5">
+                    <div className="flex flex-col items-start gap-0.5 max-[640px]:items-end">
                       <Amount minor={row.amount_minor} currency={row.currency} className={cn("text-[13px] font-medium", struck)} unitClassName={cn("text-[12px]", reversed && "line-through text-t3")} />
                       {egp && <Amount minor={egp.amount_minor} currency={egp.currency} className={cn("text-[11.5px] font-normal text-t3", reversed && "line-through")} unitClassName={cn("text-[11px]", reversed && "line-through")} />}
                     </div>
@@ -308,13 +308,13 @@ export function LoadingTable() {
     <div className="flex flex-col gap-4">
       <div className={cn(SCROLL, "rounded-xl border border-line px-1.5 pt-1.5")} aria-hidden="true"><div className={TABLE}>
         <div className={cn(COLS, PHONE, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
-          <span>{tx("Date")}</span><span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE} /><span /><span className={CARD} /><span className="text-end">{tx("Amount")}</span><span className={CARD} /><span /><span />
+          <span>{tx("Date")}</span><span>{tx("Vendor")}</span><span>{tx("Category")}</span><span className={WIDE} /><span /><span className={CARD} /><span>{tx("Amount")}</span><span className={CARD} /><span /><span />
         </div>
         {[44, 56, 42, 60, 48].map((width, index) => (
           <div key={index} className={cn(COLS, "h-[54px] items-center px-3.5 max-[640px]:[&>*:nth-child(n+4)]:hidden", index > 0 && "border-t border-line")}>
             <Bar className="h-3 w-11" />
             <div className="flex items-center gap-2.5"><span className="size-[26px] flex-none rounded-full bg-track" /><Bar className="h-3" style={{ width: `${width}%` }} /></div>
-            <Bar className="h-[18px] w-[76px]" /><Bar className={cn(WIDE, "h-3 w-3/4")} /><Bar className="h-3 w-3/5" /><Bar className={cn(CARD, "h-3 w-12")} /><Bar className="ms-auto h-3 w-20" /><span className={CARD} /><span /><span />
+            <Bar className="h-[18px] w-[76px]" /><Bar className={cn(WIDE, "h-3 w-3/4")} /><Bar className="h-3 w-3/5" /><Bar className={cn(CARD, "h-3 w-12")} /><Bar className="h-3 w-20 max-[640px]:ms-auto" /><span className={CARD} /><span /><span />
           </div>
         ))}
       </div></div>

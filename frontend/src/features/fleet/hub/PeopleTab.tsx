@@ -78,7 +78,7 @@ export function PeopleTab({ client }: { client: ClientDetail }) {
                       <span className="min-w-0 break-words text-[13.5px] font-medium text-t1 ar:text-[14px]">{contact.name}</span>
                     </div>
                     <span role="cell" className="min-w-0 break-words text-[13.5px] text-t2 ar:text-[14px]">{contact.role_label ? tx(contact.role_label) : "—"}</span>
-                    <span role="cell" dir="ltr" className="text-start">{contact.phone ? <Mono className="text-[12px] text-t3">{contact.phone}</Mono> : <span className="text-t3">—</span>}</span>
+                    <span role="cell">{contact.phone ? <Mono className="text-[12px] text-t3">{contact.phone}</Mono> : <span className="text-t3">—</span>}</span>
                     <span role="cell"><SoonHint label={soon}><span aria-disabled="true" className="whitespace-nowrap font-mono text-[12px] tabular-nums text-t3 opacity-45 ar:font-sans">—</span></SoonHint></span>
                     <div role="cell" className="flex justify-end">
                       {editable && (
