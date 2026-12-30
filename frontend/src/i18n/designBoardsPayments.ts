@@ -2,7 +2,7 @@
 export const PAYMENTS_AR: Record<string, string> = {
   "Payments · section": "المدفوعات",
   "Received on": "يوم الاستلام",
-  "Pick a date": "اختار اليوم",
+  "Pick a date": "اختار تاريخ",
   "Kind": "النوع",
   "Purpose": "الغرض",
   "Method": "الطريقة",

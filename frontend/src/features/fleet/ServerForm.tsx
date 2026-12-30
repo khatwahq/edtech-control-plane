@@ -18,6 +18,7 @@ import { staleCurrent } from "@/features/rbac/rbacApi";
 
 import { type ClientChoice, NEXT_STATUS, type Server, type ServerInput, useCreateServerMutation, useUpdateServerMutation } from "./fleetApi";
 import { SelectableValue } from "./SelectableValue";
+import { ServerOsField, ServerPlanFields } from "./ServerChoices";
 import { SERVER_STATUS_LABELS } from "./labels";
 import { type Draft, toPayload, useVersionedDraft, withoutKeys } from "./versionedDraft";
 
@@ -110,19 +111,17 @@ function ServerFormBody({ server, clients, liveClient, clientId, onDone }: {
     <SheetForm onSubmit={submit} busy={saving} disabled={!draft.label?.trim() || (base && !Object.keys(editable).length)} submit={tx(base ? "Save changes" : "Create server")}
       error={error && !Object.keys(fields).length ? tx(describeApiError(error)) : null}>
       {text("label", tx("Label"), { required: true, maxLength: 100, dir: "ltr", className: "font-mono", hint: tx("Lower-case letters, digits and dashes.") })}
+      <ServerPlanFields draft={draft} set={set} errorOf={errorOf} creating={!base}
+        provider_ref={text("provider_ref", tx("Provider reference"), { maxLength: 100, dir: "ltr", className: "font-mono" })}
+        sizes={(
+          <div className="grid items-start gap-x-3.5 gap-y-[18px] sm:grid-cols-3">
+            {text("vcpu", tx("vCPU"), { ...number, onChange: digits("vcpu") })}
+            {text("ram_mb", tx("RAM (MB)"), { ...number, onChange: digits("ram_mb") })}
+            {text("disk_gb", tx("Disk (GB)"), { ...number, onChange: digits("disk_gb") })}
+          </div>
+        )} />
       <FieldPair>
-        {text("provider", tx("Provider"), { maxLength: 100 })}
-        {text("provider_ref", tx("Provider reference"), { maxLength: 100, dir: "ltr", className: "font-mono" })}
-        {text("plan", tx("Plan"), { maxLength: 100 })}
-        {text("region", tx("Region"), { maxLength: 100 })}
-      </FieldPair>
-      <div className="grid items-start gap-x-3.5 gap-y-[18px] sm:grid-cols-3">
-        {text("vcpu", tx("vCPU"), { ...number, onChange: digits("vcpu") })}
-        {text("ram_mb", tx("RAM (MB)"), { ...number, onChange: digits("ram_mb") })}
-        {text("disk_gb", tx("Disk (GB)"), { ...number, onChange: digits("disk_gb") })}
-      </div>
-      <FieldPair>
-        {text("os", tx("Operating system"), { maxLength: 100, dir: "ltr" })}
+        <ServerOsField draft={draft} set={set} errorOf={errorOf} creating={!base} />
         <Field label={tx("Renewal date")} error={errorOf("renewal_date")}>
           <DatePicker placeholder={tx("Pick a date")} value={draft.renewal_date ?? ""} onChange={(value) => set("renewal_date")({ target: { value } })} />
         </Field>

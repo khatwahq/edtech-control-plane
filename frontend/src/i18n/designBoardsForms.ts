@@ -1,5 +1,12 @@
 /** Arabic of the client, server and contact forms (features/fleet). The key is the English on the screen, or the server's refusal. */
 export const FORMS_AR: Record<string, string> = {
+"The lists could not be loaded, so these are typed.": "ما قدرناش نحمّل القوايم، فاكتبهم بإيدك.",
+  "Add providers in Settings": "ضيف مزوّدين من الإعدادات",
+  "Add plans in Settings": "ضيف باقات من الإعدادات",
+  "Add regions in Settings": "ضيف مناطق من الإعدادات",
+  "Choose a provider first.": "اختار المزوّد الأول.",
+  "The plan fills vCPU, RAM and disk.": "الباقة بتملا المعالج والرام والتخزين.",
+  "The only supported system.": "النظام الوحيد المدعوم.",
   "Create client": "إنشاء عميل",
   "Client created.": "العميل اتعمل.",
   "Client updated.": "بيانات العميل اتحدّثت.",
