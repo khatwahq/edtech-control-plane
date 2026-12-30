@@ -8,6 +8,7 @@ import io
 import random
 import struct
 import time
+import tracemalloc
 import zipfile
 
 import pytest
@@ -216,3 +217,18 @@ def test_a_sheet_of_nothing_but_cells_is_read_in_bounded_time():
     started = time.monotonic()
     assert rows_of(book("<row>" + "<c/>" * 2_400_000 + "</row>")) == []
     assert time.monotonic() - started < 20
+
+
+def test_a_sheet_of_too_many_rows_is_left_at_the_limit_not_after_the_last_row():
+    """A small file can hold hundreds of thousands of rows, each with one cell far to the right."""
+    content = book('<row><c r="CV1"><v>1</v></c></row>' * 200_000)
+    assert len(content) < 900_000
+    tracemalloc.start()
+    try:
+        found = refusal(content)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert (found.code, found.extra) in (("too_many_rows", {"max_rows": 1000}),)
+    assert peak < 3 * import_files.UNPACKED_MAX  # the unpacked part itself, not 200,000 lists of 100 cells
+    assert len(rows_of(book("<row><c><v>1</v></c></row>" * 1001))) == 1001  # the headings and 1,000 rows

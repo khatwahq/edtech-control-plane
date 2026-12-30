@@ -66,7 +66,7 @@ def read(content: bytes, name: str, *, max_rows: int) -> Table:
     kind = XLSX if content.startswith(_ZIP) else CSV
     if content.startswith(_OLD_EXCEL) or suffix != kind:
         raise Invalid("Use a CSV or an Excel (.xlsx) file.", "file_type")
-    sheets, found = (1, _csv_rows(content)) if kind == CSV else _xlsx_rows(content)
+    sheets, found = (1, _csv_rows(content)) if kind == CSV else _xlsx_rows(content, max_rows)
     rows = []
     for number, cells in found:
         while cells and not cells[-1]:
@@ -76,7 +76,7 @@ def read(content: bytes, name: str, *, max_rows: int) -> Table:
         if len(cells) > COLUMNS_MAX:
             raise _too_wide()
         if len(rows) > max_rows:
-            raise _limit(f"This file has more than {max_rows} rows. Split it.", "too_many_rows", max_rows=max_rows)
+            raise _too_long(max_rows)
         rows.append((number, cells))
     return Table(kind, sheets, rows)
 
@@ -89,6 +89,10 @@ def _limit(message: str, code: str, **limit) -> Invalid:
 
 def _too_wide() -> Invalid:
     return _limit(f"This file has more than {COLUMNS_MAX} columns.", "too_many_columns", max_columns=COLUMNS_MAX)
+
+
+def _too_long(max_rows: int) -> Invalid:
+    return _limit(f"This file has more than {max_rows} rows. Split it.", "too_many_rows", max_rows=max_rows)
 
 
 def too_big(max_bytes: int) -> Invalid:
@@ -165,13 +169,13 @@ def _xml(data: bytes, start, end=None, text=None) -> None:
     parser.Parse(data, True)
 
 
-def _xlsx_rows(content: bytes):
+def _xlsx_rows(content: bytes, max_rows: int):
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             parts = _Parts(archive)
             sheets = _sheets(parts)
             shared = _shared(parts.read("xl/sharedStrings.xml")) if "xl/sharedStrings.xml" in parts else []
-            sheet = _Sheet(shared)
+            sheet = _Sheet(shared, max_rows)
             _xml(parts.read(sheets[0]), sheet.start, sheet.end, sheet.text)
     # every way a broken zip, part or number shows itself; Invalid (a limit) is none of these and goes on
     except (zipfile.BadZipFile, zlib.error, expat.ExpatError, EOFError, LookupError, ValueError, NotImplementedError):
@@ -232,8 +236,8 @@ def _shared(data: bytes) -> list[str]:
 
 
 class _Sheet:
-    def __init__(self, shared: list[str]):
-        self.shared = shared
+    def __init__(self, shared: list[str], max_rows: int):
+        self.shared, self.max_rows = shared, max_rows
         self.rows: list[tuple[int, list[str]]] = []
         self.number = 0
         self.cells: dict[int, str] = {}
@@ -269,6 +273,8 @@ class _Sheet:
         elif name == "rPh":
             self.spoken = False
         elif name == "row" and self.cells:
+            if len(self.rows) > self.max_rows:  # now, not after a million rows are in memory
+                raise _too_long(self.max_rows)
             width = max(self.cells) + 1
             if width > COLUMNS_MAX:  # before a list of 16,384 cells is made of one cell far to the right
                 raise _too_wide()
