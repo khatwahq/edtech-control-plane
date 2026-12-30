@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { cairoDayOf, cairoToday, formatClock, formatInstantDayIn, formatInstantDayShortIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
 import { Mono } from "@/pages/designV2/Board";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { type ClientDetail, useGetClientRunningQuery, useGetServersQuery } from "../fleetApi";
 import { SERVER_STATUS_LABELS, labelOf } from "../labels";
@@ -74,6 +74,7 @@ const ENVIRONMENT: Record<string, string> = { uat: "Staging", live: "Production"
 /** The Platform tab (board): the servers, the domain and last deploy, and the data and video card. They need a server reader. */
 function ServersAndDomain({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
+  const fill = useFilledBoardText();
   const { language } = useT();
   const me = useMe();
   const readsDeploys = deployReaders.some((key) => hasPermission(me, key));
@@ -89,7 +90,8 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
   const health = useClientHealth(client.id);
   // a server carries no environment of its own: with two of them the stage cannot say which is which
   const environment = rows.length > 1 ? undefined : ENVIRONMENT[client.stage];
-  const stagingServer = client.stage === "uat" ? rows[0] : undefined;
+  const stagingServer = client.stage === "uat" && rows.length === 1 ? rows[0] : undefined;
+  const total = servers.currentData?.count ?? 0;
   // on a phone each server is a card: its name, then each value under its own heading
   const COLS = "grid grid-cols-[minmax(0,1.5fr)_100px_110px_112px_minmax(0,1.3fr)_70px_40px] gap-x-4 max-[640px]:grid-cols-2 max-[640px]:gap-y-3";
   const cell = (label: string, value: ReactNode, wide = false) => (
@@ -123,6 +125,8 @@ function ServersAndDomain({ client }: { client: ClientDetail }) {
             {rows.length < 2 && client.stage !== "live" && <div className="flex h-[53px] items-center gap-3 border-t border-dashed border-line-panel px-4"><span className="text-[13px] text-t3">{tx("Production · not created yet")}</span></div>}
           </div></div>
         )}
+        {/* the API gives one page: a longer list is never cut without a word */}
+        {total > rows.length && rows.length > 0 && <p className="m-0 text-[12.5px] text-t3">{fill("Showing {shown} of this client's {all} servers.", { shown: rows.length, all: total })}</p>}
       </Card>
       <Card title={tx("Domain and deploy")} action={readsDeploys ? <TextLink to="/deployments">{tx("Deployments")}</TextLink> : undefined}>
         <div className="flex flex-col">

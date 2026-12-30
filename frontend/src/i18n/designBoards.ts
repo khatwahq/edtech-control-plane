@@ -557,6 +557,7 @@ const BASE_AR: Record<string, string> = {
  "This client could not be loaded": "مقدرناش نحمّل العميل ده",
  "Not available yet": "لسه مش متاح",
  "No server yet": "مفيش سيرفر لسه",
+ "Showing {shown} of this client's {all} servers.": "ظاهر {shown} من {all} سيرفر للعميل ده.",
  "Nothing yet": "مفيش حاجة لسه",
  "No contacts yet": "مفيش جهات اتصال لسه",
  "Manage client": "إدارة العميل",

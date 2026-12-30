@@ -75,6 +75,24 @@ describe("Platform tab: certificate and last deploy", () => {
     expect(card.queryByText("Staging")).toBeNull();
   });
 
+  it.each([[1, "10.0.0.1"], [2, "—"]])("with %i UAT server(s) the staging address is %s: never the first of two", async (count, text) => {
+    const servers = [1, 2].slice(0, count).map((n) => ({ ...SERVER, id: `s${n}`, label: `client-a-${n}`, address: `10.0.0.${n}` }));
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers }));
+    await screen.findByText(`client-a-${count}`);
+    expect(row("Staging address").lastElementChild).toHaveTextContent(text);
+    expect(row("Staging address")).not.toHaveTextContent(count === 2 ? "10.0.0." : "—");
+  });
+
+  it.each([["en", 63, "Showing 50 of this client's 63 servers."], ["ar", 63, "ظاهر 50 من 63 سيرفر للعميل ده."], ["en", 50, null]] as const)("says how many servers are left out of a long list (%s, %i)", async (language, count, text) => {
+    const servers = Array.from({ length: 50 }, (_, n) => ({ ...SERVER, id: `s${n}`, label: `client-a-${n}` }));
+    const rest = serve();
+    renderApp("/clients/c1?tab=platform", { ...meWith(...ME), language }, (request, url) => url.pathname === "/api/servers/" ? Response.json({ ...page(servers), count }) : rest(request, url));
+    await screen.findByText("client-a-49");
+    const plain = document.body.textContent!.replace(/[\u2068\u2069]/g, "");
+    if (text) expect(plain).toContain(text);
+    else expect(plain).not.toContain("of this client's");
+  });
+
   it("lists only this client's servers, as the API filters them", async () => {
     // answers as backend fleet/views.py does: every server, unless the request names a client
     const every = [SERVER, { ...SERVER, id: "s9", label: "client-b-1", client: "c2", client_name: "Client B" }];

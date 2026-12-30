@@ -61,7 +61,7 @@ describe("Feature packages page", () => {
     expect(screen.queryByRole("button", { name: /export|download|copy|print/i })).toBeNull();
   });
 
-  it("puts each value in its own column, the short ones centred under their centred headers", async () => {
+  it("puts each value in its own column, heading and value both at the start", async () => {
     renderApp("/packages", MANAGER, serve());
     const row = await screen.findByRole("row", { name: /Courses only/ });
     const headers = within(screen.getByRole("table")).getAllByRole("columnheader");
@@ -73,10 +73,9 @@ describe("Feature packages page", () => {
     expect(byHeader.Clients).toHaveTextContent(/^2$/);
     expect(byHeader["On an older version"]).toHaveTextContent("1 client(s)");
     expect(byHeader.Version).toHaveTextContent(/^2$/);
-    for (const name of ["Clients", "Version"]) expect(byHeader[name]).toHaveClass("text-center", "tabular-nums");
-    for (const name of ["On an older version", "Last change", "Actions"]) expect(byHeader[name]).toHaveClass("text-center");
-    // the long text columns read from the left
-    for (const name of ["Name", "Features"]) expect(byHeader[name]).not.toHaveClass("text-center");
+    for (const name of ["Clients", "Version"]) expect(byHeader[name]).toHaveClass("tabular-nums");
+    for (const cell of [...headers, ...cells]) expect(cell.className).not.toMatch(/text-(center|right|end)/);
+    for (const button of within(screen.getByRole("table")).getAllByRole("button", { name: /^Sort by/ })) expect(button).toHaveClass("justify-start");
   });
 
   it("scrolls the table sideways inside its card with a drawn scrollbar, and marks the side that hides columns", async () => {

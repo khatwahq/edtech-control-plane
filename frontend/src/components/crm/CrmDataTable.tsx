@@ -34,7 +34,7 @@ export type { ColumnDef } from "@tanstack/react-table";
 
 /**
  * Column metadata: the name shown in the Columns menu, whether the column can be hidden, classes for the column's body
- * cells (e.g. `text-center` for a number, so it sits under its header, which is centred), and `hiddenBelow`: a viewport
+ * cells (e.g. `tabular-nums`; never an alignment: headings and values both start at the column's start edge), and `hiddenBelow`: a viewport
  * width (px) under which a hideable column starts hidden, so the columns after it fit; the Columns menu shows it again.
  */
 declare module "@tanstack/react-table" {
