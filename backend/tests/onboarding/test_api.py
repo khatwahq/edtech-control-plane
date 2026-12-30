@@ -4,7 +4,7 @@ from django.test import Client as DjangoClient
 from fleet.models import Client
 from onboarding import brand_form
 from onboarding.models import Onboarding
-from onboarding.readiness import CHECKS
+from onboarding.readiness import step_keys
 from rbac import catalog
 from rbac.models import RolePermission
 
@@ -121,7 +121,7 @@ def test_detail_describes_the_wizard_and_disabled_brand_request(clock):
     draft = response.json()
 
     assert draft == started
-    assert [step["key"] for step in draft["steps"]] == [step for step, _ in CHECKS]
+    assert [step["key"] for step in draft["steps"]] == list(step_keys())
     assert len(draft["steps"]) == 12
     assert {step["key"] for step in draft["steps"] if step["live"]} == {"brand"}
     assert all(step["live"] is False for step in draft["steps"] if step["key"] != "brand")
