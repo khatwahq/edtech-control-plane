@@ -562,7 +562,7 @@ export const REPORTS_AR: Record<string, string> = {
   "Alerts by kind": "التنبيهات حسب النوع",
   "No alert was opened in this period.": "مفيش تنبيهات في الفترة دي.",
   "All of them are closed.": "كلهم اتقفلوا.",
-  "{closed} closed, {open} still open ({kinds}).": "{closed} اتقفلوا، و{open} لسه مفتوح ({kinds}).",
+  "{closed} closed, {open} still open ({kinds}).": "{closed} اتقفلوا، ولسه {open} مفتوح ({kinds}).",
   "{n} more kinds are in the table.": "فيه {n} أنواع كمان في الجدول.",
   "Kind · report": "النوع",
   "Still open": "لسه مفتوح",
