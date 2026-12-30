@@ -39,7 +39,7 @@ export function SettingsFrame({ title, sub, at, action, children }: { title: str
         {sub !== undefined && <span className="min-w-0 text-[14px] text-t3">{sub}</span>}
         {action && <span className="ms-auto">{action}</span>}
       </div>
-      <nav aria-label={tx("Settings")} className="flex gap-[22px] overflow-x-auto border-b border-line [scrollbar-width:none]">
+      <nav aria-label={tx("Settings")} className="flex flex-wrap gap-x-[22px] border-b border-line">
         {TABS.map(({ id, label, paths }) => {
           if (!paths.length) return <Soon key={id}><span aria-disabled="true" className={cn(TAB, "border-transparent font-medium text-t3 opacity-60")}>{tx(label)}</span></Soon>;
           const to = id === "security" ? paths[0] : pagesOf(paths)[0]?.to;
