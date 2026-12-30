@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -572,8 +572,8 @@ const VENDORS = [{ id: "v1", name: "Anthropic", paid_from: "Visa 4417", active: 
 const CASH = { converted: { currency: "EGP", total: { rates_missing: false, services: { khatwa_ai: { revenue_minor: 2_000_000, expenses_minor: 612_500, profit_minor: 1_387_500 } } } } };
 const BUYER = [...MANAGER, "finance.expenses.manage"];
 
-function walletApp(keys: string[], answer: object, refuse?: (path: string, body: Record<string, unknown>) => Response | undefined) {
-  const base = serve({ "wallets/": () => Response.json(answer), "/api/finance/vendors/": () => Response.json({ results: VENDORS }), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [], more: false }) });
+function walletApp(keys: string[], answer: object, refuse?: (path: string, body: Record<string, unknown>) => Response | undefined, vendors: () => unknown[] = () => VENDORS) {
+  const base = serve({ "wallets/": () => Response.json(answer), "/api/finance/vendors/": () => Response.json({ results: vendors() }), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [], more: false }) });
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   const app = renderApp("/khatwa-ai?tab=providers", meWith(...keys), async (request, url) => {
     if (request.method === "POST" && url.pathname.includes("/wallets/")) {
@@ -630,6 +630,23 @@ describe("Khatwa AI: the providers' balances", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ path: "/api/ai-reviewer/wallets/anthropic/topups/", body: { version: 3, paid_on: cairoToday(), vendor: "v1", amount_minor: 102_550, currency: "USD", credit_micro: 1_025_500_000, fx_rate: "48.5", fx_currency: "EGP", paid_from: "Visa 4417" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("with no vendor yet, links to the vendors, and offers the one added there", async () => {
+    const user = userEvent.setup();
+    let vendors: unknown[] = [];
+    walletApp(BUYER, walletsOf(), undefined, () => vendors);
+    await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    expect(await box.findByText(/Add this provider in Finance, Vendors first/)).toBeVisible();
+    const link = box.getByRole("link", { name: "Manage this list: Vendors" });
+    expect(link).toHaveAttribute("href", "/finance/vendors");
+    expect(link).toHaveAttribute("target", "_blank");
+    link.addEventListener("click", (event) => event.preventDefault()); // jsdom opens no tab
+    fireEvent.click(link);
+    vendors = [{ id: "v9", name: "Just added", paid_from: "" }];
+    fireEvent.focus(window);
+    expect(await box.findByLabelText("Amount paid")).toBeVisible();
   });
 
   it("a dollar payment can add less than was paid, when a tax or a fee was taken", async () => {

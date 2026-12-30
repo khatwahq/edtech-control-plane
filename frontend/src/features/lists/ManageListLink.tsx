@@ -20,7 +20,10 @@ export function ManageListLink({ list, className }: { list: ListId; className?: 
   const tag = open?.tag;
   useEffect(() => {
     if (!visited || !tag) return;
-    const again = () => { dispatch(api.util.invalidateTags([tag])); };
+    const again = () => {
+      // a changed package can also leave a client on its older version
+      dispatch(api.util.invalidateTags(tag === "Packages" ? [tag, "ChosenPackage"] : [tag]));
+    };
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [visited, tag, dispatch]);

@@ -227,7 +227,7 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
 
   return (
     <Modal open onClose={onClose} title={`${tx("Record a top-up")} · ${name}`} description={tx("It is saved as an expense of Khatwa AI too, so do not add it again in Expenses.")}>
-      {!vendors.data ? <ReadState error={vendors.error} retry={() => void vendors.refetch()} /> : list.length === 0 ? <p className="m-0 text-[13px] text-t2">{tx("Add this provider in Finance, Vendors first.")}</p> : (
+      {!vendors.data ? <ReadState error={vendors.error} retry={() => void vendors.refetch()} /> : list.length === 0 ? <p className="m-0 text-[13px] text-t2">{tx("Add this provider in Finance, Vendors first.")} <ManageListLink list="vendors" /></p> : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5"><LabelRow end={<ManageListLink list="vendors" />}><FieldLabel>{tx("Vendor")}</FieldLabel></LabelRow><Picker label={tx("Vendor")} value={vendor?.id ?? ""} onValueChange={setPicked} placeholder={tx("Choose a vendor")} options={list.map((row) => ({ value: row.id, label: row.name }))} /></div>

@@ -21,6 +21,7 @@ import { MacRotationStatus } from "@/features/packages/MacRotation";
 import { missingRequirements } from "@/features/packages/featureRules";
 import {
   type CatalogFeature,
+  type Package,
   useGetCatalogQuery,
   useGetClientPackageQuery,
   useGetPackagesQuery,
@@ -38,7 +39,7 @@ import {
 } from "@/features/packages/signerApi";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import type { ClientDetail } from "../fleetApi";
 import { Card, Row } from "./parts";
@@ -110,6 +111,7 @@ function ApplyDialog({ open, onOpenChange, clientId, needsChoose, dirty, draft, 
  */
 export function FeaturesTab({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
+  const fill = useFilledBoardText();
   const me = useMe();
   const canManage = hasPermission(me, "features.manage");
   const canSign = hasPermission(me, "features.sign");
@@ -142,18 +144,24 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   useEffect(() => setPoll(undecided || delivering ? POLL_MS : 0), [undecided, delivering]);
 
   // the choice made on this screen and not recorded yet: null until the person changes the plan or a module
-  const [draft, setDraft] = useState<{ choice: string; features: string[] } | null>(null);
+  // `from` is the package it started from, as it was then: a package can be edited meanwhile, in the tab "Manage this list" opens
+  const [draft, setDraft] = useState<{ choice: string; features: string[]; from?: Package } | null>(null);
   const [applying, setApplying] = useState(false);
   const [details, setDetails] = useState(false);
 
   const chosenChoice = chosen?.package?.id ?? (chosen?.custom ? CUSTOM : "");
   const choice = draft?.choice ?? chosenChoice;
-  const features = draft?.features ?? chosen?.features ?? [];
-  const dirty = draft !== null && (draft.choice !== chosenChoice || !sameSet(draft.features, chosen?.features ?? []));
+  const packageOf = (id: string) => packages?.find((item) => item.id === id);
+  // a picked package is recorded as it is now, so that is what the switches show; a set the person changed stays theirs
+  const picked = draft && draft.choice !== CUSTOM ? packageOf(draft.choice) : undefined;
+  const features = picked?.features ?? draft?.features ?? chosen?.features ?? [];
+  const dirty = draft !== null && (draft.choice !== chosenChoice || !sameSet(features, chosen?.features ?? []));
+  const gone = draft !== null && draft.choice !== CUSTOM && packages !== undefined && !picked;
+  const startedFrom = draft?.choice === CUSTOM && draft.from ? packageOf(draft.from.id) : undefined;
+  const changedSince = startedFrom && !sameSet(startedFrom.features, draft!.from!.features) ? startedFrom : undefined;
 
   useEffect(() => { if (draft && !dirty && !applying) setDraft(null); }, [draft, dirty, applying]);
 
-  const packageOf = (id: string) => packages?.find((item) => item.id === id);
   // the package a module is "in plan" against: the chosen one, or the one a custom set started from
   const anchor = packageOf(choice === CUSTOM ? chosen?.package?.id ?? "" : choice)?.features;
   const modules: CatalogFeature[] = catalog
@@ -163,18 +171,21 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const missing = catalog ? missingRequirements(catalog, features) : [];
   const canEdit = canManage && !archived && catalog !== undefined;
 
+  const startOf = choice === CUSTOM ? draft?.from : packageOf(choice); // what a set changed by hand starts from
   function pick(value: string) {
-    if (value === CUSTOM) return setDraft({ choice: CUSTOM, features });
-    setDraft({ choice: value, features: packageOf(value)?.features ?? [] });
+    if (value === CUSTOM) return setDraft({ choice: CUSTOM, features, from: startOf });
+    const from = packageOf(value);
+    setDraft(from ? { choice: value, features: from.features, from } : null); // not offered any more: it can only be the recorded one
   }
   function toggle(key: string, on: boolean) {
     const order = (catalog ?? []).map((feature) => feature.key);
-    setDraft({ choice: CUSTOM, features: order.filter((candidate) => (candidate === key ? on : features.includes(candidate))) });
+    setDraft({ choice: CUSTOM, from: startOf, features: order.filter((candidate) => (candidate === key ? on : features.includes(candidate))) });
   }
 
   const options = [
     ...(packages ?? []).map((item) => ({ value: item.id, label: item.name })),
     ...(chosen?.package && !packageOf(chosen.package.id) ? [{ value: chosen.package.id, label: chosen.package.name }] : []),
+    ...(gone && draft.choice !== chosen?.package?.id ? [{ value: draft.choice, label: draft.from?.name ?? "" }] : []),
     { value: CUSTOM, label: tx("A custom set") },
   ];
 
@@ -288,6 +299,13 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                 );
               })}
             </div>
+            {gone && <p role="alert" className="text-[12.5px] text-bad">{fill("The package {name} is not offered any more. Pick another one.", { name: draft.from?.name ?? "" })}</p>}
+            {changedSince && (
+              <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-soft px-3.5 py-2.5 text-meta leading-[1.65] text-t2">
+                <span className="min-w-0">{fill("The package {name} changed while you were choosing. The modules here are still your own set.", { name: changedSince.name })}</span>
+                <Button variant="secondary" size="compact" className="ms-auto" onClick={() => pick(changedSince.id)}>{tx("Pick it again")}</Button>
+              </div>
+            )}
             {missing.length > 0 && (
               <p role="alert" className="text-[12.5px] text-bad">
                 {tx("Some modules need others that are off:")} {missing.map((key) => tx(catalog?.find((feature) => feature.key === key)?.label ?? key)).join(", ")}.
@@ -300,7 +318,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <StatusBadge tone="warn" dot>{tx("Changes not applied yet")}</StatusBadge>
               <span className="ms-auto flex items-center gap-2">
                 <Button variant="ghost" disabled={!dirty} onClick={() => setDraft(null)}>{tx("Discard")}</Button>
-                <Button disabled={missing.length > 0 && dirty} onClick={() => setApplying(true)}>{tx("Apply")}</Button>
+                <Button disabled={gone || (missing.length > 0 && dirty)} onClick={() => setApplying(true)}>{tx("Apply")}</Button>
               </span>
             </div>
           )}
@@ -359,7 +377,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
         </div>
       )}
       {applying && (
-        <ApplyDialog open onOpenChange={setApplying} clientId={client.id} needsChoose={needsChoose} dirty={dirty} draft={draft}
+        <ApplyDialog open onOpenChange={setApplying} clientId={client.id} needsChoose={needsChoose} dirty={dirty} draft={draft && { choice: draft.choice, features }}
           canManage={canManage} canSign={canSign} catalog={catalog} />
       )}
     </div>
