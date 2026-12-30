@@ -251,7 +251,8 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 
 - **Data layer: RTK Query** (one `createApi`, one `baseQuery`).
 - **Base query**: `credentials: 'include'`, `X-CSRFToken` on unsafe methods, one error shape
-  `{status, code, message, fields}`. `401 session_expired` → clear the cache, go to login with a validated
+  `{status, code, message, fields}`. A nested field's key is its path (`first_version.plan`, `items.2.version`), beside
+  its parent's, which holds all the messages inside it. `401 session_expired` → clear the cache, go to login with a validated
   **relative** `next`. `403 step_up_required` → TOTP dialog, retry once. As built in phase 1 PR 2: not signed in is
   `401` (`not_authenticated`, or `session_expired` when a presented session ended), never `403`; a
   `step_up_required` body adds `purpose`, the one purpose the proof must be for. Every `/api/` response is

@@ -466,7 +466,13 @@ CELERY_TASK_ROUTES = {
 }
 # The ssh-worker's deploy tasks are not in a ``tasks`` module (import-linter keeps remote.tasks away from the SSH
 # client), so Celery imports them here; web sends them by name.
-CELERY_INCLUDE = ["remote.deploy_jobs", "remote.feature_jobs", "remote.prepare_jobs", "remote.endpoint_jobs"]
+CELERY_INCLUDE = [
+    "remote.deploy_jobs",
+    "remote.feature_jobs",
+    "remote.prepare_jobs",
+    "remote.endpoint_jobs",
+    "remote.purge_jobs",
+]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.
 
