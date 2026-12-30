@@ -1,11 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { type ClientChoice, fleetApi, type Server } from "./fleetApi";
-import { holdActive, hostAccess, isOwner } from "./hostRules";
+import { holdActive, hostAccess, isOwner, startsHold } from "./hostRules";
 
 const LIVE: ClientChoice = { id: "c1", name: "Client A", kind: "customer", stage: "live", status: "active" };
 const OTHER: ClientChoice = { ...LIVE, id: "c2", name: "Client B", stage: "uat" };
@@ -307,6 +308,46 @@ describe("Servers page: address and host key", () => {
     const everything = JSON.stringify(store.getState()) + router.state.location.search + requestsOf(fetch).join("\n");
     expect(everything).not.toContain("123456");
     expect(everything).not.toContain("654321");
+  });
+
+  it.each([
+    ["a new server's change takes effect at once, and nothing promises a hold", null, "Saved. It takes effect now."],
+    ["the message follows the server's answer when it does hold the change", HELD.host_hold_until, "Saved. The 1-hour hold has started."],
+  ])("%s", async (_name, until, message) => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(toast, "success");
+    const fresh: Server = { ...SERVER, status: "planned", address: "", ssh_host_key_fingerprint: "" };
+    renderApp("/servers", meWith("servers.set_host_key"), serve(fresh, (_request, url) =>
+      url.pathname === "/api/servers/s1/host-key/" ? Response.json({ ...fresh, address: "198.51.100.8", host_hold_until: until, version: 6 }) : undefined));
+    const panel = await openServer(user);
+    await user.click(panel.getByRole("button", { name: "Set address and host key" }));
+    const form = within(screen.getByRole("dialog", { name: "Set the address and host key of web-1" }));
+    expect(form.getByText("It takes effect at once: this server is new.")).toBeVisible();
+    expect(form.queryByText(/1-hour hold/)).toBeNull();
+    const save = form.getByRole("button", { name: "Save the address and key" });
+    expect(save).toBeDisabled();
+    await user.type(form.getByLabelText(/^Address/), "198.51.100.8");
+    await user.click(save);
+    await waitFor(() => expect(success).toHaveBeenCalledWith(message));
+    success.mockRestore();
+  });
+
+  it("a planned server that already has a release keeps the hold", () => {
+    expect(startsHold({ status: "planned", installed_release: null })).toBe(false);
+    expect(startsHold({ status: "planned", installed_release: "r1" })).toBe(true);
+    expect(startsHold({ status: "provisioned", installed_release: null })).toBe(true);
+  });
+
+  it("the new server's words are in Arabic", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", { ...OWNER, language: "ar" }, serve({ ...SERVER, status: "planned" }));
+    await user.click(await screen.findByRole("button", { name: "web-1" }));
+    const panel = within(await screen.findByRole("dialog", { name: /web-1/ }));
+    await user.click(await panel.findByRole("button", { name: "حدّد العنوان ومفتاح السيرفر" }));
+    const form = within(await screen.findByRole("dialog", { name: /عنوان ومفتاح/ }));
+    expect(form.getByText("هيشتغل فوراً: السيرفر ده جديد.")).toBeVisible();
+    expect(form.getByText(/السيرفر الجديد مفيش عليه حاجة ترجع/)).toBeVisible();
+    expect(form.getByRole("button", { name: "احفظ العنوان والمفتاح" })).toBeDisabled();
   });
 
   it("during a hold the dialog says a new change starts a new hour", async () => {

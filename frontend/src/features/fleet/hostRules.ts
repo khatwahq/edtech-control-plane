@@ -24,6 +24,14 @@ export function isOwner(me: Me | undefined): boolean {
   return Boolean(me?.roles?.some((role) => role.is_system));
 }
 
+/**
+ * Whether changing the address or fingerprint starts the 1-hour hold (fleet.services._never_in_use): a server that was
+ * never prepared or deployed has nothing on it yet, so its change takes effect at once.
+ */
+export function startsHold(server: Pick<Server, "status" | "installed_release">): boolean {
+  return server.status !== "planned" || Boolean(server.installed_release);
+}
+
 /** Whether a change of the address or fingerprint is on hold at `now`: `host_hold_until` is still ahead. */
 export function holdActive(server: Server, now: number = Date.now()): boolean {
   if (!server.host_hold_until) return false;
