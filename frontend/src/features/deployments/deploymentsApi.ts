@@ -1,3 +1,4 @@
+import type { Page } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import type { ApiError } from "@/lib/api/errors";
 
@@ -30,6 +31,7 @@ export interface Deployment {
   stage: string;
   state: string;
   requested_by: string;
+  requested_by_name: string;
   reason: string;
   approval_rule: string;
   from_version: string;
@@ -84,6 +86,9 @@ export interface ClientDeployments {
   server_warnings: Record<string, string[]>;
 }
 
+/** Every deployment the reader may see, newest first. The summary is over all of them, not over the page. */
+export type DeploymentList = Page<Deployment> & { summary: { failed_30_days: number } };
+
 export interface DeployRequest {
   clientId: string;
   release: string;
@@ -110,9 +115,10 @@ export const deploymentsApi = api.injectEndpoints({
       query: (clientId) => `clients/${id(clientId)}/deployments/`,
       providesTags: ["Deployments"],
     }),
-    getDeployments: build.query<{ results: Deployment[] }, void>({
-      query: () => "deployments/",
+    getDeployments: build.query<DeploymentList, { page: number; page_size: number }>({
+      query: (params) => ({ url: "deployments/", params }),
       providesTags: ["Deployments"],
+      extraOptions: { silent: true },
     }),
     getDeployment: build.query<Deployment, string>({
       query: deploymentPath,

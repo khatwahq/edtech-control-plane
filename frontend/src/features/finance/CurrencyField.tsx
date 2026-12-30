@@ -2,6 +2,7 @@ import { LabeledSelect } from "@/components/ui/select-field";
 import { ASK_CURRENCY } from "@/features/catalogs/amountCurrency";
 import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
 import { useCurrencies } from "@/features/catalogs/currencies";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 
 import { useFinanceText } from "./text";
 
@@ -21,7 +22,7 @@ export function CurrencyField({ value, own = [], onChange, error, label, hint, n
   const empty = lost ? [{ value, label: tx("Choose"), disabled: true }] : required && value ? [] : [{ value: "", label: list.loading ? tx("Loading") : none ?? tx("Choose"), disabled: required }];
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <LabeledSelect label={label ?? tx("Currency")} hint={hint} error={lost ? tx(ASK_CURRENCY) : error} required={required} value={value} onValueChange={onChange} options={[...empty, ...list.options]} />
+      <LabeledSelect label={label ?? tx("Currency")} manage={<ManageListLink list="currencies" />} hint={hint} error={lost ? tx(ASK_CURRENCY) : error} required={required} value={value} onValueChange={onChange} options={[...empty, ...list.options]} />
       <CurrenciesUnread from={list} />
     </div>
   );

@@ -178,6 +178,14 @@ describe("Staff", () => {
     expect(screen.getByRole("region", { name: "Server access per person" })).toHaveTextContent("SoonNot built yet.");
   });
 
+  it.each([["under a name", "Ann", "ann@example.test"], ["as the name of someone who has none yet", "", "ann.with.a.long.address@example.test"]])("shows an address %s whole, and names it on hover", async (_, name, email) => {
+    renderStaff("/staff", { ...ann, name, email });
+    const address = await screen.findByTitle(email);
+    expect(address).toHaveTextContent(email);
+    expect(address).toHaveClass("wrap-anywhere");
+    expect(address).not.toHaveClass("truncate");
+  });
+
   it("closing a person's sheet puts the focus back on what opened it", async () => {
     renderStaff();
     const user = userEvent.setup();

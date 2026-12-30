@@ -27,4 +27,8 @@ describe("the words of the invoice settings and the exchange rates", () => {
     const clash = Object.keys(INVOICE_SETTINGS_AR).filter((text) => (FINANCE_PAGE_AR[text] ?? BOARD_AR[text]) !== INVOICE_SETTINGS_AR[text]);
     expect(clash).toEqual([]);
   });
+
+  it("never glues «و» to a digit", () => {
+    expect(Object.values(INVOICE_SETTINGS_AR).filter((text) => /(^|\s)و\d/.test(text))).toEqual([]);
+  });
 });

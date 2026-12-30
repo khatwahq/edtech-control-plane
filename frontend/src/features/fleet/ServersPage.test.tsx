@@ -1,11 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { type ClientChoice, fleetApi, type Server } from "./fleetApi";
-import { holdActive, hostAccess, isOwner } from "./hostRules";
+import { holdActive, hostAccess, isOwner, startsHold } from "./hostRules";
 
 const LIVE: ClientChoice = { id: "c1", name: "Client A", kind: "customer", stage: "live", status: "active" };
 const OTHER: ClientChoice = { ...LIVE, id: "c2", name: "Client B", stage: "uat" };
@@ -309,6 +310,46 @@ describe("Servers page: address and host key", () => {
     expect(everything).not.toContain("654321");
   });
 
+  it.each([
+    ["a new server's change takes effect at once, and nothing promises a hold", null, "Saved. It takes effect now."],
+    ["the message follows the server's answer when it does hold the change", HELD.host_hold_until, "Saved. The 1-hour hold has started."],
+  ])("%s", async (_name, until, message) => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(toast, "success");
+    const fresh: Server = { ...SERVER, status: "planned", address: "", ssh_host_key_fingerprint: "" };
+    renderApp("/servers", meWith("servers.set_host_key"), serve(fresh, (_request, url) =>
+      url.pathname === "/api/servers/s1/host-key/" ? Response.json({ ...fresh, address: "198.51.100.8", host_hold_until: until, version: 6 }) : undefined));
+    const panel = await openServer(user);
+    await user.click(panel.getByRole("button", { name: "Set address and host key" }));
+    const form = within(screen.getByRole("dialog", { name: "Set the address and host key of web-1" }));
+    expect(form.getByText("It takes effect at once: this server is new.")).toBeVisible();
+    expect(form.queryByText(/1-hour hold/)).toBeNull();
+    const save = form.getByRole("button", { name: "Save the address and key" });
+    expect(save).toBeDisabled();
+    await user.type(form.getByLabelText("Address"), "198.51.100.8");
+    await user.click(save);
+    await waitFor(() => expect(success).toHaveBeenCalledWith(message));
+    success.mockRestore();
+  });
+
+  it("a planned server that already has a release keeps the hold", () => {
+    expect(startsHold({ status: "planned", installed_release: null })).toBe(false);
+    expect(startsHold({ status: "planned", installed_release: "r1" })).toBe(true);
+    expect(startsHold({ status: "provisioned", installed_release: null })).toBe(true);
+  });
+
+  it("is in Arabic, with no English left", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", { ...OWNER, language: "ar" }, serve(HELD));
+    await user.click(await screen.findByRole("button", { name: "web-1" }));
+    const panel = within(await screen.findByRole("dialog", { name: /web-1/ }));
+    expect(await panel.findByRole("region", { name: "تغيير العنوان أو البصمة مستني" })).not.toHaveTextContent(/hold|revert|Address/i);
+    await user.click(panel.getByRole("button", { name: "حدّد العنوان والبصمة" }));
+    const form = within(await screen.findByRole("dialog", { name: /حدّد عنوان وبصمة/ }));
+    expect(form.getByText("الحفظ بيبدأ ساعة انتظار.")).toBeVisible();
+    expect(form.getByRole("button", { name: "أكّد وابدأ ساعة الانتظار" })).toBeDisabled();
+  });
+
   it("during a hold the dialog says a new change starts a new hour", async () => {
     const user = userEvent.setup();
     renderApp("/servers", meWith("servers.set_host_key"), serve(HELD));
@@ -376,13 +417,13 @@ describe("Servers page: the host-key hold", () => {
     renderApp("/servers", meWith("servers.view", "servers.set_host_key"), serve(HELD));
     const panel = await openServer(user);
     const banner = within(panel.getByRole("region", { name: "Address or host key change on hold" }));
-    expect(banner.getByText(/^Until 7 Jan 2030, 15:55 \(Cairo time\)/)).toBeVisible(); // 13:55 UTC is 15:55 in Cairo
+    expect(banner.getByText(/until 7 Jan 2030, 15:55\./)).toBeVisible(); // 13:55 UTC is 15:55 in Cairo
     expect(banner.getByText(/An Owner can revert/)).toBeVisible();
     const values = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("definition").map((value) => value.textContent);
     const labels = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("term").map((term) => term.textContent);
     expect(labels("Address")).toEqual(["New (on hold)", "Before the hold (a revert restores)"]);
     expect(values("Address")).toEqual(["198.51.100.8", "198.51.100.7"]);
-    expect(values("Host-key fingerprint")).toEqual([HELD.ssh_host_key_fingerprint, SERVER.ssh_host_key_fingerprint]);
+    expect(values("Fingerprint")).toEqual([HELD.ssh_host_key_fingerprint, SERVER.ssh_host_key_fingerprint]);
     expect(banner.queryByRole("button", { name: "Revert" })).toBeNull();
   });
 

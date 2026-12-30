@@ -52,14 +52,14 @@ describe("Feature packages page", () => {
   it("is closed without features.manage, even on a direct URL, and asks nothing", async () => {
     const { fetch } = renderApp("/packages", meWith("clients.manage", "servers.manage", "clients.business_metrics"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Catalogs and packages" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Lists" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/features"))).toEqual([]);
   });
 
   it("lists the packages inside Settings, with who needs the update", async () => {
     renderApp("/packages", MANAGER, serve());
     expect(await screen.findByRole("heading", { name: "Packages", level: 1 })).toBeVisible();
-    expect(screen.getByRole("link", { name: "Catalogs and packages" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Lists" })).toHaveAttribute("aria-current", "page");
     const row = await screen.findByRole("row", { name: /Courses only/ });
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Package", "Modules", "Clients", "Status", "Last change", ""]);
     expect(row).toHaveTextContent("1 client needs the update");
@@ -72,7 +72,7 @@ describe("Feature packages page", () => {
   it("shows only the tabs with a page this person may open", async () => {
     renderApp("/packages", MANAGER, serve());
     const tabs = within(await screen.findByRole("navigation", { name: "Settings" }));
-    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Catalogs and packages", "Security"]);
+    expect(tabs.getAllByRole("link").map((link) => link.textContent)).toEqual(["General", "Lists", "Security"]);
   });
 
   it("updates each client on an older version by its own button, with the reason", async () => {
@@ -208,6 +208,12 @@ describe("Feature packages page", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeDisabled());
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([["en", "Name", "Description"], ["ar", "الاسم", "الوصف"]] as const)("in %s, the name and the description follow the page, so a Latin one starts where the labels do", async (language, name, description) => {
+    renderApp("/packages/p1", { ...MANAGER, language }, serve());
+    expect(await screen.findByLabelText(name)).not.toHaveAttribute("dir");
+    expect(screen.getByLabelText(description)).not.toHaveAttribute("dir");
   });
 
   it("an archived package can only be restored", async () => {

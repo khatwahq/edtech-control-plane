@@ -1,4 +1,4 @@
-import { FileKey2, ShieldCheck } from "lucide-react";
+import { FileKey2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
@@ -9,13 +9,15 @@ import { Input } from "@/components/ui/input";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { type ClientDetail } from "@/features/fleet/fleetApi";
-import { FeatureBadges } from "@/features/packages/FeaturePicker";
+import { featureLabel } from "@/features/packages/featureRules";
 import { useGetCatalogQuery } from "@/features/packages/packagesApi";
+import { useT } from "@/i18n";
 import type { FirstGatedOffer } from "@/lib/api/errors";
-import { formatInstantDay } from "@/lib/datetime";
+import { formatInstantDayIn } from "@/lib/datetime";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { useRequestDeploymentMutation } from "./deploymentsApi";
-import { deployErrorText } from "./logic";
+import { useDeployErrorText } from "./logic";
 
 /** The line the design gives this dialog (docs/design/first-gated-deploy.md §4 step 2), word for word. */
 export const FIRST_GATED_LINE =
@@ -26,25 +28,23 @@ export const FIRST_GATED_LINE =
  * (an Owner, one fresh server, the client's shippable file): the way to the "First deploy with features file" dialog.
  */
 export function FirstGatedOption({ onChoose }: { onChoose: () => void }) {
+  const fill = useFilledBoardText();
   return (
-    <div role="note" className="grid gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
-      <p className="flex items-start gap-2">
-        <FileKey2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
-        <span>
-          <span className="font-semibold">This server has never run a release.</span> As an Owner you may ship the
-          client&apos;s signed features file with its first deploy: the panel installs it right after the deploy.
-        </span>
-      </p>
-      <div><Button type="button" size="sm" variant="outline" onClick={onChoose}>First deploy with features file</Button></div>
+    <div role="note" className="flex items-start gap-2.5 rounded-lg bg-soft px-3.5 py-3 text-[13px] leading-[1.65] text-t2">
+      <FileKey2 aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 flex-none text-t3" />
+      <div className="grid justify-items-start gap-2.5">
+        <p className="m-0"><strong className="font-semibold text-t1">{fill("This server has never run a release.")}</strong> {fill("As an Owner you may send the client's signed features file with its first deploy: the panel installs it right after the deploy.")}</p>
+        <Button type="button" size="compact" variant="secondary" onClick={onChoose}>{fill("First deploy with features file")}</Button>
+      </div>
     </div>
   );
 }
 
 function Row({ term, children }: { term: string; children: ReactNode }) {
   return (
-    <div className="grid gap-1 sm:grid-cols-3 sm:gap-3">
-      <dt className="text-muted-foreground">{term}</dt>
-      <dd className="min-w-0 break-words sm:col-span-2">{children}</dd>
+    <div className="grid gap-1 border-b border-line py-2.5 last:border-0 sm:grid-cols-[110px_minmax(0,1fr)] sm:gap-3">
+      <dt className="text-t3">{term}</dt>
+      <dd className="m-0 min-w-0 break-words text-t1">{children}</dd>
     </div>
   );
 }
@@ -65,6 +65,9 @@ export function FirstGatedDialog({ client, offer, reason, open, onOpenChange, on
   onOpenChange: (open: boolean) => void;
   onDone: (deploymentId?: string) => void;
 }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const errorText = useDeployErrorText();
   const me = useMe();
   const catalog = useGetCatalogQuery(undefined, { skip: !hasPermission(me, "features.manage") }).currentData?.features;
   const [typed, setTyped] = useState("");
@@ -86,37 +89,31 @@ export function FirstGatedDialog({ client, offer, reason, open, onOpenChange, on
       setError(result.error);
       return;
     }
-    toast.success("First deploy requested. The pre-checks passed and the dry-run is starting.");
+    toast.success(fill("First deploy requested. The pre-checks passed and the dry-run is starting."));
     onDone(result.data.deployments[0]?.id);
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>First deploy with features file</DialogTitle></DialogHeader>
-        <DialogDescription>{FIRST_GATED_LINE}</DialogDescription>
-        <dl className="grid gap-3 rounded-lg border border-border bg-white p-3 text-sm">
-          <Row term="Server"><span className="font-medium text-gray-900">{offer.server_label}</span></Row>
-          <Row term="Release">{offer.tag}</Row>
-          <Row term="Features file">
-            Version {offer.version} · sha256 <code className="font-mono text-xs">{offer.sha256_prefix}…</code>
-          </Row>
-          <Row term="Modules"><FeatureBadges catalog={catalog} features={offer.modules} /></Row>
-          <Row term="Expires">{formatInstantDay(offer.expires_at)}</Row>
+        <DialogHeader><DialogTitle>{fill("First deploy with features file")}</DialogTitle></DialogHeader>
+        <DialogDescription>{fill(FIRST_GATED_LINE)}</DialogDescription>
+        <dl className="m-0 rounded-xl border border-line px-4 text-[13px]">
+          <Row term={fill("Server")}><bdi dir="ltr" className="font-mono text-[12.5px] font-medium">{offer.server_label}</bdi></Row>
+          <Row term={fill("Release")}><bdi dir="ltr" className="font-mono text-[12.5px] font-medium">{offer.tag}</bdi></Row>
+          <Row term={fill("Features file")}>{fill("Version {n}", { n: offer.version })} · <bdi dir="ltr" className="font-mono text-[12px] text-t2">sha256 {offer.sha256_prefix}…</bdi></Row>
+          <Row term={fill("Modules")}>{offer.modules.length ? offer.modules.map((key) => fill(featureLabel(catalog, key))).join(language === "ar" ? "، " : ", ") : fill("None")}</Row>
+          <Row term={fill("Expires")}>{formatInstantDayIn(offer.expires_at, language)}</Row>
         </dl>
-        <p className="flex items-start gap-2 text-sm text-muted-foreground">
-          <ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-          Owner only. The panel installs this file in the same job, right after deploy.sh reports the deploy. Your code
-          for this request covers both; the dry-run, the confirmation and the run follow as usual.
-        </p>
+        <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{fill("Owners only. One code covers the deploy and the file; the trial run, the confirmation and the run follow as usual.")}</p>
         <form onSubmit={submit} className="grid gap-4">
-          <Field label={`Type ${client.slug} to confirm`} hint="The client's slug, exactly. Requesting asks for a fresh code.">
-            <Input value={typed} autoComplete="off" spellCheck={false} onChange={(event) => setTyped(event.target.value)} />
+          <Field label={fill("Type {slug} to confirm", { slug: client.slug })} hint={fill("The client's short name, exactly. It then asks for a new code.")}>
+            <Input dir="ltr" className="font-mono rtl:text-end" value={typed} autoComplete="off" spellCheck={false} onChange={(event) => setTyped(event.target.value)} />
           </Field>
-          <FormError message={error ? deployErrorText(error) : null} />
+          <FormError message={error ? errorText(error) : null} />
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Back</Button>
-            <Button type="submit" disabled={!matches || sending.isLoading}>Request first deploy</Button>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>{fill("Back · control")}</Button>
+            <Button type="submit" disabled={!matches || sending.isLoading}>{fill("Request first deploy")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

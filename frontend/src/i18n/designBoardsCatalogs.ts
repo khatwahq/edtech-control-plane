@@ -1,9 +1,7 @@
 /** Settings, Catalogs (Screen 4): the words of the page, as its Arabic board writes them where it has them. */
 export const CATALOGS_AR: Record<string, string> = {
-  "Catalogs": "الكتالوجات",
   "The server forms offer these. Hidden entries stay on the servers that have them.": "فورم السيرفر بتعرض دول. المخفي بيفضل على السيرفرات اللي واخداه.",
   "Providers · section": "المزوّدين",
-  "Plans · section": "الباقات",
   "Regions · section": "المناطق",
   "Provider · section": "المزوّد",
   "Plan · section": "الباقة",
@@ -27,7 +25,6 @@ export const CATALOGS_AR: Record<string, string> = {
   "Add a provider first": "ضيف مزوّد الأول",
   "Plans and regions belong to a provider.": "الباقات والمناطق بتتبع مزوّد.",
   "Could not load the catalogs": "ما قدرناش نحمّل الكتالوجات",
-  "List shown": "القايمة الظاهرة",
   "The operating system is fixed by the platform: Ubuntu 24.04 LTS.": "نظام التشغيل ثابت من المنصة: Ubuntu 24.04 LTS.",
   "Shown · state": "شغّالة",
   "Shown · rule": "شغّال", // " · rule": a provider or an operating system, masculine in Arabic

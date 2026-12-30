@@ -2,11 +2,12 @@ import { configureStore } from "@reduxjs/toolkit";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 
 import { routes } from "@/app/router";
 import { SidebarContent } from "@/components/layout/Sidebar";
 import { api, type Me } from "@/lib/api/api";
+import { renderApp } from "@/test/renderApp";
 
 import { hasPermission } from "./permissions";
 import { RequirePermission } from "./RequirePermission";
@@ -37,19 +38,19 @@ function renderAt(path: string, status: number, body: unknown) {
 describe("protected layout", () => {
   it("sends an unknown session to login with a safe next", async () => {
     const router = renderAt("/servers?page=2", 401, { status: 401, code: "not_authenticated", message: "", fields: {} });
-    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sign in to Khatwa Control" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/login");
-    expect(screen.getByTestId("next-path")).toHaveTextContent("/servers?page=2");
+    expect(new URLSearchParams(router.state.location.search).get("next")).toBe("/servers?page=2");
   });
 
   it("renders the shell for a signed-in user, from the server's answer", async () => {
     const user = userEvent.setup();
-    renderAt("/overview", 200, ME);
+    renderAt("/no/such/page", 200, ME);
     await user.click(await screen.findByRole("button", { name: "User menu: Op Erator" }));
     expect(await screen.findByText("op@example.test")).toBeInTheDocument(); // the menu names the signed-in person
     await user.keyboard("{Escape}");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Welcome, Op Erator" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
   });
 
   it("shows an error state, not the login page, when the server fails", async () => {
@@ -82,6 +83,12 @@ describe("protected layout", () => {
     renderAt(path, 200, ME);
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
     expect(screen.queryByRole("link", { name: label })).toBeNull();
+  });
+
+  it("says in Arabic that the page is not theirs to open, with the way back", async () => {
+    renderApp("/staff", { ...ME, language: "ar" });
+    expect(await screen.findByRole("heading", { name: "مالكش صلاحية تفتح الصفحة دي", level: 1 })).toBeVisible();
+    expect(screen.getByRole("link", { name: "ارجع لصفحة اليوم" })).toHaveAttribute("href", "/");
   });
 
   it.each([
@@ -127,6 +134,7 @@ describe("permissions", () => {
       <RequirePermission me={ME} permission="audit.view">
         secret page
       </RequirePermission>,
+      { wrapper: MemoryRouter },
     );
     expect(screen.queryByText("secret page")).not.toBeInTheDocument();
     expect(screen.getByText("You don't have access to this page")).toBeInTheDocument();

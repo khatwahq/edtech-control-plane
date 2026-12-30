@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { financeReaders, revenueReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { LabelRow } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
@@ -14,6 +15,7 @@ import { useCurrencies } from "@/features/catalogs/currencies";
 import { UsualCurrency } from "@/features/catalogs/UsualCurrency";
 import { useGetFxRatesQuery } from "@/features/finance/financeApi";
 import { parseAmount as parseMoney } from "@/features/finance/format";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { cairoToday, formatClock, formatDayShort, formatInstantDayShort } from "@/lib/datetime";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -235,13 +237,13 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
 
   return (
     <Modal open onClose={onClose} title={`${tx("Record a top-up")} · ${name}`} description={tx("It is saved as an expense of Khatwa AI too, so do not add it again in Expenses.")}>
-      {!vendors.data ? <ReadState error={vendors.error} retry={() => void vendors.refetch()} /> : list.length === 0 ? <p className="m-0 text-[13px] text-t2">{tx("Add this provider in Finance, Vendors first.")}</p> : (
+      {!vendors.data ? <ReadState error={vendors.error} retry={() => void vendors.refetch()} /> : list.length === 0 ? <p className="m-0 text-[13px] text-t2">{tx("Add this provider in Finance, Vendors first.")} <ManageListLink list="vendors" /></p> : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Vendor")}</FieldLabel><Picker label={tx("Vendor")} value={vendor?.id ?? ""} onValueChange={setPicked} placeholder={tx("Choose a vendor")} options={list.map((row) => ({ value: row.id, label: row.name }))} /></div>
+            <div className="flex min-w-0 flex-col gap-1.5"><LabelRow end={<ManageListLink list="vendors" />}><FieldLabel>{tx("Vendor")}</FieldLabel></LabelRow><Picker label={tx("Vendor")} value={vendor?.id ?? ""} onValueChange={setPicked} placeholder={tx("Choose a vendor")} options={list.map((row) => ({ value: row.id, label: row.name }))} /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Paid on")}</FieldLabel><DatePicker aria-label={tx("Paid on")} value={day} display={(chosen) => dayWords(formatDayShort(chosen), language)} onChange={(next) => { if (next) { setDay(next); setAsks(false); setHeld(""); } }} className="h-8 w-full rounded-md border-line-panel px-2.5 text-[13.5px] shadow-none" /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-amount`}>{tx("Amount paid")}</FieldLabel><UnitInput id={`${field}-amount`} autoFocus inputMode="decimal" unit={currency === HOME && language === "ar" ? "ج.م" : currency} value={amount} invalid={problem?.field === "amount"} onChange={(event) => setAmount(event.target.value)} /></div>
-            <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Currency")}</FieldLabel><Picker label={tx("Currency")} value={currency} onValueChange={(next) => { money.choose(next); setProblem(null); }} placeholder={tx(currencies.loading ? "Loading" : "Choose")} options={currencies.options} />
+            <div className="flex min-w-0 flex-col gap-1.5"><LabelRow end={<ManageListLink list="currencies" />}><FieldLabel>{tx("Currency")}</FieldLabel></LabelRow><Picker label={tx("Currency")} value={currency} onValueChange={(next) => { money.choose(next); setProblem(null); }} placeholder={tx(currencies.loading ? "Loading" : "Choose")} options={currencies.options} />
               {(money.asks || problem?.field === "currency") && <Problem>{tx(money.asks ? ASK_CURRENCY : problem!.text)}</Problem>}<UsualCurrency usual={vendor?.currency} amount={amount} currency={currency} /><CurrenciesUnread from={currencies} /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-credit`}>{tx("Dollars the provider added")}</FieldLabel><UnitInput id={`${field}-credit`} inputMode="decimal" unit="USD" value={credit} invalid={problem?.field === "credit"} onChange={(event) => setTypedCredit(event.target.value)} /></div>
             {foreign

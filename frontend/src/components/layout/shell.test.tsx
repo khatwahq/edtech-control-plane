@@ -79,13 +79,13 @@ describe("app shell (Design System v3)", () => {
     const hrefs = nav.getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(new Set(hrefs).size).toBe(hrefs.length); // nothing is listed twice
     const searchOnly = NAV_ITEMS.filter((item) => !hrefs.includes(item.to) && !SETTINGS_PATHS.includes(item.to)).map((item) => item.to);
-    expect(searchOnly).toEqual(expect.arrayContaining(["/overview", "/onboarding", "/fleet/status", "/releases", "/crm/follow-ups", "/business", "/finance/revenue"]));
+    expect(searchOnly).toEqual(expect.arrayContaining(["/onboarding", "/fleet/status", "/releases", "/crm/follow-ups", "/business", "/finance/revenue"]));
     expect(nav.getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/inbox");
     expect(nav.getByRole("link", { name: "Finance" })).toHaveAttribute("href", "/finance/contracts");
     // the command search lists each of them
     await userEvent.setup().keyboard("{Control>}k{/Control}");
     const results = within(await screen.findByRole("listbox"));
-    for (const name of ["Alerts", "Overview", "Onboard a client", "My follow-ups", "Business numbers", "Revenue", "Fleet status", "Releases", "Feature packages"]) expect(results.getByText(name), name).toBeVisible();
+    for (const name of ["Alerts", "Onboard a client", "My follow-ups", "Business numbers", "Revenue", "Fleet status", "Releases", "Feature packages"]) expect(results.getByText(name), name).toBeVisible();
     expect(router.state.location.pathname).toBe("/account");
   });
 
@@ -296,7 +296,7 @@ describe("⌘K search", () => {
 
     await user.keyboard("{Control>}k{/Control}");
     expect(await screen.findByRole("combobox", { name: "Search" })).toHaveValue("");
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}"); // Today, then Overview, then Clients
+    await user.keyboard("{ArrowDown}{Enter}"); // Today, then Clients
     await waitFor(() => expect(router.state.location.pathname).toBe("/clients"));
   });
 

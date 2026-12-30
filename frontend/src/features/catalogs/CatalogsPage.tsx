@@ -6,7 +6,6 @@ import { useListKeys } from "@/components/ds/useListKeys";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { QueryError } from "@/components/ui/query-error";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { LabeledSelect } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
@@ -25,7 +24,7 @@ import { currencyFullLabel } from "./currencies";
 
 const LISTS: { value: CatalogList; label: string; noun: string; add: string; empty: string }[] = [
   { value: "providers", label: "Providers · section", noun: "Provider · section", add: "Add provider", empty: "No providers yet" },
-  { value: "plans", label: "Plans · section", noun: "Plan · section", add: "Add plan", empty: "No plans for this provider yet" },
+  { value: "plans", label: "Server plans", noun: "Plan · section", add: "Add plan", empty: "No plans for this provider yet" },
   { value: "regions", label: "Regions · section", noun: "Region · section", add: "Add region", empty: "No regions for this provider yet" },
   { value: "os_images", label: "OS images · section", noun: "OS image · section", add: "Add OS image", empty: "No OS images yet" },
   { value: "currencies", label: "Currencies · section", noun: "Currency", add: "Add currency", empty: "No currencies yet" },
@@ -38,7 +37,7 @@ const COLS_NO_COUNT = "min-[760px]:grid-cols-[minmax(0,1fr)_100px_40px] max-[760
 const MID = "max-[760px]:hidden";
 
 /**
- * Settings, Catalogs (Screen 4): the providers, plans, regions and OS images the server forms offer and the currencies
+ * The lists of Settings kept together (Screen 4), one at a time (?list=): the providers, plans, regions and OS images the server forms offer and the currencies
  * every money form offers, for servers.manage; a plan's price is for servers.costs. Nothing is deleted: an entry is hidden.
  */
 export function CatalogsPage() {
@@ -46,7 +45,7 @@ export function CatalogsPage() {
   const { language } = useT();
   const me = useMe();
   const prices = hasPermission(me, "servers.costs");
-  const [wanted, setList] = useUrlFilter("list", "plans");
+  const [wanted] = useUrlFilter("list", "plans");
   const catalogs = useGetCatalogsQuery();
   const data = catalogs.currentData;
   const lists = LISTS.filter((item) => (item.value !== "os_images" && item.value !== "currencies") || data?.[item.value]);
@@ -71,20 +70,13 @@ export function CatalogsPage() {
     : <StatusBadge>{fill(MASCULINE.has(list.value) ? "Hidden · rule" : "Hidden · state")}</StatusBadge>;
 
   return (
-    <SettingsFrame at="/catalogs" title={fill("Catalogs")} sub={fill(currencies ? "Every form with money offers these. A hidden currency stays on the records that have it." : "The server forms offer these. Hidden entries stay on the servers that have them.")}
+    <SettingsFrame at="/catalogs" list={list.value} title={fill(list.label)} sub={fill(currencies ? "Every form with money offers these. A hidden currency stays on the records that have it." : "The server forms offer these. Hidden entries stay on the servers that have them.")}
       action={data && !needsProvider && <Button type="button" onClick={() => setEditing("new")}><PlusMark />{fill(list.add)}</Button>}>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <SegmentedControl label={fill("List shown")} value={list.value} onValueChange={setList} className="w-fit flex-wrap"
-          options={lists.map((item) => ({
-            value: item.value,
-            label: <>{fill(item.label)}{data && <Mono className="ms-1.5 text-t3">{data[item.value]?.length}</Mono>}</>,
-          }))} />
-        {ofProvider && provider && (
-          <LabeledSelect label={fill("Provider · section")} wrapperClassName="flex w-56 flex-col gap-1.5" value={provider.id} onValueChange={setChosen}
-            options={providers.map((item) => ({ value: item.id, label: item.name }))} />
-        )}
-      </div>
-      {data && !data.os_images && <p className="m-0 text-meta text-t3">{fill("The operating system is fixed by the platform: Ubuntu 24.04 LTS.")}</p>}
+      {ofProvider && provider && (
+        <LabeledSelect label={fill("Provider · section")} wrapperClassName="flex w-56 flex-col gap-1.5" value={provider.id} onValueChange={setChosen}
+          options={providers.map((item) => ({ value: item.id, label: item.name }))} />
+      )}
+      {data && !data.os_images && !currencies && <p className="m-0 text-meta text-t3">{fill("The operating system is fixed by the platform: Ubuntu 24.04 LTS.")}</p>}
       {catalogs.isError ? <QueryError title={fill("Could not load the catalogs")} error={catalogs.error} retry={catalogs.refetch} />
         : !data ? <LoadingLine>{fill("Loading")}</LoadingLine>
           : needsProvider ? <EmptyBlock icon={Library} title={fill("Add a provider first")} text={fill("Plans and regions belong to a provider.")} />

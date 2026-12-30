@@ -22,6 +22,7 @@ import { EmptyBlock, LoadingLine } from "@/features/finance/expenses/states";
 import { Head, ListRow, ListTable, RowMenu } from "@/features/finance/page/parts";
 import { useT } from "@/i18n";
 import { useUrlFilter } from "@/lib/useUrlFilters";
+import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { InviteStaffDialog } from "./InviteStaffDialog";
@@ -31,7 +32,13 @@ import { LifecycleDialog, PersonStatus, StaffDetails } from "./StaffDetails";
 import type { RoleOptions } from "./StaffRolePicker";
 import { LIFECYCLE, type LifecycleAction, permissionsText, useRoleNames } from "./staffWords";
 
-const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_150px_140px_90px_28px] max-[760px]:grid-cols-[minmax(0,1fr)_auto]";
+/** An address in a narrow column: never cut, it goes on to a second line, before its @ where that is enough. */
+function EmailText({ email, className }: { email: string; className?: string }) {
+  const at = email.lastIndexOf("@");
+  return <span dir="ltr" title={email} className={cn("block w-fit max-w-full wrap-anywhere", className)}>{email.slice(0, at)}<wbr />{email.slice(at)}</span>;
+}
+
+const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_130px_120px_90px_28px] max-[760px]:grid-cols-[minmax(0,1fr)_auto]";
 const MID = "min-w-0 max-[760px]:hidden";
 const STATUSES = ["active", "invited", "inactive"] as const;
 const FILTER_LABELS = { all: "Everyone", active: "Active · rule", invited: "Invited · rule", inactive: "Stopped · rule" } as const;
@@ -127,8 +134,8 @@ export function StaffPage() {
                         <span role="rowheader" className="flex min-w-0 items-center gap-2.5">
                           <span aria-hidden="true" className="flex size-7 flex-none items-center justify-center rounded-full bg-track text-[11px] font-semibold text-t2">{initials(name)}</span>
                           <span className="flex min-w-0 flex-col items-start gap-1">
-                            <Button variant="link" size="bare" onClick={(event) => { event.stopPropagation(); open(user); }} className="max-w-full text-start text-[13.5px] font-semibold text-t1"><span dir="auto" className="truncate">{name}</span></Button>
-                            {user.name && <span dir="ltr" className="block w-fit max-w-full truncate text-[12px] text-t3">{user.email}</span>}
+                            <Button variant="link" size="bare" onClick={(event) => { event.stopPropagation(); open(user); }} className="max-w-full whitespace-normal text-start text-[13.5px] font-semibold text-t1">{user.name ? <span dir="auto" className="truncate">{name}</span> : <EmailText email={name} />}</Button>
+                            {user.name && <EmailText email={user.email} className="text-[12px] text-t3" />}
                             <span className="flex flex-wrap items-center gap-2 min-[760px]:hidden"><PersonStatus status={user.status} /><span dir="auto" className="text-[12px] text-t3">{names(user.roles)}</span></span>
                           </span>
                         </span>

@@ -107,6 +107,22 @@ export function cairoToday(now: Date = new Date()): string {
   return `${parts.year}-${two(parts.month)}-${two(parts.day)}`;
 }
 
+/** A calendar day some days before (or after) another, both YYYY-MM-DD; "" for what is not a day. */
+export function dayPlus(day: string, days: number): string {
+  const parts = dayParts(day);
+  return parts ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days)).toISOString().slice(0, 10) : "";
+}
+
+/** The first instant of a Cairo calendar day, in ISO 8601, whatever the browser's zone; "" for what is not a day. */
+export function cairoDayStart(day: string): string {
+  const parts = dayParts(day);
+  if (!parts) return "";
+  const midnight = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  // Cairo is 2 or 3 hours ahead, and changes at midnight: the start is where the day before ends
+  const start = [3, 2].map((hours) => midnight - hours * 3_600_000).find((at) => cairoDayOf(new Date(at).toISOString()) === day);
+  return start === undefined ? "" : new Date(start).toISOString();
+}
+
 /** One hour after `now`, as Cairo's day and "HH:MM" (what "Snooze 1 h" sends to the reschedule endpoint). */
 export function cairoPlusHour(now: Date = new Date()): { due_on: string; due_time: string } {
   const later = new Date(now.getTime() + 3_600_000);
@@ -240,6 +256,13 @@ export function formatFeedTimeIn(value: string, now: string | Date, language: "e
   if (gap === 1) return language === "ar" ? "امبارح" : "Yesterday";
   if (at.year !== today.year) return formatInstantDayIn(value, language);
   return formatInstantDayShortIn(value, language);
+}
+
+/** A list row's time: "Today 15:55", "Yesterday 22:10", then the day alone ("17 Dec"), on Cairo's calendar; Arabic: "النهارده 15:55". */
+export function formatRowTimeIn(value: string, now: string | Date, language: "en" | "ar"): string {
+  const text = formatFeedTimeIn(value, now, language);
+  if (/^\d\d:\d\d$/.test(text)) return `${language === "ar" ? "النهارده" : "Today"} ${text}`;
+  return text === "Yesterday" || text === "امبارح" ? `${text} ${formatClock(value)}` : text;
 }
 
 const AR_MONTH_NAME = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long" });
