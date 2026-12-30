@@ -50,6 +50,7 @@ describe("Sales Today", () => {
     const { fetch, router } = open();
     await rowOf("Sample Prospect 1");
     expect(asked(fetch)).toEqual(["GET /api/crm/today/"]);
+    expect(screen.getByRole("heading", { name: "Team today" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Whole team" }));
     await waitFor(() => expect(asked(fetch).at(-1)).toBe("GET /api/crm/today/?assignee=anyone"));
     expect(router.state.location.search).toBe("?assignee=anyone");
@@ -60,6 +61,7 @@ describe("Sales Today", () => {
     const { fetch } = open(SALES, undefined, "/crm/today?assignee=anyone");
     await rowOf("Sample Prospect 1");
     expect(screen.queryByRole("button", { name: "Whole team" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Your leads today" })).toBeVisible();
     expect(asked(fetch)).toEqual(["GET /api/crm/today/"]);
   });
 

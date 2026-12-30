@@ -75,7 +75,7 @@ export const CRM_AR: Record<string, string> = {
   "The new client was archived meanwhile, so nothing was created. Reload the page.": "العميل الجديد اتأرشف في الوقت ده، فمفيش حاجة اتعملت. حمّل الصفحة تاني.", "Someone else changed this lead meanwhile, so nothing was created. Check it and convert again.": "حد تاني عدّل العميل في الوقت ده، فمفيش حاجة اتعملت. راجعه وحوّله تاني.",
   // who to call today
   "Whose leads": "عملاء مين", "Whole team": "الفريق كله", "{done} of {total} done": "خلّصت {done} من {total}", "{n} to go": "فاضل {n}", "All done": "خلصوا كلهم", "Start with the first": "ابدأ بأول واحد", "Show {n} more": "اعرض {n} كمان",
-  "See them all in the list of leads": "شوفهم كلهم في قايمة العملاء", "Team today": "الفريق النهارده", "Answered · state": "ردّوا", "Tomorrow · section": "بكرة", "Nothing planned for tomorrow yet.": "مفيش حاجة متحددة لبكرة لسه.", "All follow-ups": "كل المتابعات",
+  "See them all in the list of leads": "شوفهم كلهم في قايمة العملاء", "Team today": "الفريق النهارده", "Your leads today": "عملاءك النهارده", "Answered · state": "ردّوا", "Tomorrow · section": "بكرة", "Nothing planned for tomorrow yet.": "مفيش حاجة متحددة لبكرة لسه.", "All follow-ups": "كل المتابعات",
   "We could not load today's leads": "معرفناش نحمّل عملاء النهارده", "That is all for today": "خلّصت شغل النهارده", "Nothing to do today": "مفيش حاجة النهارده", "No one is waiting for a follow-up or a first call.": "مفيش حد مستني متابعة أو أول مكالمة.",
   // the activity of all leads
   "Every action on every lead, newest first": "كل إجراء على أي عميل، الأحدث فوق", "Salesperson": "المسؤول", "Salespeople": "المسؤولين", "Calls today": "مكالمات النهارده", "{n} answered": "{n} ردّوا",

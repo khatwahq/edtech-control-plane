@@ -33,12 +33,13 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   return <section className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line p-[18px]"><h2 className="m-0 text-[14px] font-semibold text-t1">{title}</h2>{children}</section>;
 }
 
-function TeamToday() {
+/** Today's figures on every lead the reader may see: at own scope, the ones assigned to them (whoever acted). */
+function TeamToday({ readsAll }: { readsAll: boolean }) {
   const tx = useBoardText();
   const totals = useGetActivitySummaryQuery().currentData?.totals;
   const rows = [{ name: "Calls", value: totals?.calls_today }, { name: "Answered · state", value: totals?.answered_today }, { name: "WhatsApp", value: totals?.whatsapp_today }, { name: "Meetings", value: totals?.meetings_today }];
   return (
-    <Card title={tx("Team today")}>
+    <Card title={tx(readsAll ? "Team today" : "Your leads today")}>
       <dl className="m-0 flex flex-col">
         {rows.map(({ name, value }) => <div key={name} className="flex min-h-[38px] items-center gap-3 border-b border-line last:border-b-0"><dt className="w-[120px] flex-none text-[12.5px] text-t3">{tx(name)}</dt><dd className="m-0 text-[13px] font-semibold text-t1"><Num className="font-mono">{value ?? "—"}</Num></dd></div>)}
       </dl>
@@ -135,7 +136,7 @@ export function SalesTodayPage() {
               {ORDER.map((group) => <TodayGroup key={`${group}${team}`} group={group} rows={data.groups[group]} {...shares} />)}
             </div>
             <div className="grid min-w-0 grid-cols-1 gap-4 md:max-xl:grid-cols-2">
-              <TeamToday />
+              <TeamToday readsAll={readsAll} />
               <Tomorrow tomorrow={data.tomorrow} link={`/crm/follow-ups?tab=upcoming${team ? "&assignee=anyone" : ""}`} />
             </div>
           </div>
