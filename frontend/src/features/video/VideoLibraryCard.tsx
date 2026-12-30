@@ -148,7 +148,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
         <Step n={3} step={byName.server} when={when} fill={fill}>
           {byName.server.state !== "done" && plain(byName.server)}
           {key?.key_last4 && <span>{key.key_set_at ? fill("The library's key ends in {last4}, set {when}.", { last4: key.key_last4, when: when(key.key_set_at) }) : fill("The library's key ends in {last4}.", { last4: key.key_last4 })}</span>}
-          <Servers rows={servers} when={when} fill={fill} />
+          <Servers rows={servers} step={byName.server} when={when} fill={fill} />
         </Step>
         <Step n={4} step={byName.test} when={when} fill={fill} badge={byName.test.state === "done" ? <StatusBadge tone="blue" dot>{fill("Test message asked for")}</StatusBadge> : undefined}>
           {byName.test.state === "done" ? <span>{fill("This does not say that the message arrived: check it on the client's platform.")}</span> : plain(byName.test)}
@@ -249,12 +249,12 @@ function said(state: ShownStep["state"], code: string): { text: string; look?: s
 }
 
 /** The client's servers, each with its own state: all of them get the library's values. */
-function Servers({ rows, when, fill }: { rows: LibraryServer[]; when: (value: string) => string; fill: FilledText }) {
+function Servers({ rows, step, when, fill }: { rows: LibraryServer[]; /** The step above them: its reason is not said twice. */ step: ShownStep; when: (value: string) => string; fill: FilledText }) {
   if (!rows.length) return null;
   return (
     <ul aria-label={fill("Servers")} className="m-0 mt-1 flex list-none flex-col rounded-lg border border-line p-0">
       {rows.map((row) => {
-        const text = said(row.state, row.failure_code);
+        const text = row.state === step.state && row.failure_code === step.failure_code ? null : said(row.state, row.failure_code);
         const state = row.state === "waiting" && !row.failure_code ? "none" : row.state;
         return (
           <li key={row.server} className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-t border-line px-3 py-2 first:border-t-0">

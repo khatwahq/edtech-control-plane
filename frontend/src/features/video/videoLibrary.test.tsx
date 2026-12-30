@@ -548,10 +548,11 @@ describe.each(["en", "ar"] as const)("The client's video library: the four steps
 
   it("each of the client's servers has its own state", async () => {
     show({ ...LINKED, job: setup(STEPS("done", "done", "failed", "waiting", { server: { failure_code: "network", servers: [
-      { server: "s1", label: "web-1", state: "done", failure_code: "", at: AT }, { server: "s2", label: "web-2", state: "failed", failure_code: "something_new", at: AT }, { server: "s3", label: "web-3", state: "waiting", failure_code: "", at: null },
+      { server: "s1", label: "web-1", state: "done", failure_code: "", at: AT }, { server: "s2", label: "web-2", state: "failed", failure_code: "something_new", at: AT }, { server: "s3", label: "web-3", state: "waiting", failure_code: "", at: null }, { server: "s4", label: "web-4", state: "failed", failure_code: "network", at: AT },
     ] } }), { state: "failed", failure_code: "network" }) });
     const rows = within((await box()).getByRole("list", { name: say("Servers") })).getAllByRole("listitem").map(text);
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
+    expect(rows[3]).toBe(`web-4${say("Failed")}`); // the step above says why
     expect(rows[0]).toMatch(new RegExp(`^web-1${say("Done · state")}30 `));
     expect(rows[1]).toBe(`web-2${say("Failed")}${say("It did not work.")}`);
     expect(rows[2]).toBe("web-3");
