@@ -2,12 +2,17 @@ import { CLIENT_SHEET_AR } from "./designBoardsClientSheet";
 import { EXPENSES_AR } from "./designBoardsExpenses";
 import { HOST_KEY_AR } from "./designBoardsHostKey";
 import { FORMS_AR } from "./designBoardsForms";
+import { BRAND_AR } from "./designBoardsBrand";
+import { DOMAIN_AR } from "./designBoardsDomain";
+import { PREPARE_AR } from "./designBoardsPrepare";
+import { WIZARD_AR } from "./designBoardsWizard";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
 import { PAYMENTS_AR } from "./designBoardsPayments";
 import { SERVER_OPS_AR } from "./designBoardsServerOps";
 import { SUSPENSION_AR } from "./designBoardsSuspension";
+import { VIDEO_AR } from "./designBoardsVideo";
 
 /** English to Arabic for the Panel v2 design boards (exported from the approved design, 22 Dec). The English text is the key. */
 const BASE_AR: Record<string, string> = {
@@ -915,4 +920,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...HOST_KEY_AR, ...FORMS_AR, ...SERVER_OPS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...HOST_KEY_AR, ...FORMS_AR, ...SERVER_OPS_AR, ...BRAND_AR, ...DOMAIN_AR, ...PREPARE_AR, ...WIZARD_AR, ...VIDEO_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };

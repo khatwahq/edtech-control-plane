@@ -2,23 +2,27 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { Field, FormError } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import type { ApiError } from "@/lib/api/errors";
 import { takeLinkToken } from "@/lib/linkToken";
 
 import { AuthCard } from "./AuthCard";
+import { AuthProblem } from "./AuthProblem";
 import { useAuthError } from "./authErrors";
 import { useConfirmPasswordResetMutation, useCsrfQuery } from "./authApi";
+import { CodeInput } from "./CodeInput";
+import { passwordProblem } from "./passwordProblem";
 
 /** Sets a new password from a single-use link. Every session of the account is signed out afterwards. */
 export function ResetPasswordPage() {
-  const { t } = useT();
+  const { language, t } = useT();
   const authErrorMessage = useAuthError();
   useCsrfQuery();
   const [token] = useState(takeLinkToken);
   const [confirm, state] = useConfirmPasswordResetMutation();
+  const [code, setCode] = useState("");
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,13 +38,13 @@ export function ResetPasswordPage() {
     const result = await confirm({ token: token ?? "", new_password: password, code: String(form.get("code")).trim() });
     if (!result.error) return setDone(true);
     const fields = (result.error as Partial<ApiError>).fields;
-    setError(fields?.new_password?.join(" ") ?? authErrorMessage(result.error));
+    setError((fields?.new_password && passwordProblem(fields.new_password, t, language)) ?? authErrorMessage(result.error));
   }
 
   if (!token) {
     return (
       <AuthCard title={t("auth.forgotPage.title")} description={t("auth.reset.needLink")}>
-        <Link to="/forgot-password" className="text-sm font-medium text-primary-text hover:underline">
+        <Link to="/forgot-password" className="self-start text-[12.5px] font-medium text-primary-text hover:underline">
           {t("auth.reset.askNew")}
         </Link>
       </AuthCard>
@@ -50,15 +54,15 @@ export function ResetPasswordPage() {
     <AuthCard title={t("auth.reset.title")}>
       {done ? (
         <>
-          <p role="status" className="text-sm text-gray-900">
+          <p role="status" className="m-0 text-[13.5px] leading-[1.65] text-t1 ar:text-[14px]">
             {t("auth.reset.done")}
           </p>
-          <Link to="/login" className="text-sm font-medium text-primary-text hover:underline">
+          <Link to="/login" className="self-start text-[12.5px] font-medium text-primary-text hover:underline">
             {t("auth.reset.signIn")}
           </Link>
         </>
       ) : (
-        <form className="space-y-4" onSubmit={submit}>
+        <form className="flex flex-col gap-[18px]" onSubmit={submit}>
           <Field label={t("auth.reset.newPassword")} hint={t("auth.reset.passwordHint")}>
             <Input name="password" type="password" required minLength={12} autoComplete="new-password" />
           </Field>
@@ -66,10 +70,10 @@ export function ResetPasswordPage() {
             <Input name="again" type="password" required autoComplete="new-password" />
           </Field>
           <Field label={t("auth.totp.codeLabel")} hint={t("auth.reset.codeHint")}>
-            <Input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+            <CodeInput name="code" value={code} onChange={setCode} />
           </Field>
-          <FormError message={error} />
-          <Button type="submit" className="w-full h-12 mt-2 transition-all duration-300 hover:scale-[1.02]" disabled={state.isLoading}>
+          <AuthProblem message={error} />
+          <Button type="submit" className="w-full" disabled={state.isLoading}>
             {t("auth.reset.set")}
           </Button>
         </form>
