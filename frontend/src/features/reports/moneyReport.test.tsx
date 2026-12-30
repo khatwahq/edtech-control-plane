@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -27,7 +27,7 @@ describe("Reports, Money", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/reports/"))).toEqual([expect.stringContaining("/api/reports/money/?period=this_month")]);
     expect(await kpi("Collected")).toHaveTextContent(/EGP 38,500.*24%vs November/);
     expect(await kpi("Not collected yet")).toHaveTextContent("EGP 1,850 of it is late");
-    expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85Collected ÷ 7,940 students (9 clients)");
+    expect(await kpi("Collected per student")).toHaveTextContent("EGP 4.85EGP 38,500 from 9 clients ÷ their 7,940 students");
   });
 
   it("shows a chart and the same numbers as a table", async () => {
@@ -68,7 +68,7 @@ describe("Reports, Money", () => {
     open({ ...MONEY_REPORT, per_student: { amount_minor: null, students: null, measured: 0, clients: 11 } });
     expect(await kpi("Collected per student")).toHaveTextContent("Not measuredNo client sent its student numbers");
     const clients = await card("Money per client and month");
-    expect(row(clients, "Sample Client 09").at(-1)).toBe("Not measured");
+    expect(row(clients, "Sample Client 09").at(-1)).toMatch(/^—This client sent no number of students, or it is not counted/);
     expect((await card("What should come in over the next 3 months?")).getByText(/^Not possible yet/)).toBeVisible();
   });
 
@@ -91,6 +91,46 @@ describe("Reports, Money", () => {
     expect((await card("Profit and loss: cash in and out")).getByText(/^Expenses belong to the whole company/)).toBeVisible();
     expect(screen.getByText("From the panel's own records: Sample Client 01 only.")).toBeVisible();
     expect(requestsOf(fetch).some((line) => line.includes("client=c1"))).toBe(true);
+  });
+
+  const arabic = (body: MoneyReport) => renderApp("/reports/money?client=c1", { ...meWith(...MAY), language: "ar" }, (_request, url) =>
+    Response.json(url.pathname === "/api/reports/money/" ? body : { results: [], count: 0, next: null, previous: null }));
+  const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
+  const ONE = { id: "c1", name: "Sample Client 01" };
+
+  it("says that the client is not counted, and that its money is", async () => {
+    open({ ...MONEY_REPORT, client: { ...ONE, counted: false, counted_from: null } }, "/reports/money?client=c1");
+    expect(await screen.findByRole("note")).toHaveTextContent("This client is not counted in the company's numbers: it is still a trial, it is our own, or it is archived. Only its money is counted.");
+    cleanup();
+    arabic({ ...MONEY_REPORT, client: { ...ONE, counted: false, counted_from: null } });
+    expect(await screen.findByRole("note")).toHaveTextContent("العميل ده مش محسوب في أرقام الشركة: لسه في التجربة، أو بتاعنا، أو متأرشف. فلوسه بس هي المحسوبة.");
+  });
+
+  it("says since when a client is counted, and nothing when the server does not say", async () => {
+    const live = { ...MONEY_REPORT, client: { ...ONE, counted: true, counted_from: "2026-10-05" } };
+    open(live, "/reports/money?client=c1");
+    expect(await screen.findByText("From the panel's own records: Sample Client 01 only. Counted from 5 Oct 2026.")).toBeVisible();
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    arabic(live);
+    await waitFor(() => expect(plain()).toContain("محسوب من 5 أكتوبر 2026."));
+    cleanup();
+    open({ ...MONEY_REPORT, client: ONE }, "/reports/money?client=c1");
+    expect(await screen.findByText("From the panel's own records: Sample Client 01 only.")).toBeVisible();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("names the money that the students' figure is made of, not all that was collected", async () => {
+    const report = { ...MONEY_REPORT, per_student: { amount_minor: 440, collected_minor: 3_493_600, students: 7940, measured: 9, clients: 11 } };
+    open(report);
+    expect(await kpi("Collected per student")).toHaveTextContent("EGP 34,936 from 9 clients ÷ their 7,940 students");
+    expect(screen.getByText("From the panel's own records: the money of every client.")).toBeVisible();
+    cleanup();
+    open({ ...report, per_student: { ...report.per_student, collected_minor: undefined } });
+    expect(await kpi("Collected per student")).toHaveTextContent("Collected ÷ 7,940 students (9 clients)");
+    cleanup();
+    arabic(report);
+    await waitFor(() => expect(plain()).toContain("34,936 ج.م من 9 عملاء ÷ 7,940 طالب عندهم"));
   });
 
   it("asks for one day for Today, and hides the changes when the comparison is off", async () => {

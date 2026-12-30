@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { currencyWord } from "@/features/finance/expenses/expenseMath";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Mono } from "@/features/finance/expenses/bits";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,15 @@ export function Change({ bp, against, up = "good" }: { bp: number; against: stri
       </Mono>
       <span>{against}</span>
     </span>
+  );
+}
+
+/** "—" where there is no number to give: why, on hover and for a screen reader. */
+export function Dash({ why }: { why: string }) {
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip content={why}><span tabIndex={0} className="text-t3"><span aria-hidden="true">—</span><span className="sr-only">{why}</span></span></Tooltip>
+    </TooltipProvider>
   );
 }
 

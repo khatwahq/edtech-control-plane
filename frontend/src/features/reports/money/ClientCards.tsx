@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { formatMonthLongIn, formatMonthNameIn } from "@/lib/datetime";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { NotMeasured, RowMoney } from "../kit/Figures";
+import { Dash, NotMeasured, RowMoney } from "../kit/Figures";
 import { Meters } from "../kit/Meters";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
@@ -88,7 +88,7 @@ export function ByClientCard({ report }: { report: MoneyReport }) {
       table={<ReportTable label={title} min={420 + months.length * 76} cols={`1.5fr repeat(${months.length}, minmax(0, .8fr)) 1fr 1fr`}
         columns={[{ key: "client", head: fill("Client · section") }, ...months.map((month) => ({ key: month, head: formatMonthNameIn(month, language) })), { key: "total", head: fill("Paid in all") }, { key: "student", head: fill("Per student since {month}", { month: since }) }]}
         rows={[
-          ...rows.map((row) => ({ key: row.client.id, cells: [<ClientName name={row.client.name} />, ...row.by_month.map(cell), <RowMoney bare minor={row.amount_minor} className="text-[12.5px] font-semibold text-t1" />, row.per_student_minor === null ? <span className="text-[12.5px]"><NotMeasured /></span> : <RowMoney minor={row.per_student_minor} className="text-[12.5px]" />] })),
+          ...rows.map((row) => ({ key: row.client.id, cells: [<ClientName name={row.client.name} />, ...row.by_month.map(cell), <RowMoney bare minor={row.amount_minor} className="text-[12.5px] font-semibold text-t1" />, row.per_student_minor === null ? <span className="text-[12.5px]"><Dash why={fill("This client sent no number of students, or it is not counted: a trial, our own, or archived.")} /></span> : <RowMoney minor={row.per_student_minor} className="text-[12.5px]" />] })),
           { key: "total", strong: true, cells: [fill("Total"), ...totals.map(cell), <RowMoney bare minor={rows.reduce((sum, row) => sum + row.amount_minor, 0)} className="text-[12.5px]" />, null] },
         ]} />} />
   );
