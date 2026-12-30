@@ -206,7 +206,8 @@ def test_the_app_step_runs_after_the_setup_with_the_signed_files(boss, clock, ap
 
 def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake):  # noqa: F811
     to_running(boss, clock, apps, scan, fetched)
-    assert boss.get(url(apps)).json()["prepare"]["stages"] == []
+    before = boss.get(url(apps)).json()["prepare"]
+    assert before["stages"] == [] and before["steps_after_setup"] is True  # told before the first of them starts
     run(fake, apps)
     (shown, _env, _sites, _harden) = boss.get(url(apps)).json()["prepare"]["stages"]
     assert shown["name"] == "app" and shown["exit_status"] == 0 and not shown["lost"]
@@ -226,6 +227,7 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
 
 def test_an_older_release_ends_after_the_setup_as_before(boss, clock, world, scan, fetched, fake):  # noqa: F811
     to_running(boss, clock, world, scan, fetched)
+    assert boss.get(url(world)).json()["prepare"]["steps_after_setup"] is False
     row = run_setup(fake, world)
     assert row.state == P.OK and len(fake.calls) == 3
     assert not ServerPrepareStage.objects.exists()  # guard: unscoped-ok: test
