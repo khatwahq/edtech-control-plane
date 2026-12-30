@@ -18,7 +18,7 @@ from .conftest import SPECS, URL, add, edit, listed, make_server, refused, sign_
 
 pytestmark = pytest.mark.django_db
 
-LISTS = ("providers", "regions", "plans")
+LISTS = ("providers", "regions", "plans", "os_images")
 
 
 def events(outcome: str = "success"):
@@ -29,7 +29,7 @@ def events(outcome: str = "success"):
 
 
 def test_nothing_is_seeded(manager):
-    assert manager.get(URL).json() == {"providers": [], "regions": [], "plans": []}
+    assert manager.get(URL).json() == {"providers": [], "regions": [], "plans": [], "os_images": []}
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,7 @@ def test_every_write_is_refused_and_audited_without_servers_manage_before_any_40
     for name in LISTS:
         for method, path in [("post", ""), ("patch", f"{uuid.uuid4()}/"), ("post", "order/")]:
             refused(actor.send(method, f"{URL}{name}/{path}", {"nonsense": 1}), 403, "permission_denied")
-    assert len(events("refused")) == 9
+    assert len(events("refused")) == 12
     assert events("refused")[0].details == {"refusal": "permission_denied"}
 
 
@@ -295,6 +295,7 @@ def test_the_use_count_matches_the_servers_text(manager):
         "providers": [2, 1],
         "regions": [2, 0],
         "plans": [1, 1],
+        "os_images": [],
     }
 
 
@@ -327,3 +328,20 @@ def test_the_database_refuses_a_broken_entry(db):
     ]:
         with pytest.raises(IntegrityError), transaction.atomic():
             model.objects.create(**fields)
+
+
+def test_os_images_are_one_list_of_no_provider_and_count_the_servers_that_name_them(manager):
+    first = add(manager, "os_images", name="  Ubuntu   24.04 ", is_default=True)
+    second = add(manager, "os_images", name="Ubuntu 22.04")
+    assert first["name"] == "Ubuntu 24.04" and "provider" not in first
+    refused(manager.send("post", f"{URL}os_images/", {"name": "ubuntu 24.04"}), 409, "name_taken")
+    refused(edit(manager, "os_images", first, is_active=False), 409, "default_hidden")
+    assert edit(manager, "os_images", second, is_default=True).json()["is_default"]
+    make_server(os="ubuntu 24.04")
+    now = {row["name"]: row for row in listed(manager, "os_images")}
+    assert (now["Ubuntu 24.04"]["servers"], now["Ubuntu 22.04"]["servers"]) == (1, 0)
+    assert not now["Ubuntu 24.04"]["is_default"]  # the new default cleared the old one
+    order = [{"id": row["id"], "version": row["version"]} for row in reversed(listed(manager, "os_images"))]
+    answer = manager.send("post", f"{URL}os_images/order/", {"items": order})
+    assert [row["name"] for row in answer.json()["results"]] == ["Ubuntu 22.04", "Ubuntu 24.04"]
+

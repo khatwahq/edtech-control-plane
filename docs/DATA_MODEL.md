@@ -319,6 +319,7 @@ bands with it. It is refused as the Settings' default.
 | `catalogs.Provider` | name (unique, whatever its case), order, is_active, is_default, version | never deleted: hidden. At most one default, never a hidden one |
 | `catalogs.Region` | → Provider (`PROTECT`), the same fields | unique name and one default per provider |
 | `catalogs.Plan` | → Provider (`PROTECT`), the same fields, vcpu, ram_mb, disk_gb, monthly_price_minor (integer minor units, null: not said), currency | the price only with `servers.costs`. No foreign key to or from `Server`, which keeps its own text and specs |
+| `catalogs.OSImage` | the same fields as a provider | unique name, one default; counts the servers whose OS equals its name |
 
 ### Clients and servers linked to releases (phase 2 PR 2d)
 

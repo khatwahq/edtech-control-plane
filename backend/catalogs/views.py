@@ -2,8 +2,8 @@
 
 | Route | GET | POST | PATCH |
 | --- | --- | --- | --- |
-| ``/api/catalogs/`` (the three lists, hidden entries included) | a server reader | | |
-| ``/api/catalogs/<list>/`` (``providers``, ``regions``, ``plans``) | | servers.manage (add) | |
+| ``/api/catalogs/`` (the four lists, hidden entries included) | a server reader | | |
+| ``/api/catalogs/<list>/`` (``providers``, ``regions``, ``plans``, ``os_images``) | | servers.manage (add) | |
 | ``/api/catalogs/<list>/<id>/`` | | | servers.manage |
 | ``/api/catalogs/<list>/order/`` (one list's full new order) | | servers.manage | |
 

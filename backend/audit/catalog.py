@@ -732,7 +732,7 @@ _register("crm.source_saved", "Lead source added or edited", "slug", "fields", "
 # One event per entry changed (a moved default is two): the list it is in and the NAMES of the fields changed; never an
 # entry's name or a plan's price.
 _register(
-    "catalogs.entry_saved", "Catalog entry added or edited (provider, region or server plan)", "list", "fields",
+    "catalogs.entry_saved", "Catalog entry saved (provider, region, server plan or OS image)", "list", "fields",
     "created",
 )  # fmt: skip
 # --- finance (design/finance.md §7.3; PR F1) ------------------------------------------------------------------------

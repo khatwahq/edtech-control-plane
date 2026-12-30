@@ -5,7 +5,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from .models import CURRENCY, PRICE_MAX, SIZE_MAX, VCPU_MAX
-from .services import LIST_MAX, PLANS, PRICE_FIELDS, PROVIDERS, REGIONS
+from .services import LIST_MAX, OS_IMAGES, PLANS, PRICE_FIELDS, PROVIDERS, REGIONS
 
 
 class Closed(serializers.Serializer):
@@ -51,6 +51,10 @@ class ProviderCreate(_Entry):
     pass
 
 
+class OSImageCreate(_Entry):
+    pass
+
+
 class RegionCreate(_Entry):
     provider = serializers.UUIDField()
 
@@ -80,6 +84,7 @@ INPUTS = {  # list: (create, update)
     PROVIDERS.name: (ProviderCreate, EntryUpdate),
     REGIONS.name: (RegionCreate, EntryUpdate),
     PLANS.name: (PlanCreate, PlanUpdate),
+    OS_IMAGES.name: (OSImageCreate, EntryUpdate),
 }
 
 

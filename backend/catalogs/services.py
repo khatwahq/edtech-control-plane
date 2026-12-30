@@ -10,8 +10,9 @@ one list, and so are its plans). At most one default per list, never a hidden on
 new default clears the old one, which gets a new version and its own event. A reorder names the whole list.
 
 **Use count.** Servers keep free text. An entry counts the servers, archived ones left out, whose text equals its name
-once case and spaces are evened out: the provider for a provider; provider and region, or provider and plan, for the
-others. Nothing is stored, so renaming an entry stops it matching servers that hold the old name.
+once case and spaces are evened out: the provider for a provider; the OS for an OS image; provider and region, or
+provider and plan, for the other two. Nothing is stored, so renaming an entry stops it matching servers that hold the
+old name.
 
 **Locks** (DEVELOPMENT.md, "Lock order"): the actor (step 1), one advisory lock for all the catalogs (their lists may
 hold no row to lock), the session (step 3), the rows, and the audit events last.
@@ -31,13 +32,16 @@ from fleet.models import SERVER_READERS, Server
 from rbac import services as rbac
 
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
-from .models import NAME_MAX, Plan, Provider, Region
+from .models import NAME_MAX, OSImage, Plan, Provider, Region
 
 MANAGE = "servers.manage"
 COSTS = "servers.costs"
 PRICE_FIELDS = ("monthly_price_minor", "currency")
 LIST_MAX = 100  # entries in one list
-NAME_ONCE = ("catalogs_provider_name_once", "catalogs_region_name_once", "catalogs_plan_name_once")
+NAME_ONCE = (
+    "catalogs_provider_name_once", "catalogs_region_name_once",
+    "catalogs_plan_name_once", "catalogs_os_image_name_once",
+)  # fmt: skip
 LOCK = 734_601  # pg advisory lock: one change of the catalogs at a time
 
 
@@ -49,13 +53,14 @@ class Kind:
 
     @property
     def of_provider(self) -> bool:
-        return self.model is not Provider
+        return self.model in (Region, Plan)
 
 
 PROVIDERS = Kind("providers", Provider)
 REGIONS = Kind("regions", Region)
 PLANS = Kind("plans", Plan, ("vcpu", "ram_mb", "disk_gb", *PRICE_FIELDS))
-KINDS = {kind.name: kind for kind in (PROVIDERS, REGIONS, PLANS)}
+OS_IMAGES = Kind("os_images", OSImage)
+KINDS = {kind.name: kind for kind in (PROVIDERS, REGIONS, PLANS, OS_IMAGES)}
 
 
 # --- reads ------------------------------------------------------------------------------------------------------------
@@ -91,8 +96,9 @@ class UseCount:
 
     def __init__(self, user):
         servers = Server.objects.for_user(user, reader_key(user)).filter(archived_at__isnull=True)
-        self.providers, self.regions, self.plans = Counter(), Counter(), Counter()
-        for provider, region, plan in servers.values_list("provider", "region", "plan"):
+        self.providers, self.regions, self.plans, self.os_images = Counter(), Counter(), Counter(), Counter()
+        for provider, region, plan, os_name in servers.values_list("provider", "region", "plan", "os"):
+            self.os_images[_same(os_name)] += 1
             provider = _same(provider)
             self.providers[provider] += 1
             self.regions[provider, _same(region)] += 1
@@ -101,6 +107,8 @@ class UseCount:
     def of(self, row) -> int:
         if isinstance(row, Provider):
             return self.providers[_same(row.name)]
+        if isinstance(row, OSImage):
+            return self.os_images[_same(row.name)]
         counts = self.regions if isinstance(row, Region) else self.plans
         return counts[_same(row.provider.name), _same(row.name)]
 
