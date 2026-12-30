@@ -33,6 +33,7 @@ KINDS: dict[str, str] = {
     "server.endpoints_failed": NEEDS_ACTION,
     "maintenance.excess": NEEDS_ACTION,
     "video.library_unsure": NEEDS_ACTION,  # a library may be at the video service and with no client
+    "video.settings_not_applied": NEEDS_ACTION,  # a client's lectures may be less protected than they must be
     "video.reading_missing": NEEDS_ACTION,  # the storage of a day nobody read cannot be filled in later
     # deployments, features files, suspension
     "deploy.failed": NEEDS_ACTION,
@@ -50,6 +51,7 @@ KINDS: dict[str, str] = {
     "features.mac_key_expiring": NEEDS_ACTION,
     "features.screens_off": NEEDS_ACTION,
     "clients.suspension_pending": NEEDS_ACTION,
+    "clients.golive_partial": NEEDS_ACTION,  # some servers of a client are Live and the client is not
     "release.client_rebuild_pending": NEEDS_ACTION,  # an Owner accepts the rebuild
     # the panel itself
     "panel.update_failed": NEEDS_ACTION,

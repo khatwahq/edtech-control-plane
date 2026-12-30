@@ -117,6 +117,7 @@ def test_catalog_is_exactly_what_is_built():
         "finance.export",
         "activity.export",
         "crm.export",
+        "reports.export",
         "users.view",
         "users.manage",
         "roles.manage",

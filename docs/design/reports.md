@@ -1,7 +1,7 @@
 # The Reports section
 
-Status: **being built**, page by page (2026-12-27). Boards: Screens 75 to 84. The app is `backend/reports/`: it has no table, no
-permission and no write. Each page is one request that joins what the other apps answer about a period.
+Status: **being built**, page by page (2026-12-27). Boards: Screens 75 to 84. The app is `backend/reports/`: it has no table, one
+permission (for the files, §9) and no write. Each page is one request that joins what the other apps answer about a period.
 
 ## 1. What every report does
 
@@ -192,3 +192,22 @@ wrong number.
 | `on_time` | follow-ups due in the month, done before they were late. A moved follow-up counts by its new day only: the panel does not keep the old one |
 | `outcomes` | how the calls ended |
 | `demos` | leads with a demo planned or logged in the month, and those that had it; a lead counts once a month |
+
+## 9. The library (Screen 82), `/api/reports/library/`
+
+`GET` lists the reports whose page opens for the caller: `report`, `page`, `name` in both languages, `ready`, `can_export` and
+`last_exported_at` (the newest download by anybody; a moment, not a person). `learning` stands in the list with `ready` = `false` until its
+page has data. `POST` with `report`, `language` (`en`, `ar`) and the page's own `period`, `from`, `to` and `client` answers with an Excel
+file.
+
+- **The file is the page's own answer** to the same reader, by the same method, written as sheets: the figures first, with the period before
+  and the change, then one sheet for each table that has a row. A test compares the declared fields with real answers, so a figure added to a
+  page is in its file, or is left out by name.
+- An empty cell is a number that is not known, and the first sheet says so. A block that the reader's role hides is named there, with no
+  figure. Amounts are in EGP, those of Khatwa AI in US dollars; money without an exchange rate stands beside, in text, and is never added.
+- **Who:** `reports.export` (dangerous, only Owners at install) and what the page needs. Then the step-up `exports.create` and the budget of
+  10 exports an hour, as for every export (decision 56). Every attempt is in the audit log as `reports.exported`: the report, the period,
+  the client's id, the number of sheets and the file's sha256, never a figure or a name. Nothing is stored.
+- No student's name is in any report. A phone number or an email address that somebody typed into a lead's name, brand or subject is hidden.
+- **Not built:** PDF (the owner: no, for now), and reports sent by email (after 1 January 2027; the email will hold a link into the panel,
+  never a file or a figure).

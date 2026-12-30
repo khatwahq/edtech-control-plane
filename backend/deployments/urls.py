@@ -13,6 +13,7 @@ urlpatterns = [
     path("deployments/", views.DeploymentListView.as_view(), name="deployments"),
     path("servers/<uuid:pk>/page/deploys/", server_page.ServerDeploysView.as_view(), name="server-page-deploys"),
     path("clients/<uuid:pk>/go-live/", golive_views.GoLiveView.as_view(), name="client-go-live"),
+    path("clients/<uuid:pk>/go-live/check/", golive_views.GoLiveCheckView.as_view(), name="client-go-live-check"),
     path("deployments/<uuid:pk>/", views.DeploymentDetailView.as_view(), name="deployment"),
     path("deployments/<uuid:pk>/confirm/", views.ConfirmView.as_view(), name="deployment-confirm"),
     path("deployments/<uuid:pk>/approve/", views.ApproveView.as_view(), name="deployment-approve"),

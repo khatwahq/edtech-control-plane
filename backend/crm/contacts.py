@@ -40,17 +40,6 @@ _ADDRESS_IN_TEXT = re.compile(
     r"(?:[@\uff20][^\s@\uff20<>(),;:]+"
     r"|\s{0,3}(?:[@\uff20]|[(\[]\s?(?i:at)\s?[)\]])\s{0,3}[^\s@\uff20<>(),;:.]+\.[^\s@\uff20<>(),;:]+)"
 )
-# an address written to be read by people only: "name [at] site [dot] com", "name at site dot com", or in Arabic.
-# A site always has its dot ("Look (at) this" is none). Without brackets "at" is a plain word, so
-# there the dot must be spelled out too
-_AT, _DOT = r"(?:at|آت|أت|ات)", r"(?:dot|دوت|نقطة|نقطه)"
-_OPEN, _CLOSE = r"\s{0,3}[\[({<]\s{0,3}", r"\s{0,3}[\])}>]\s{0,3}"
-_SPELLED_DOT = rf"(?:{_OPEN}{_DOT}{_CLOSE}|\s{{1,3}}{_DOT}\s{{1,3}})"
-_SPELLED_ADDRESS = re.compile(
-    rf"(?<![\w.+-])[\w.+-]+(?:{_OPEN}{_AT}{_CLOSE}[\w-]+(?:(?:{_SPELLED_DOT}|\.)[\w-]+)+"
-    rf"|\s{{1,3}}{_AT}\s{{1,3}}[\w-]+(?:{_SPELLED_DOT}[\w-]+)+)",
-    re.IGNORECASE,
-)
 _UNSEEN = r"[\u00ad\u061c\u0640\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufe00-\ufe0f\ufeff]*+"
 # a date; ~ is _UNSEEN, {0} and {1} are the numbers of its two groups
 _DATE = (
@@ -63,6 +52,26 @@ def _in_text(pattern: str) -> re.Pattern:
     return re.compile(pattern.replace("~", _UNSEEN))
 
 
+# an address written for people only: "name [at] site [dot] com", "name @ site dot com", "name at site dot com", or in
+# Arabic. A site always has its dot ("Look (at) this" is none). A lone point between spaces is one only after an "at" in
+# brackets: elsewhere people end sentences so. "At" without brackets is a plain word too, so what follows must have a
+# dot spelled out and letters after its last one ("at the dot com bubble" and "at 5 dot 30" are none). Every run of
+# letters is taken whole (++): the stroke that stretches a word is both a letter and unseen, and giving letters back
+# takes long
+_AT, _DOT = r"(?:at|آت|أت|ات)", r"(?:dot|دوت|نقطة|نقطه)"
+_OPEN, _CLOSE = r"~\s{0,3}~[\[({<]~\s{0,3}~", r"~\s{0,3}~[\])}>]~\s{0,3}~"
+_WORD_DOT = rf"(?:{_OPEN}(?:{_DOT}|\.){_CLOSE}|~\s{{1,3}}~{_DOT}~\s{{1,3}}~)"
+_ANY_DOT = rf"(?:{_WORD_DOT}|\.|~\s{{1,3}}~\.~\s{{1,3}}~)"
+_SITE = r"(?!(?:the|this|that)\s{1,3}dot\s)[\w.-]++"
+_LAST = r"(?=[\w-]*[^\W\d_])[\w-]++"
+_SPELLED_ADDRESS = re.compile(
+    (
+        rf"(?<![\w.+-])[\w.+-]++(?:{_OPEN}{_AT}{_CLOSE}[\w-]++(?:{_ANY_DOT}[\w-]++)+"
+        rf"|~\s{{0,3}}~[@\uff20]~\s{{0,3}}~[\w.-]++(?:{_WORD_DOT}[\w.-]++)*{_WORD_DOT}{_LAST}"
+        rf"|~\s{{1,3}}~{_AT}~\s{{1,3}}~{_SITE}(?:{_WORD_DOT}[\w.-]++)*{_WORD_DOT}{_LAST})"
+    ).replace("~", _UNSEEN),
+    re.IGNORECASE,
+)
 _NUMBER_IN_TEXT = _in_text(
     r"(?P<keep>" + _DATE.format(2, 3) + r"|(?<!\d)[1-9\u0661-\u0669]\d{0,2}(?:~[,\u066c]~\d{3})+(?!~[,\u066c]?~\d))"
     r"|(?:\+~)?\d(?:~(?:(?:[\s\-\u2010-\u2015\u2212\ufe58\ufe63\uff0d_()./*\u00b7\u2022\x7e]~){0,6}"

@@ -32,6 +32,8 @@ the result is checked again against the form the server accepts, so a bug in one
 - ``set-stage live`` (go-live, after every server's demo purge; wt contract v1.1): the literal. On stdin ONE compact
   JSON line (:func:`set_stage_stdin`). There is no verb that sets a server back to UAT. A dispatcher without it answers
   126. The stage of a prepare is ``--stage uat|live`` of :func:`prepare_command`.
+- ``set-stage check`` (contract v1.2): the literal, read only, with the same stdin line. It ships in the script that has
+  ``live``, so a server that answers it can finish a go-live; an older dispatcher answers 126.
 """
 
 from __future__ import annotations
@@ -72,7 +74,8 @@ PURGE_DEMO_STDIN_MAX = 1024
 PURGE_DEMO_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 SET_STAGE_LIVE = "set-stage live"
-SET_STAGE_FORM = re.compile(r"set-stage live")  # the second check: exactly the literal, nothing after it
+SET_STAGE_CHECK = "set-stage check"
+SET_STAGE_FORM = re.compile(r"set-stage (live|check)")  # the second check: exactly a literal, nothing after it
 
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
@@ -100,6 +103,7 @@ class RemoteAction(models.TextChoices):
     PURGE_DEMO_DRY_RUN = "purge_demo_dry_run"  # go-live: what the demo purge would delete; changes nothing
     PURGE_DEMO_APPLY = "purge_demo_apply"  # go-live: a database backup, then the demo rows deleted
     SET_STAGE_LIVE = "set_stage_live"  # go-live: the server is marked Live, after every server's purge
+    SET_STAGE_CHECK = "set_stage_check"  # before any purge: can this server be marked Live; changes nothing
 
 
 class BootstrapMode(models.TextChoices):
@@ -599,15 +603,16 @@ def purge_demo_stdin(request_id: str, client_slug: str, expect_sha256: str = "")
     return line
 
 
-def set_stage_command() -> str:
-    command = SET_STAGE_LIVE
+def set_stage_command(*, check: bool = False) -> str:
+    command = SET_STAGE_CHECK if check else SET_STAGE_LIVE
     if not SET_STAGE_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
 
 
 def set_stage_stdin(request_id: str, client_slug: str) -> bytes:
-    """The one stdin line of ``set-stage live``: the request and the client the panel believes the server is."""
+    """The one stdin line of ``set-stage live`` and ``check``: the request and the client the panel
+    believes the server is."""
     data = {"schema": "edtech-set-stage/1", "request_id": request_id, "client": check_slug(client_slug)}
     line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
     if len(line) > PURGE_DEMO_STDIN_MAX:
