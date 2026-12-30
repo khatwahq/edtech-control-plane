@@ -13,7 +13,8 @@ ssh-worker's run (``remote.prepare_jobs.run``). That job runs two root sessions,
 first the platform's ``server-baseline.sh --swap 4`` (GAP 4b, ``baseline``; :func:`record_baseline` decides on its
 result line's ``status`` and ``exit_code`` only, :func:`parse_baseline`), and only when it ended ``ok``,
 ``edtech-ops-setup.sh`` (``running``), and then the steps of ``STAGES`` the release brings files for
-(``app``: ``server-app.sh``; :func:`record_stage`). ``record_run`` decides on the setup's result line the same way
+(``app``: ``server-app.sh``,
+``env``: ``server-env.sh``; :func:`record_stage`). ``record_run`` decides on the setup's result line the same way
 (:func:`parse_result`; GAP 4c: it also keeps the report-signing key's fingerprint the line names, which the prepare
 pins for the monthly ingest when it ends ``ok``, :func:`_pin_report_key`); on ``ok`` the server becomes
 ``provisioned``; after the last step the same job removes the panel's root key line (``record_close``): ``ok``, or
@@ -43,6 +44,7 @@ from django.utils import timezone
 from accounts import services as accounts
 from audit import services as audit
 from core.security import constant_time_equals
+from features.models import SigningKey
 from finance import services as finance
 from fleet import services as fleet
 from fleet.models import Server, ServerCredential
@@ -65,6 +67,7 @@ FETCH_LIMIT = timedelta(minutes=10)
 BASELINE_LIMIT = timedelta(minutes=25)  # the transport's 20 minutes (apt on a fresh VPS), and a margin
 RUN_LIMIT = timedelta(minutes=20)  # the transport's 15 minutes, and a margin
 APP_LIMIT = timedelta(minutes=8)  # the transport's 5 minutes, and a margin
+ENV_LIMIT = timedelta(minutes=13)  # the transport's 10 minutes, and a margin
 CLOSE_LIMIT = timedelta(minutes=10)
 # The ssh-worker runs one task at a time, so a prepare's SSH step may wait behind a deploy (15 minutes each, several in
 # a row). Until the ssh-worker claims it, a step's deadline is this wait; the step's own limit (SCAN_LIMIT, RUN_LIMIT,
@@ -74,6 +77,7 @@ SSH_SCAN, SSH_RUN, SSH_CLOSE = "remote.prepare_jobs.scan", "remote.prepare_jobs.
 FETCH_TASK = "deployments.tasks.prepare_fetch"
 LOG_LINES, LOG_LINE = 400, 500
 SLUG_MIN, SLUG_MAX = 3, 40  # the platform's server-app.sh, server-env.sh and dispatcher accept no other length
+APEX_ONLY = ("www.", "api.", "dashboard.")  # server-env.sh adds these to the domain itself
 FROM_SETTING = "REMOTE_PREPARE_FROM"
 
 # Every ``failure_code`` a prepare can end with (the frontend has a sentence for each: a test reads this tuple).
@@ -83,8 +87,8 @@ FAILURE_CODES = (
     "requester_not_owner", "server_state", "worker_error",
     # the baseline before the setup (GAP 4b): its result line decides, as the setup's does
     "baseline_missing", "baseline_failed", "baseline_no_result", "baseline_lost",
-    # the app step after the setup (server-app.sh): the same three ways to fail
-    "app_failed", "app_no_result", "app_lost",
+    # the steps after the setup (server-app.sh, server-env.sh): the same three ways to fail
+    "app_failed", "app_no_result", "app_lost", "env_failed", "env_no_result", "env_lost",
     # the release and its scripts (releases.server_scripts, the GitHub fetch)
     "release_not_deployable", "invalid_version", "release_not_verified", "no_server_scripts", "bad_server_scripts",
     "bad_server_files",
@@ -95,6 +99,8 @@ FAILURE_CODES = (
     "not_ssh_worker", "server_not_found", "server_archived", "address_not_public", "host_hold", "no_key",
     "bootstrap_key_expired", "key_unreadable", "host_key_unknown", "auth_refused", "unreachable", "bad_key",
     "not_configured", "invalid_slug", "invalid_from", "invalid_command", "invalid_scripts", "invalid_key",
+    "invalid_domain", "invalid_registry_host", "invalid_hooks_base_url", "invalid_features_key",
+    "invalid_recipient",
 )  # fmt: skip
 
 
@@ -172,6 +178,20 @@ def _server_problems(server: Server) -> Iterator[Conflict]:
         yield Conflict("Record the server's address first.", "no_address")
 
 
+def _env_problems(server: Server) -> Iterator[Conflict]:
+    """What the env files need (``server-env.sh``), known before anything runs."""
+    domain = server.client.domain if server.client is not None else ""
+    if server.client is not None and not domain:
+        yield Conflict("Record the client's domain first: the app's addresses are made from it.", "no_domain")
+    elif domain.startswith(APEX_ONLY):
+        yield Conflict("The client's domain must be the main one, without www., api. or dashboard.", "domain_not_apex")
+    if fleet.endpoint_rules.problem():
+        yield Conflict("The panel's own registry host and hooks address are not set.", "endpoints_not_configured")
+    # guard: unscoped-ok: whether the panel has an active signing key
+    if not SigningKey.objects.filter(state=SigningKey.State.ACTIVE).exists():
+        yield Conflict("The panel has no signing key: the app could not check its features file.", "no_features_key")
+
+
 def _address_problems() -> Iterator[Conflict]:
     if not configured_from():
         yield Conflict("The panel's address for the server key (REMOTE_PREPARE_FROM) is not set.", "not_configured")
@@ -206,6 +226,11 @@ def _check_release(release: Release) -> None:
         releases.listed_server_files(release)  # its scripts first
     except releases.ScriptsRefused as exc:
         raise Conflict(RELEASE_REFUSALS.get(exc.code, "This release cannot prepare a server."), exc.code) from None
+
+
+def _check_env(server: Server, release: Release) -> None:
+    if releases.listed_server_files(release) is not None:  # an older release brings no step after the setup
+        _raise_first(_env_problems(server))
 
 
 def _busy_problems(server: Server, *, exclude=None) -> Iterator[Conflict]:
@@ -248,8 +273,11 @@ def blockers(server: Server, *, release_ready: bool | None = None) -> list[str]:
     step-up are not part of it."""
     codes = [problem.code for problem in _server_problems(server)]
     codes += [problem.code for problem in _address_problems()]
-    if not (has_usable_release() if release_ready is None else release_ready):
+    usable = [] if release_ready is False else usable_releases()
+    if not usable:
         codes.append("no_usable_release")
+    elif releases.listed_server_files(usable[0]) is not None:  # the newest, which the dialog offers first
+        codes += [problem.code for problem in _env_problems(server)]
     codes += [problem.code for problem in (*_key_problems(server), *_busy_problems(server))]
     return list(dict.fromkeys(codes))
 
@@ -286,6 +314,7 @@ def request(actor, server: Server, *, release_id, confirm_label: str, request=No
         if release is None:
             raise Invalid("No such release.", "unknown_release")
         _check_release(release)
+        _check_env(server, release)
         _check_keys(server)
         _busy(server)
         rbac.require_session(actor, request)
@@ -362,6 +391,7 @@ def run(actor, server: Server, prepare: ServerPrepare, *, confirm_label: str, re
         if fleet.host_hold_active(server):
             raise Conflict("The 1-hour hold after pinning the host key is still running.", "host_hold")
         _check_release(row.release)
+        _check_env(server, row.release)
         _check_keys(server)
         _busy(server, exclude=row.pk)
         rbac.require_session(actor, request)
@@ -645,6 +675,7 @@ _SECRETISH = r"[a-z0-9_-]*(?:pass|secret|token|key|credential|auth)[a-z0-9_-]*"
 _QUOTED = re.compile(r"""(?i)(["'])(?!release_key\1)(""" + _SECRETISH + r""")\1(\s*:\s*)(["'])(?:\\.|(?!\4).)*\4""")
 # --password value / --token=value; a path value (--pubkey /root/…/edtech-ops.pub) names a file: not a secret
 _FLAG = re.compile(r"(?i)(--" + _SECRETISH + r")(=|\s+)(?!/)(\S+)")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 _FINGERPRINT = "SHA256:"  # SHA256:<43 base64 characters>, a public fingerprint the Owner compares: kept
 
 
@@ -815,6 +846,7 @@ class Stage:
     tool: str
     words: tuple[str, ...]  # short text fields
     counts: tuple[str, ...]  # whole numbers, and lists as their length
+    digests: tuple[str, ...] = ()  # a sha256 in hex: public, kept whole
 
 
 # In the order they run (docs/design/prepare-server.md §9). A step runs only for a release that brings its files.
@@ -822,6 +854,10 @@ STAGES: dict[str, Stage] = {
     ServerPrepareStage.Name.APP.value: Stage(
         P.APP, APP_LIMIT, "server-app",
         words=("deploy_user", "sudo", "password", "media_owner"), counts=("owner_keys", "files", "kept", "added"),
+    ),
+    ServerPrepareStage.Name.ENV.value: Stage(
+        P.ENV, ENV_LIMIT, "server-env",
+        words=("env", "env_prod", "compose_config"), counts=("kept", "nproc"), digests=("sealed_sha256",),
     ),
 }  # fmt: skip
 STAGE_AUDIT = (("status", "status"), ("exit", "exit_code"), ("changed", "changed"))
@@ -841,6 +877,9 @@ def parse_stage(stage: Stage, lines: list[str]) -> StageResult | None:
     summary = {"status": data["status"], "exit_code": data["exit_code"], "changed": _count(data.get("changed"))}
     summary |= {name: _text(data.get(name), 24) for name in stage.words}
     summary |= {name: _count(data.get(name)) for name in stage.counts}
+    digests = {name: data.get(name) for name in stage.digests}
+    for name, value in digests.items():
+        summary[name] = value if isinstance(value, str) and _SHA256.fullmatch(value) else ""
     summary["reason"] = _text(data.get("reason"), 300)
     return StageResult(ok=data["status"] == "ok" and data["exit_code"] == 0, summary=summary)
 

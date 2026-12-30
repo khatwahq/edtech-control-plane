@@ -278,7 +278,8 @@ _register(
     "server.prepare_finished", "Prepare of a server finished (ok or failed; a failure opens an alert)", *_PREP, "state",
     "failure", "result_status", "result_exit", "changed", "floor", "release_pin", "root_line_removed",
     "baseline_status", "baseline_exit", "baseline_changed",
-    "app_status", "app_exit", "app_changed", "report_signer", "report_signer_fingerprint",
+    "app_status", "app_exit", "app_changed", "env_status", "env_exit",
+    "env_changed", "report_signer", "report_signer_fingerprint",
 )  # fmt: skip
 _register(
     "server.prepare_key_left", "A prepared server still accepts the panel's root key (critical alert)", *_PREP, "cause"

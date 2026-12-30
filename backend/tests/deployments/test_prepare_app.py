@@ -1,5 +1,6 @@
-"""Prepare's step after the setup (docs/design/prepare-server.md §9): ``server-app.sh`` with the files the signed
-release pins in ``server_files``. SSH and GitHub are faked, as in test_prepare; neutral names and addresses only."""
+"""Prepare's steps after the setup (docs/design/prepare-server.md §9): ``server-app.sh`` with the files the signed
+release pins in ``server_files``, then ``server-env.sh``. SSH and GitHub are faked, as in test_prepare; neutral names
+and addresses only."""
 
 from __future__ import annotations
 
@@ -14,12 +15,14 @@ from types import SimpleNamespace
 import pytest
 from django.utils import timezone
 
-from deployments import provisioning
+from deployments import prechecks, provisioning
 from deployments.models import ServerPrepare, ServerPrepareFile, ServerPrepareStage
+from features.models import SigningKey
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
 from releases import github
 from releases import services as releases
+from releases.models import Release
 from remote import actions, prepare_jobs, transport
 
 from .conftest import events
@@ -58,7 +61,11 @@ PATHS = {
     "nginx_default_deny": "deploy/nginx/00-default-deny.conf",
 }
 FILES = {role: f"# {path}: a stand-in\n".encode() for role, path in PATHS.items()}
-WITH_APP = {**SCRIPTS, "server-app.sh": b"#!/bin/sh\n# server-app.sh: a stand-in, never run\n"}
+STEPS = {name: f"#!/bin/sh\n# {name}: a stand-in, never run\n".encode() for name in ("server-app.sh", "server-env.sh")}
+WITH_APP = {**SCRIPTS, **STEPS}
+REGISTRY, HOOKS = "registry.example.com/edtech", "https://hooks.example.com"
+FEATURES_PUBLIC = "Ab_-" * 10 + "abc"
+RECOVERY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + "A" * 43
 
 
 def entry(role, **changed) -> dict:
@@ -88,33 +95,47 @@ def app_line(status="ok", exit_code=0, **extra) -> str:
     )  # fmt: skip
 
 
+def env_line(status="ok", exit_code=0, **extra) -> str:
+    """The platform's result line (EDTECH_OPS.md "server-env.sh (Prepare stage S4)"), with made-up values."""
+    return json.dumps(
+        {"step": "result", "tool": "server-env", "status": status, "exit_code": exit_code, "changed": 2, "reason": None,
+         "env": "created", "env_prod": "created", "added": [], "kept": [], "sealed_sha256": None, "nproc": 4,
+         "compose_config": "ok", "sha256": "a" * 64, **extra}
+    )  # fmt: skip
+
+
 def outcome(lines, exit_status=0, lost=False) -> transport.Outcome:
     return transport.Outcome(None if lost else exit_status, lines, lost, 5)
 
 
 @pytest.fixture
-def apps(world, fetched):  # noqa: F811
-    """The world with a release that brings the app files, all served by the faked GitHub."""
+def apps(world, fetched, settings):  # noqa: F811
+    """The world with a release that brings the app files, all served by the faked GitHub, and what the env
+    files need."""
+    settings.PANEL_REGISTRY_HOST, settings.PANEL_HOOKS_BASE_URL = REGISTRY, HOOKS
+    settings.ENV_BACKUP_RECIPIENT = ""
+    SigningKey.objects.create(  # guard: unscoped-ok: test
+        state="active", public_key=FEATURES_PUBLIC, fingerprint="sha256:" + "a" * 64, private_nonce=b"n" * 12,
+        private_ciphertext=b"c" * 48,
+    )  # fmt: skip
     world.release = app_release()
     fetched.served.update(WITH_APP)
     fetched.served.update({path: FILES[role] for role, path in PATHS.items()})
     return world
 
 
-def run(fake, world, app=None):  # noqa: F811
-    """The ssh-worker's whole job: baseline, setup, app (``app``, ok by default), then the key."""
-    fake.outcomes = [
-        outcome(BASELINE_OK),
-        outcome(SETUP_OK),
-        app or outcome(["server-app: ok; changed: 21", app_line()]),
-    ]
+def run(fake, world, app=None, env=None):  # noqa: F811
+    """The ssh-worker's whole job: baseline, setup, app and env (ok by default), then the key."""
+    app = app or outcome(["server-app: ok; changed: 21", app_line()])
+    env = env or outcome([".env: DB_NAME DB_PASSWORD", env_line()])
+    fake.outcomes = [outcome(BASELINE_OK), outcome(SETUP_OK), app, env]
     fake.outcome = outcome(["removed"])
     prepare_jobs.run(str(current(world).pk))
     return current(world)
 
 
 def stage(world) -> ServerPrepareStage:  # noqa: F811
-    return ServerPrepareStage.objects.get(prepare=current(world))  # guard: unscoped-ok: test
+    return ServerPrepareStage.objects.get(prepare=current(world), name="app")  # guard: unscoped-ok: test
 
 
 # --- ok --------------------------------------------------------------------------------------------------------------
@@ -124,7 +145,7 @@ def test_the_app_step_runs_after_the_setup_with_the_signed_files(boss, clock, ap
     to_running(boss, clock, apps, scan, fetched)
     row = run(fake, apps)
     assert row.state == P.OK and row.root_line_removed
-    baseline, setup, app, close = fake.calls
+    baseline, setup, app, _env, close = fake.calls
     assert app["username"] == "root" and app["pinned"] == setup["pinned"]
     assert app["command"] == actions.prepare_app_command(SLUG) and actions.PREPARE_CLOSE_FORM.fullmatch(
         close["command"]
@@ -151,7 +172,7 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
     to_running(boss, clock, apps, scan, fetched)
     assert boss.get(url(apps)).json()["prepare"]["stages"] == []
     run(fake, apps)
-    (shown,) = boss.get(url(apps)).json()["prepare"]["stages"]
+    (shown, _env) = boss.get(url(apps)).json()["prepare"]["stages"]
     assert shown["name"] == "app" and shown["exit_status"] == 0 and not shown["lost"]
     assert shown["started_at"] and shown["finished_at"] and "server-app: ok" in shown["log"]
     assert shown["summary"] == {
@@ -162,7 +183,7 @@ def test_the_owner_sees_what_the_step_did(boss, clock, apps, scan, fetched, fake
     finished = events("server.prepare_finished")[-1].details
     assert (finished["app_status"], finished["app_exit"], finished["app_changed"]) == ("ok", 0, 21)
     assert [e.details["step"] for e in events("remote.prepare_run")] == [
-        "prepare_scan", "prepare_baseline", "prepare", "prepare_app", "prepare_close",
+        "prepare_scan", "prepare_baseline", "prepare", "prepare_app", "prepare_env", "prepare_close",
     ]  # fmt: skip
 
 
@@ -273,8 +294,10 @@ def test_a_malformed_list_is_refused_and_the_release_is_not_offered(boss, clock,
     assert "v1.3.2" not in [row["tag"] for row in shown["releases"]]
 
 
-def test_files_without_the_script_that_installs_them_are_refused(boss, clock, world):  # noqa: F811
-    release = app_release("v1.3.2", scripts=SCRIPTS)
+@pytest.mark.parametrize("missing", ["server-app.sh", "server-env.sh"])
+def test_files_without_a_steps_script_are_refused(boss, clock, world, missing):  # noqa: F811
+    scripts = {name: content for name, content in WITH_APP.items() if name != missing}
+    release = app_release("v1.3.2", scripts=scripts)
     assert ask(boss, clock, world, release=release).json()["code"] == "bad_server_files"
 
 
@@ -346,3 +369,125 @@ def test_a_name_the_platform_cannot_use_is_refused_at_the_request(boss, clock, w
     Client.objects.filter(pk=world.client.pk).update(slug=slug)
     assert ask(boss, clock, world).json()["code"] == "slug_length"
     assert "slug_length" in boss.get(url(world)).json()["blockers"]
+
+
+# --- the env files ---------------------------------------------------------------------------------------------------
+
+
+def members(call) -> dict[str, bytes]:
+    with tarfile.open(fileobj=io.BytesIO(call["stdin"])) as archive:
+        return {member.name: archive.extractfile(member).read() for member in archive.getmembers()}
+
+
+def test_the_env_step_sends_public_values_only(boss, clock, apps, scan, fetched, fake):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps)
+    assert row.state == P.OK
+    call = fake.calls[3]
+    assert call["command"] == actions.prepare_env_command(
+        SLUG, "client-p.example.com", FEATURES_PUBLIC, REGISTRY, seal=False
+    )
+    sent = members(call)
+    assert not [name for name in sent if name.startswith("files/") or name == "recovery.pub"]
+    shown = boss.get(url(apps)).json()["prepare"]["stages"][1]
+    assert shown["name"] == "env" and shown["summary"] == {
+        "status": "ok", "exit_code": 0, "changed": 2, "env": "created", "env_prod": "created", "compose_config": "ok",
+        "kept": 0, "nproc": 4, "sealed_sha256": "", "reason": "",
+    }  # fmt: skip
+    fleet.chain_ssh_events()
+    finished = events("server.prepare_finished")[-1].details
+    assert (finished["env_status"], finished["env_exit"], finished["env_changed"]) == ("ok", 0, 2)
+
+
+def test_the_env_files_are_sealed_to_the_recovery_key_when_it_is_set(boss, clock, apps, scan, fetched, fake, settings):  # noqa: F811
+    settings.ENV_BACKUP_RECIPIENT = RECOVERY + " company recovery key"
+    to_running(boss, clock, apps, scan, fetched)
+    run(fake, apps, env=outcome([env_line(sealed_sha256="b" * 64)]))
+    assert ' --seal-to "$d/recovery.pub" ' in fake.calls[3]["command"]
+    sent = members(fake.calls[3])
+    assert sent["recovery.pub"] == RECOVERY.encode() + b"\n" and b"  recovery.pub\n" in sent["SHA256SUMS"]
+    assert "recovery.pub" not in members(fake.calls[2])
+    assert boss.get(url(apps)).json()["prepare"]["stages"][1]["summary"]["sealed_sha256"] == "b" * 64
+
+
+def test_a_recovery_key_out_of_form_stops_the_step_before_its_connection(boss, clock, apps, scan, fetched, fake,  # noqa: F811
+                                                                         settings):  # fmt: skip
+    settings.ENV_BACKUP_RECIPIENT = "ssh-rsa AAAA"
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps)
+    assert row.state == P.FAILED and row.failure_code in ("invalid_recipient",) and len(fake.calls) == 3
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        (outcome([env_line("failed", 1, reason="compose config failed", compose_config="failed")], 1), "env_failed"),
+        (outcome([], lost=True), "env_lost"),
+        (outcome([app_line()]), "env_no_result"),
+    ],
+)
+def test_env_files_that_did_not_end_ok_stop_the_prepare(boss, clock, apps, scan, fetched, fake, answer, code):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    row = run(fake, apps, env=answer)
+    assert row.state == P.FAILED and row.failure_code in (code,)
+    assert len(fake.calls) == 4 and fake.logins == []  # root's key stays for "Run again"
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ("no_domain", "no_domain"),
+        ("www", "domain_not_apex"),
+        ("no_registry", "endpoints_not_configured"),
+        ("no_key", "no_features_key"),
+    ],
+)
+def test_what_the_env_files_need_is_asked_for_before_anything_runs(boss, clock, apps, settings, change, code):  # noqa: F811
+    if change in ("no_domain", "www"):
+        domain = "" if change == "no_domain" else "www.client-p.example.com"
+        Client.objects.filter(pk=apps.client.pk).update(domain=domain)
+    elif change == "no_registry":
+        settings.PANEL_REGISTRY_HOST = ""
+    else:
+        SigningKey.objects.all().delete()  # guard: unscoped-ok: test
+    now = timezone.now()
+    Release.objects.exclude(pk=apps.release.pk).update(published_at=now - timedelta(days=1))
+    Release.objects.filter(pk=apps.release.pk).update(published_at=now)  # the newest: the one the dialog offers
+    assert code in boss.get(url(apps)).json()["blockers"]
+    response = ask(boss, clock, apps)
+    assert response.status_code == 409 and response.json()["code"] in (code,)
+
+
+def test_an_older_release_asks_for_none_of_it(boss, clock, world, settings):  # noqa: F811
+    settings.PANEL_REGISTRY_HOST = ""
+    assert boss.get(url(world)).json()["blockers"] == []
+    assert ask(boss, clock, world).status_code == 202
+
+
+def test_a_signing_key_gone_meanwhile_stops_the_step_before_its_connection(boss, clock, apps, scan, fetched, fake):  # noqa: F811
+    to_running(boss, clock, apps, scan, fetched)
+    SigningKey.objects.all().delete()  # guard: unscoped-ok: test
+    row = run(fake, apps)
+    assert row.state == P.FAILED and row.failure_code in ("invalid_features_key",) and len(fake.calls) == 3
+
+
+# --- a first deploy after an unfinished prepare (QA on #417) ---------------------------------------------------------
+
+
+def test_a_first_deploy_is_warned_of_an_unfinished_prepare_until_one_ends_well(boss, clock, apps, scan, fetched, fake):  # noqa: F811
+    def warned() -> bool:
+        server = Server.objects.get(pk=apps.server.pk)
+        listed = prechecks.server_warnings(apps.client).get(str(server.pk), [])
+        assert (prechecks.PREPARE_UNFINISHED in listed) == (prechecks.PREPARE_UNFINISHED in prechecks.warnings(server))
+        return prechecks.PREPARE_UNFINISHED in listed
+
+    to_running(boss, clock, apps, scan, fetched)
+    assert not warned()
+    run(fake, apps, app=outcome([app_line("failed", 1)], 1))
+    assert warned()
+    assert ask(boss, clock, apps).status_code == 202
+    prepare_jobs.scan(str(current(apps).pk))
+    assert start(boss, clock, apps).status_code == 202
+    provisioning.fetch(current(apps).pk)
+    run(fake, apps)
+    assert not warned()
