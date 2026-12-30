@@ -300,6 +300,7 @@ def claim(row_id, *, ready: bool = True, purged: bool = False) -> Claim | None:
             except prechecks.CheckRefused as exc:
                 code = exc.code
         # a server may come or go while this task waits: one that proved nothing must stop the others here too
+        # guard: unscoped-ok: the rows of the same purge (a system read)
         if not code and not same_servers(purge, list(purge.servers.all())):
             code = "servers_changed"
         if code:

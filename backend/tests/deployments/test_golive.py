@@ -823,6 +823,7 @@ def test_a_server_that_comes_or_goes_while_a_task_waits_stops_that_task(
     assert_still_uat(world)
     assert before and server.sent[before[0] :] == [] and "live" not in server.stages.values()
     run = DemoPurge.objects.get()  # guard: unscoped-ok: test
+    # guard: not-a-secret: one of the fixed failure codes
     assert run.state == "failed" and (other is not None or run.failure_code == "servers_changed")
 
 
