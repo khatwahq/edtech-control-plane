@@ -81,7 +81,7 @@ export function PackagesCard({ report }: { report: SalesReport }) {
   const title = fill("What do they want to buy?");
   const rows = report.packages;
   if (report.new.count === 0) return <ReportCard title={title} chart={<CardNote>{fill("No lead came in during this period.")}</CardNote>} />;
-  const nameOf = (name: string | null) => (name === null ? fill("Not decided yet") : planName(name, fill));
+  const nameOf = (name: string | null) => (name === null ? fill("Not decided yet · report") : planName(name, fill));
   const top = rows.find((row) => row.name !== null);
   const sub = !top ? fill("Nobody chose a package yet.") : top.count * 2 > report.new.count ? fill("Most of them ask about {name}.", { name: nameOf(top.name) }) : fill("The most asked for: {name}.", { name: nameOf(top.name) });
   return (
