@@ -165,7 +165,7 @@ describe("the user menu at the bottom of the sidebar", () => {
     let saved: Me = meWith("clients.view", "servers.view", "crm.view", "finance.view", "audit.view");
     const sent: unknown[] = [];
     renderApp("/account", saved, async (request, url) => {
-      if (url.pathname === "/api/servers/") return Response.json({ count: 8, next: null, previous: null, results: [] });
+      if (url.pathname === "/api/servers/") return Response.json({ count: url.searchParams.get("status") === "decommissioned" ? 1 : 9, next: null, previous: null, results: [] });
       if (url.pathname !== "/api/me/" || request.method !== "PATCH") return undefined;
       const body = await request.json() as Partial<Me>;
       sent.push(body);

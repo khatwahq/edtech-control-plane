@@ -39,7 +39,9 @@ deployment of the release on an internal client first. Testing on an internal cl
 ``backup_stale`` (a first deploy never checks the probe or the backup). For both kinds the deploy dialog shows the
 warning and the run's ``deployment.started`` event records it (``backup_unverified_no_agent``); deploy.sh takes its own
 backup before it changes anything. An update to a server with the agent and no fresh backup is still refused, and an
-update to a down server too. A reconcile never checks the backup (below) and carries no warning.
+update to a down server too. ``prepare_unfinished``: the newest prepare of a provisioned server failed in a step after
+the setup, so the app folder, its env files or its sites may be missing; a warning only, as an Owner may have finished
+it by hand. A reconcile never checks the backup (below) and carries no warning.
 
 A reconcile re-run (``check_reconcile``) runs the client, person, release (pin included) and server checks, and for a
 live client refuses one whose original deployment had no live approval.
@@ -83,7 +85,15 @@ from releases.models import MirrorState, Release, ReleaseRebuild
 
 from .exceptions import CheckRefused, Forbidden
 from .exitmap import VERSION
-from .models import DemoPurgeServer, DeployJob, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
+from .models import (
+    DemoPurgeServer,
+    DeployJob,
+    Deployment,
+    EndpointsJob,
+    FeatureDelivery,
+    ServerPrepare,
+    ServerPrepareStage,
+)
 
 UAT, LIVE = "deploy.uat", "deploy.live"
 IN_SERVICE = DELIVERY_STATUSES  # provisioned, ready, maintenance (fleet.models: one set, shared with the signer)
@@ -129,8 +139,10 @@ _MESSAGES = {
 WARNINGS = {
     "backup_unverified_no_agent": "This server has no monitoring agent yet, so the panel cannot see its nightly "
     "backups. deploy.sh takes its own backup before it changes anything.",
+    "prepare_unfinished": "Preparing this server stopped after the setup, so the app folder, its env files or its "
+    "sites may be missing. Run Prepare again first, unless someone finished it by hand.",
 }
-BACKUP_UNVERIFIED = "backup_unverified_no_agent"
+BACKUP_UNVERIFIED, PREPARE_UNFINISHED = "backup_unverified_no_agent", "prepare_unfinished"
 
 
 def refuse(code: str):
@@ -226,10 +238,22 @@ def _has_agent(health: ServerHealth | None) -> bool:
     return health is not None and health.first_report_at is not None
 
 
+def _unfinished(server_ids) -> set:
+    """The provisioned servers whose newest prepare failed in a step after the setup (docs/design/prepare-server.md
+    §9): the setup made them ``provisioned``, but what a first deploy needs may be missing."""
+    # guard: unscoped-ok: the newest prepare of servers the caller may see
+    newest = ServerPrepare.objects.filter(server__in=server_ids, server__status=Server.Status.PROVISIONED)
+    newest = newest.order_by("server_id", "-created_at").distinct("server_id").values_list("pk", flat=True)
+    # guard: unscoped-ok: whether that prepare failed once a later step had started
+    failed = ServerPrepareStage.objects.filter(prepare__in=list(newest), prepare__state=ServerPrepare.State.FAILED)
+    return set(failed.values_list("prepare__server_id", flat=True))
+
+
 def warnings(server: Server) -> list[str]:
     """The warnings of a new deployment (kind ``first`` or ``update``) to ``server``: codes of ``WARNINGS``."""
     # guard: unscoped-ok: the server's health row, read for the pre-check's warning
-    return [] if _has_agent(ServerHealth.objects.filter(server=server).first()) else [BACKUP_UNVERIFIED]
+    found = [] if _has_agent(ServerHealth.objects.filter(server=server).first()) else [BACKUP_UNVERIFIED]
+    return found + ([PREPARE_UNFINISHED] if server.pk in _unfinished([server.pk]) else [])
 
 
 def server_warnings(client: Client) -> dict[str, list[str]]:
@@ -241,7 +265,11 @@ def server_warnings(client: Client) -> dict[str, list[str]]:
     # guard: unscoped-ok: the health rows of those servers whose agent has reported
     reporting = set(ServerHealth.objects.filter(server_id__in=ids, first_report_at__isnull=False)
                     .values_list("server_id", flat=True))  # fmt: skip
-    return {str(pk): [BACKUP_UNVERIFIED] for pk in ids if pk not in reporting}
+    unfinished = _unfinished(ids)
+    found = {
+        str(pk): [BACKUP_UNVERIFIED] * (pk not in reporting) + [PREPARE_UNFINISHED] * (pk in unfinished) for pk in ids
+    }
+    return {pk: codes for pk, codes in found.items() if codes}
 
 
 def _check_health_and_backup(server: Server) -> None:
