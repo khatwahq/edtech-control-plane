@@ -55,6 +55,7 @@ class ClientSide:
         self.checked = []  # (address, request id) of each read-only check, apart from ``sent``
         self.applied = set()  # the request ids of the applies: a dry run after one is the question "what is left"
         self.by_address = {}  # (address, mode) -> answer
+        self.order = lambda task: 0  # the rows of a phase are queued by server id, which is random
         self.stages, self.unmarked = {}, "uat"  # address -> "uat", "live" or "" (never marked)
 
     def run(self, **kwargs):
@@ -126,6 +127,7 @@ def purged(server, monkeypatch, django_capture_on_commit_callbacks):
 
     def play():
         while server.tasks:
+            server.tasks.sort(key=server.order)  # stable: as queued, unless a test says which server is first
             name, pk = server.tasks.pop(0)
             with django_capture_on_commit_callbacks(execute=True), monkeypatch.context() as patched:
                 if name in (purge.SSH_CHECK, purge.SSH_READY):
@@ -794,6 +796,36 @@ def test_no_server_is_marked_live_when_the_clients_servers_changed(
     assert run.failure_code == "servers_changed"  # guard: not-a-secret: one of the fixed failure codes
 
 
+@pytest.mark.parametrize("change", ["added", "removed"])
+@pytest.mark.parametrize("asks", ["ready", "run", "live"])
+def test_a_server_that_comes_or_goes_while_a_task_waits_stops_that_task(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch, asks, change
+):
+    """The change is made between the queueing and the claim: nothing is removed, and no server goes Live, after it."""
+    proven(clock, world, fake)
+    other = second_server(world, monkeypatch) if change == "removed" else None
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    real, before = purge.claim, []
+    task = {"ready": (False, False), "run": (True, False), "live": (True, True)}[asks]
+
+    def claim(row_id, *, ready=True, purged=False):
+        if (ready, purged) == task and not before:
+            before.append(len(server.sent))
+            if other is None:
+                second_server(world, monkeypatch)
+            else:
+                Server.objects.filter(pk=other.pk).update(archived_at=timezone.now())
+        return real(row_id, ready=ready, purged=purged)
+
+    monkeypatch.setattr(purge, "claim", claim)
+    purged()
+    assert_still_uat(world)
+    assert before and server.sent[before[0] :] == [] and "live" not in server.stages.values()
+    run = DemoPurge.objects.get()  # guard: unscoped-ok: test
+    assert run.state == "failed" and (other is not None or run.failure_code == "servers_changed")
+
+
 def test_a_question_whose_task_was_lost_can_be_asked_again_after_ten_minutes(
     clock, world, fake, fake_zot, django_capture_on_commit_callbacks, server
 ):
@@ -871,9 +903,9 @@ def test_a_retry_that_deletes_nothing_still_says_an_earlier_run_did(
     assert removed(boss, world) == "no"
     server.by_address[SECOND, "apply"] = {"status": "failed", "reason": "backup_failed", "exit_code": 1}
     first = Server.objects.get(pk=world.server.pk).address
+    server.order = lambda task: task[0] != purge.FINISH and on_second(task[1])  # the first server is first, always
     for _ in range(2):
         assert promote(boss, clock, world, capture=capture).status_code == 202
-        server.tasks.sort(key=lambda task: on_second(task[1]))  # the first server's row runs first
         purged()
         assert_still_uat(world)
         assert removed(boss, world) == "yes" and "removed already" in notices[-1][1]
