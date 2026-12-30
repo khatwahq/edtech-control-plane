@@ -22,13 +22,15 @@ export function Legend({ series }: { series: Pick<Series, "label" | "fill">[] })
  * The frame of the boards' charts: three gridlines, the scale on the start edge, and one slot per label, the first at the start (the right in
  * Arabic). `slot` draws in its own slot and `over` across all of them; a slot says its values on hover and to a screen reader.
  */
-export function Plot({ labels, series, highest, height, text, whole = false, wide = false, slotClass, slot, over }: {
+export function Plot({ labels, series, highest, height, text, top: end, said: spoken, whole = false, wide = false, slotClass, slot, over }: {
   labels: string[]; series: Series[]; highest: number; height: number; text: (value: number) => string;
+  /** The end of the scale, when it is known ("out of 100"). */ top?: number;
+  /** How a slot names itself, when its label is short ("20 Dec" for "20"). */ said?: string[];
   /** The values are counts: the scale then has whole numbers only. */ whole?: boolean;
   /** The names are long (a day and its month): every second one is written. */ wide?: boolean;
   slotClass?: string; slot?: (index: number, percent: (value: number) => string) => ReactNode; over?: (share: (value: number) => number) => ReactNode;
 }) {
-  const top = whole ? Math.max(2, 2 * Math.ceil(axisTop(highest) / 2)) : axisTop(highest);
+  const top = end ?? (whole ? Math.max(2, 2 * Math.ceil(axisTop(highest) / 2)) : axisTop(highest));
   const ticks = highest > 0 ? [0, 0.5, 1] : [0];
   const step = Math.ceil(labels.length / (wide ? 4 : 8)); // more than eight names, or four long ones, do not fit
   const share = (value: number) => value / top;
@@ -46,7 +48,7 @@ export function Plot({ labels, series, highest, height, text, whole = false, wid
             {over?.(share)}
             <div className="absolute inset-0 flex">
               {labels.map((label, index) => {
-                const said = `${label}: ${series.flatMap((one) => { const value = one.values[index]; return value === null || value === undefined ? [] : [`${one.label} ${text(value)}`]; }).join(" · ")}`;
+                const said = `${spoken?.[index] ?? label}: ${series.flatMap((one) => { const value = one.values[index]; return value === null || value === undefined ? [] : [`${one.label} ${text(value)}`]; }).join(" · ")}`;
                 return <Tooltip key={label + index} content={said}><div role="img" aria-label={said} className={cn("flex h-full min-w-0 flex-1", slotClass)}>{slot?.(index, percent)}</div></Tooltip>;
               })}
             </div>

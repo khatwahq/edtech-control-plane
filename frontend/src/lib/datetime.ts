@@ -147,6 +147,19 @@ export function formatRelativeDay(day: string | null | undefined, today: string 
 const AR_LONG_DAY = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const EN_PARTS = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
+/** 0 (Sunday) to 6 of a calendar day. */
+export function weekdayOf(day: string): number {
+  const parts = dayParts(day);
+  return parts ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay() : 0;
+}
+
+const AR_WEEKDAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+
+/** `formatWeekday` in the panel's language. */
+export function formatWeekdayIn(day: string, language: "en" | "ar"): string {
+  return language === "ar" && dayParts(day) ? AR_WEEKDAYS[weekdayOf(day)]! : formatWeekday(day);
+}
+
 /**
  * A page's date line for a Cairo calendar day (YYYY-MM-DD): "Thu 17 Dec 2026" (the page's CSS makes it upper case) or
  * "الخميس، 17 ديسمبر 2026", Western digits in both. Null for a value that is not a day.

@@ -4,6 +4,7 @@ import type { Me } from "@/lib/api/api";
 
 export const OVERVIEW_REPORT_PATH = "/reports/overview";
 export const MONEY_REPORT_PATH = "/reports/money";
+export const AI_REPORT_PATH = "/reports/khatwa-ai";
 export const HEALTH_REPORT_PATH = "/reports/client-health";
 
 export interface ReportTab {
@@ -25,7 +26,7 @@ export const REPORT_TABS: ReportTab[] = [
   { id: "money", label: "Money · report", to: MONEY_REPORT_PATH, open: (me) => every(...revenueReaders)(me) && any(...expenseReaders)(me) },
   { id: "health", label: "Client health", to: HEALTH_REPORT_PATH, open: every("clients.business_metrics", "finance.view") },
   { id: "learning", label: "Students and learning", open: every("clients.business_metrics") },
-  { id: "khatwa-ai", label: "Khatwa AI", open: every("clients.business_metrics", "aireviewer.view", "aireviewer.costs") },
+  { id: "khatwa-ai", label: "Khatwa AI", to: AI_REPORT_PATH, open: every("clients.business_metrics", "aireviewer.view", "aireviewer.costs") },
   { id: "sales", label: "CRM sales", open: any("crm.view", "crm.manage") },
   { id: "crm-activity", label: "CRM follow-up", open: any("crm.view", "crm.manage") },
   { id: "operations", label: "Operations · report", open: any("servers.view", "servers.manage", "servers.set_host_key") },

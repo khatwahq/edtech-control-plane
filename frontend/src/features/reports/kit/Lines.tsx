@@ -5,12 +5,12 @@ import { Plot, type Series } from "./Plot";
 import { FILL, INK, type LineFill } from "./tones";
 
 /** Lines over time, from zero. A point that is not known breaks its line. The first point is at the start: the right in Arabic. */
-export function Lines({ labels, series, height = 150, text, whole, wide }: { labels: string[]; series: (Series & { fill: LineFill })[]; height?: number; text: (value: number) => string; whole?: boolean; wide?: boolean }) {
+export function Lines({ labels, series, height = 150, text, top, whole, wide }: { labels: string[]; series: (Series & { fill: LineFill })[]; height?: number; text: (value: number) => string; top?: number; whole?: boolean; wide?: boolean }) {
   const { dir } = useT();
   const highest = Math.max(0, ...series.flatMap((one) => one.values.map((value) => value ?? 0)));
   const at = (index: number) => ((index + 0.5) / labels.length) * 100;
   return (
-    <Plot labels={labels} series={series} highest={highest} height={height} text={text} whole={whole} wide={wide} over={(share) => (
+    <Plot labels={labels} series={series} highest={highest} height={height} text={text} top={top} whole={whole} wide={wide} over={(share) => (
       <div aria-hidden="true" className="absolute inset-0">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
           {series.map((one) => {

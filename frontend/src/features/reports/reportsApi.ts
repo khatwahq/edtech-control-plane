@@ -127,8 +127,40 @@ export interface OverviewReport {
   };
 }
 
+/** What a client brings and costs in Khatwa AI, in millionths of a dollar. */
+export interface AiMoneyFigures {
+  revenue_micro: number | null; azure_micro: number | null; server_micro: number | null; cost_micro: number | null; profit_micro: number | null; margin_bp: number | null;
+  llm: { anthropic_micro?: number | null; deepseek_micro?: number | null; openai_micro?: number | null };
+}
+interface AiCount {
+  count: number | null; previous: number | null;
+  /** Of the `compared_clients` only, those that were live through both periods, so it can differ from what `count` and `previous` give. */
+  change_bp: number | null; compared_clients?: number | null;
+}
+export interface AiReport {
+  period: Span; compared_with: Span | null; client: AskedClient | null; subscribed: number; measured: number;
+  minutes: AiCount; attempts: AiCount;
+  students: { count: number | null; share_of_active_bp: number | null };
+  score: { average: number | null; previous: number | null };
+  /** Empty for a period over 92 days. */
+  by_day: { day: string; minutes: number | null; attempts: number | null }[];
+  by_month: { month: string; minutes: number | null; attempts: number | null; score: number | null }[];
+  provider_cost_per_minute: { month: string; micro_usd: number | null }[];
+  money: { why: string | null; currency: string; exponent: number; incomplete: string[]; totals: AiMoneyFigures | null; clients: Record<string, AiMoneyFigures> | null };
+  /** Of today's cycle; those that run out first come first. */
+  minutes_left: { why: string | null; clients: { client: ClientRef; used_ms: number; limit_ms: number; left_ms: number; renews_on: string; runs_out_on: string | null }[] | null };
+  /** `counted` false: only its money is here, its numbers are null. */
+  by_client: { client: ClientRef; counted?: boolean; subscribed: boolean; minutes: number | null; attempts: number | null; students: number | null; score: number | null; money: AiMoneyFigures | null }[];
+  not_reported: string[];
+}
+
 const reportsApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getAiReport: build.query<AiReport, ReportParams>({
+      query: (params) => ({ url: "reports/khatwa-ai/", params }),
+      providesTags: ["Clients"],
+      extraOptions: { silent: true },
+    }),
     getOverviewReport: build.query<OverviewReport, ReportParams>({
       query: (params) => ({ url: "reports/overview/", params }),
       providesTags: ["Clients", "Payments", "Expenses"],
@@ -147,4 +179,4 @@ const reportsApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery } = reportsApi;
+export const { useGetAiReportQuery, useGetHealthReportQuery, useGetMoneyReportQuery, useGetOverviewReportQuery } = reportsApi;
