@@ -15,7 +15,7 @@ const STEPS = ["client", "server_confirm", "prepare", "deploy"];
 const setup = (at: string) => ({ id: "o1", client: { id: "c1", name: "Example Co", slug: "example-co" }, resume_step: at, version: 3, steps_total: 4, steps_done: 0, brand: {}, problems: {}, labels: {}, steps: STEPS.map((key) => ({ key, title: key, hint: "", live: false, state: key === at ? "current" : "next", link: null })) });
 const VIEW: PrepareView = {
   server: { id: "s1", label: "box-1", status: "planned", address: "198.51.100.7", ssh_host_key_fingerprint: "", host_hold_until: null, client: { id: "c1", name: "Example Co", slug: "example-co" }, archived: false },
-  provisioning_key: { public_key: "ssh-ed25519 AAAAexample cp-bootstrap-box-1", fingerprint: "SHA256:k", expires_at: null }, edtech_ops_key: { fingerprint: "SHA256:o" }, from_configured: true,
+  provisioning_key: { public_key: "ssh-ed25519 AAAAexample cp-bootstrap-box-1", fingerprint: "SHA256:k", expires_at: null }, edtech_ops_key: { fingerprint: "SHA256:o" }, from_configured: true, blockers: [],
   releases: [{ id: "r1", tag: "v1.4.0" }], refused_releases: [], host_commands: { provisioning_key: "make the setup key", edtech_ops_key: "make the deploy key" }, prepare: null,
 };
 const run = (over: Partial<PrepareRun>): PrepareRun => ({
@@ -56,12 +56,43 @@ describe("the wizard's server steps", () => {
   });
 
   it("says what is missing and does not start without it", async () => {
-    open("server_confirm", { ...VIEW, provisioning_key: null, edtech_ops_key: null, releases: [] });
+    open("server_confirm", { ...VIEW, provisioning_key: null, edtech_ops_key: null, releases: [], blockers: ["no_access_key", "no_usable_release", "no_provisioning_key", "no_edtech_ops_key"] });
     const form = within(await screen.findByRole("form", { name: "Read the fingerprint" }));
     expect(form.getByText("make the setup key")).toBeVisible();
     expect(form.getByText("make the deploy key")).toBeVisible();
-    expect(form.getByRole("list", { name: "Still needed" })).toHaveTextContent("No release can prepare a server yet.");
+    expect(form.getByRole("list", { name: "Still needed" })).toHaveTextContent(/^Add at least one person's SSH key to Server access first\.No release can prepare a server yet\.$/);
     expect(form.getByRole("button", { name: "Read the fingerprint" })).toBeDisabled();
+  });
+
+  it("makes the missing keys by a button, follows them, and then shows the line to add", async () => {
+    const user = userEvent.setup();
+    const state = open("server_confirm", { ...VIEW, provisioning_key: null, edtech_ops_key: null, blockers: ["no_provisioning_key", "no_edtech_ops_key"], keys_request: null });
+    const button = await screen.findByRole("button", { name: "Make the keys" });
+    expect(screen.queryByText("make the setup key")).toBeNull(); // no command to type
+    const asked = { failure_code: "", requested_at: "2026-12-28T09:00:00Z", finished_at: null };
+    state.view = { ...state.view, keys_request: { ...asked, state: "requested" } };
+    await user.click(button);
+    expect(await screen.findByText("Making the server's keys…")).toBeVisible();
+    expect(state.sent).toEqual([["keys/", {}]]);
+    state.view = { ...VIEW, keys_request: { ...asked, state: "ok" } };
+    expect(await screen.findByText(VIEW.provisioning_key!.public_key, undefined, { timeout: 5_000 })).toBeVisible();
+    // replacing a working line is asked first: what stops, and how to get back in
+    const sent = state.sent.length;
+    await user.click(screen.getByRole("button", { name: "Make a new line" }));
+    expect(screen.getByText(/^The line above stops working as soon as the new one is made\./)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Keep this line" }));
+    expect(state.sent).toHaveLength(sent);
+    await user.click(screen.getByRole("button", { name: "Make a new line" }));
+    await user.click(screen.getByRole("button", { name: "Replace it" }));
+    await waitFor(() => expect(state.sent.at(-1)).toEqual(["keys/", { new_provisioning_key: true }]));
+  }, 15_000);
+
+  it("says why the keys were not made, and offers the button again", async () => {
+    open("server_confirm", { ...VIEW, blockers: ["provisioning_key_expired"], keys_request: { state: "failed", failure_code: "timeout", requested_at: "2026-12-28T09:00:00Z", finished_at: null } });
+    expect(await screen.findByText("The panel did not make the keys in time. Try again.")).toBeVisible();
+    expect(screen.getByText("The setup line has expired. Make a new one.")).toBeVisible();
+    expect(screen.queryByText(VIEW.provisioning_key!.public_key)).toBeNull();
+    expect(screen.getByRole("button", { name: "Make the keys" })).toBeEnabled();
   });
 
   it("confirms exactly the fingerprint on screen, once compared, and says a refusal in words", async () => {
@@ -118,6 +149,20 @@ describe("the wizard's server steps", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Fix the names listed below");
     expect(screen.getByText(reason)).toBeVisible();
     expect(screen.getByText("sites log")).not.toBeVisible();
+  });
+
+  it("a domain that is not pointed yet is a calm 'not yet', with what to fix in view", async () => {
+    const stages: PrepareRun["stages"] = [{ name: "sites", started_at: "2026-12-27T10:00:00Z", finished_at: "2026-12-27T10:01:00Z", exit_status: 3, lost: false, summary: { status: "failed", exit_code: 3, changed: 0, reason: "www has no A record" }, log: "" }];
+    open("prepare", { ...VIEW, prepare: run({ state: "failed", failure_code: "sites_dns_not_ready", stages }) });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not ready yet: run it again later.");
+    expect(screen.getByText("www has no A record")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start again" })).toBeVisible();
+  });
+
+  it("an older release goes from the setup straight to the end", async () => {
+    open("prepare", { ...VIEW, prepare: run({ state: "closing" }) });
+    const stages = within(await screen.findByRole("list", { name: "Stages" }));
+    expect(stages.getAllByRole("listitem").map((row) => row.lastChild!.textContent)).toEqual(["done", "done", "done", "running now"]);
   });
 
   it("asks for the step's line again as soon as the prepare moves on", async () => {

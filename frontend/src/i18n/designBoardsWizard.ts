@@ -21,7 +21,7 @@ export const WIZARD_AR: Record<string, string> = {
   "Contabo builds the server. The panel only reads Contabo: it cannot order, build or reinstall a server from here.": "Contabo هو اللي بيبني السيرفر. البانل بيقرا من Contabo بس: مبيقدرش يطلب سيرفر أو يبنيه أو يعيد تثبيته من هنا.",
   "Order the server on Contabo's own site, with Ubuntu 24.04. The panel then checks that Contabo shows a running server with this address.": "اطلب السيرفر من موقع Contabo نفسه، وعليه Ubuntu 24.04. وبعدها البانل بيتأكد إن Contabo عنده سيرفر شغّال بالعنوان ده.",
   "The panel connects to the server and reads its fingerprint (host key), without logging in. You confirm it once, and the panel warns you if it ever changes.": "البانل بيتصل بالسيرفر ويقرا بصمته (host key) من غير ما يدخل عليه. بتأكّدها مرة واحدة، والبانل ينبّهك لو اتغيّرت بعد كده.",
-  "Compare the fingerprint with what Contabo's console shows, then confirm it. After that the panel waits one hour before it logs in.": "قارن البصمة باللي ظاهر في شاشة Contabo، وبعدين أكّدها. بعدها البانل بيستنى ساعة قبل ما يدخل.",
+  "Compare the fingerprint with what Contabo's console shows, then confirm it.": "قارن البصمة باللي ظاهر في شاشة Contabo، وبعدين أكّدها.",
   "The client's four addresses must point at the server. When the domain is on the company Cloudflare account, the panel can do it.": "عناوين العميل الأربعة لازم تشاور على السيرفر. لو الدومين على حساب Cloudflare بتاع الشركة، البانل يقدر يعملها.",
   "Check the client's domain, and that its records point at the server.": "راجع دومين العميل، وإن السجلات بتاعته بتشاور على السيرفر.",
 

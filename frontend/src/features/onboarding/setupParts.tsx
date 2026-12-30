@@ -2,6 +2,7 @@ import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import { Input } from "@/components/ui/input";
+import { PREPARE_FAILURE_TEXT, prepareFailureText } from "@/features/fleet/prepareCodes";
 import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -26,11 +27,13 @@ export function Note({ tone, title, children, role }: { tone: keyof typeof NOTE;
 /** A public value in full; one click selects all of it (the panel makes no clipboard call). */
 export const Whole = ({ children }: { children: string }) => <Mono className="block select-all whitespace-normal break-all rounded-lg bg-soft px-3 py-2.5 text-[12.5px] text-t1">{children}</Mono>;
 
-export function Problem({ error }: { error: unknown }) {
+/** A refusal in words: the caller's own for a code, then the wizard's, then Prepare's. */
+export function Problem({ error, words = {} }: { error: unknown; words?: Record<string, string> }) {
   const tx = useBoardText();
   const { language } = useT();
   if (!error) return null;
-  const known = refusalWords((error as Partial<ApiError>).code);
+  const { code } = error as Partial<ApiError>;
+  const known = (code && Object.hasOwn(words, code) ? words[code] : null) ?? refusalWords(code) ?? (code && Object.hasOwn(PREPARE_FAILURE_TEXT, code) ? prepareFailureText(code) : undefined);
   return <p role="alert" className="m-0 text-[13px] text-bad">{known ? tx(known) : language === "ar" ? tx("That did not work. Try again.") : describeApiError(error)}</p>;
 }
 

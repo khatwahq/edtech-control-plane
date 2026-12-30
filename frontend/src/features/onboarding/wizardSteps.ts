@@ -8,7 +8,7 @@ export const STEP_WORDS: Record<string, StepWords> = {
   server: { name: "Create server", line: "Provider, plan and address.", title: "Create server", happens: "The panel needs a record of the client's server: where it is and its address.", todo: "Create the record here. Its address is set by someone who may change server addresses." },
   video: { name: "Video library", line: "The client's own video library.", title: "Video library (VStream)", happens: "The client's videos live in a library of their own at VStream, protected and open only to the client's sites.", todo: "Create the library from the client's Platform tab. The rest of its steps come after the first deploy. You can skip this step: the client's videos then stay on their own server." },
   server_setup: { name: "Server set up by Contabo", line: "Contabo builds the server.", title: "Server set up by Contabo", happens: "Contabo builds the server. The panel only reads Contabo: it cannot order, build or reinstall a server from here.", todo: "Order the server on Contabo's own site, with Ubuntu 24.04. The panel then checks that Contabo shows a running server with this address." },
-  server_confirm: { name: "Confirm the server", line: "The panel reads its fingerprint.", title: "Confirm this is your server", happens: "The panel connects to the server and reads its fingerprint (host key), without logging in. You confirm it once, and the panel warns you if it ever changes.", todo: "Compare the fingerprint with what Contabo's console shows, then confirm it. After that the panel waits one hour before it logs in." },
+  server_confirm: { name: "Confirm the server", line: "The panel reads its fingerprint.", title: "Confirm this is your server", happens: "The panel connects to the server and reads its fingerprint (host key), without logging in. You confirm it once, and the panel warns you if it ever changes.", todo: "Compare the fingerprint with what Contabo's console shows, then confirm it." },
   domain: { name: "Domain & Cloudflare", line: "Connect the client domain.", title: "Domain and Cloudflare", happens: "The client's four addresses must point at the server. When the domain is on the company Cloudflare account, the panel can do it.", todo: "Type the domain, add it to Cloudflare and write the records. If it was bought somewhere else, change its two nameservers there once." },
   team_access: { name: "Team access · section", line: "Who can log in in an emergency.", title: "Who can log in to the servers", happens: "The people on the Server access list can log in to this server once it is prepared, with their own keys. It is the same list for every client. The panel never sees anyone's private key.", todo: "Make sure at least one person is on the list. Prepare does not start while it is empty." },
   recovery_key: { name: "Company recovery key", line: "The company's spare key.", title: "Company recovery key", happens: "One key for the whole company, whose private half lives only in the company's safe. The panel locks a copy of each server's secrets with it, so they can be read back if a server is lost.", todo: "Nothing, when it is set. It is set once for the panel, not for each client." },
@@ -45,6 +45,18 @@ const REFUSED: Record<string, string> = {
   confirmation_mismatch: "The name you typed is not the server's name.", fingerprint_mismatch: "The fingerprint changed while you were looking at it. Read it again.", host_hold: "The one-hour wait is still running.", host_key_changed: "The confirmed fingerprint changed meanwhile. Start again.",
   owner_required: "Only an Owner can do this. After an account recovery an Owner has to wait too.", unknown_release: "That release cannot set a server up any more. Choose another.", wrong_state: "Something changed meanwhile. The page shows where it stands now.",
   step_up_required: "It needs your code. Try again.", server_archived: "This server is archived.",
+  // what the steps after the setup need, asked before the run starts
+  keys_ready: "This server already has both keys.",
+  no_access_key: "Add at least one person's SSH key to Server access first.",
+  no_recovery_key: "Set the company recovery key first: the server's secrets are sealed to it.",
+  second_server: "This client has one domain only; a staging server needs a domain of its own.",
+  slug_length: "The client's short name must have 3 to 40 characters: it names the app folder.",
+  no_domain: "Record the client's domain first: the app's addresses are made from it.",
+  domain_not_apex: "The client's domain must be the main one, without www., api. or dashboard.",
+  endpoints_not_configured: "The panel's own registry host and hooks address are not set.",
+  no_features_key: "The panel has no signing key: the app could not check its features file.",
+  address_not_ipv4: "The sites step needs the server's IPv4 address.",
+  no_contact_email: "The contact address for certificates (ACME_CONTACT_EMAIL) is not set.",
 };
 export const refusalWords = (code: string | undefined): string | null => (code === undefined ? null : Object.hasOwn(REFUSED, code) ? REFUSED[code]! : Object.hasOwn(DOMAIN, code) ? DOMAIN[code]! : Object.hasOwn(CODES, code) ? CODES[code]! : null);
 export const ALL_REFUSALS = () => [...Object.values(REFUSED), ...Object.values(DOMAIN)];
