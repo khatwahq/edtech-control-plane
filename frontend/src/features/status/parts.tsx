@@ -178,7 +178,7 @@ export function StatusTable({ label, head, sorts, children }: { label: string; h
     <div className="scroll-x-frame" {...edgeAttributes(edges)}>
       <div ref={scroller} role="group" aria-label={label} tabIndex={0}
         className="scroll-x-visible overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
-        <table role="table" aria-label={label} className={cn("border-collapse text-[13px] text-t1 max-[760px]:[&_td:empty]:hidden", PHONE_CARDS, sorts && SORTS_ON_PHONE)}>
+        <table role="table" aria-label={label} className={cn("border-collapse text-[13px] text-t1 max-[760px]:[&_td:empty]:hidden max-[760px]:[&_td_*]:whitespace-normal!", PHONE_CARDS, sorts && SORTS_ON_PHONE)}>
           <thead role="rowgroup" className="border-b border-line bg-soft"><tr role="row">{head}</tr></thead>
           <tbody role="rowgroup" className="divide-y divide-line">{children}</tbody>
         </table>
