@@ -619,14 +619,6 @@
  "features/packages/MacRotation.tsx": {
   "text-muted-foreground": 5
  },
- "features/packages/PackagesPage.tsx": {
-  "bg-blue-50": 1,
-  "border-blue-200": 1,
-  "text-blue-700": 1,
-  "text-foreground": 1,
-  "text-left": 1,
-  "text-muted-foreground": 11
- },
  "features/rbac/InviteStaffDialog.tsx": {
   "mr-2": 1
  },

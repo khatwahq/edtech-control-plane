@@ -1,0 +1,59 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router";
+
+import { EXPENSE_CATEGORIES_PATH, FINANCE_SETTINGS_PATH, FX_RATES_PATH, settingsPages } from "@/components/layout/navigation";
+import { useMe } from "@/features/auth/useMe";
+import { Soon } from "@/features/finance/expenses/bits";
+import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
+
+/** The board's tabs and the pages each one holds, its first page first. A tab with no page yet is "Soon". */
+const TABS = [
+  { id: "general", label: "General", paths: [] },
+  { id: "team", label: "Team and roles", paths: ["/staff", "/roles"] },
+  { id: "catalogs", label: "Catalogs and packages", paths: ["/packages", "/pipeline", EXPENSE_CATEGORIES_PATH] },
+  { id: "integrations", label: "Integrations", paths: [] },
+  { id: "security", label: "Security", paths: ["/account"] },
+  { id: "invoices", label: "Invoices · section", paths: [FINANCE_SETTINGS_PATH, FX_RATES_PATH] },
+  { id: "audit", label: "Audit log", paths: ["/audit"] },
+] as const;
+
+const TAB = "-mb-px inline-flex h-10 flex-none items-center border-b-2 text-[13.5px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ar:text-[14px]";
+
+/**
+ * The frame of a Settings page (Screens 27 to 41): its title, count and button, then the tabs with a page this person
+ * may open. `at` is the page shown; a tab that holds several pages lists them under the bar.
+ */
+export function SettingsFrame({ title, sub, at, action, children }: { title: string; sub?: ReactNode; at: string; action?: ReactNode; children: ReactNode }) {
+  const tx = useBoardText();
+  const { t } = useT();
+  const open = settingsPages(useMe());
+  const pagesOf = (paths: readonly string[]) => paths.flatMap((path) => open.filter((page) => page.to === path));
+  const tab = TABS.find(({ paths }) => (paths as readonly string[]).includes(at));
+  const beside = pagesOf(tab?.paths ?? []);
+  return (
+    <div className="flex min-w-0 flex-col gap-6 [line-height:normal]">
+      <div className="flex flex-wrap items-center gap-3.5">
+        <h1 className="m-0 text-[28px] font-semibold leading-[1.3] text-t1 en:tracking-[-0.03em] ar:text-[26px]">{title}</h1>
+        {sub !== undefined && <span className="min-w-0 text-[14px] text-t3">{sub}</span>}
+        {action && <span className="ms-auto">{action}</span>}
+      </div>
+      <nav aria-label={tx("Settings")} className="flex gap-[22px] overflow-x-auto border-b border-line [scrollbar-width:none]">
+        {TABS.map(({ id, label, paths }) => {
+          if (!paths.length) return <Soon key={id}><span aria-disabled="true" className={cn(TAB, "border-transparent font-medium text-t3 opacity-60")}>{tx(label)}</span></Soon>;
+          const to = id === "security" ? paths[0] : pagesOf(paths)[0]?.to;
+          return to && (
+            <Link key={id} to={to} aria-current={id === tab?.id ? "page" : undefined} className={cn(TAB, id === tab?.id ? "border-primary font-semibold text-t1" : "border-transparent font-medium text-t3 hover:text-t1")}>{tx(label)}</Link>
+          );
+        })}
+      </nav>
+      {beside.length > 1 && (
+        <nav aria-label={tab && tx(tab.label)} className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+          {beside.map((page) => <Link key={page.to} to={page.to} aria-current={page.to === at ? "page" : undefined} className={page.to === at ? "font-semibold text-t1" : "text-t3 hover:text-t1 hover:underline"}>{t(page.labelKey)}</Link>)}
+        </nav>
+      )}
+      {children}
+    </div>
+  );
+}

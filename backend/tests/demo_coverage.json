@@ -10,6 +10,7 @@
     "endpoints_server": {"from": "servers/?search=sample-srv-03", "field": "id"},
     "deployment": {"from": "deployments/", "field": "id"},
     "onboarding": {"from": "onboarding/", "field": "id"},
+    "package": {"from": "features/packages/", "field": "id"},
     "prospect": {"from": "crm/prospects/?search=Sample Prospect 03", "field": "id"},
     "converted_prospect": {"from": "crm/prospects/?stage=converted&search=Sample Prospect 19", "field": "id"},
     "converted_client": {"from": "clients/?search=sample-client-06", "field": "id"},
@@ -117,6 +118,7 @@
     "/onboarding/:onboardingId": {"page": "/onboarding/{onboarding}", "api": ["onboarding/{onboarding}/"]},
     "/finance/conflicts/:id": {"exempt": "a conflict needs two monthly reports signed with a server's Ed25519 key, and no app module may import the signing API (import-linter, cryptography contract): not seeded until the owner decides"},
     "/packages": {"page": "/packages", "api": ["features/packages/", "features/catalog/"]},
+    "/packages/:id": {"page": "/packages/{package}", "api": ["features/packages/{package}/", "features/catalog/"]},
     "/finance/contracts": {
       "page": "/finance/contracts",
       "api": ["finance/contracts/"],
