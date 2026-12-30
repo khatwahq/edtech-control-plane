@@ -204,16 +204,29 @@ describe("the onboarding wizard (W-1)", () => {
     }
     const SAVED: [string, string] = ["recovery_key_set", "ok"];
 
-    it.each([["not prepared yet", "next"], ["prepared before the panel recorded this", "done"]] as const)("a server %s: nothing is recorded for it, which is no alarm and asks for nothing", async (_case, state) => {
-      const steps = detail().steps.map((row) => (row.key === "prepare" ? { ...row, state } : row.key === "recovery_key" ? { ...row, state: "done" as const } : row));
-      const step = await open({ recovery_key: KEY, recovery_servers: [SERVER("example-co-prod", null)], steps }, SAVED);
+    it.each([
+      ["planned", "Prepare adds it to this server by itself", null],
+      ["provisioned", "Prepare adds it to this server by itself", null],
+      ["ready", "Not recorded yet for this server", "It was prepared before the panel started to record this."],
+      ["maintenance", "Not recorded yet for this server", "It was prepared before the panel started to record this."],
+      [undefined, "Not recorded yet for this server", null],
+      ["a_word_from_later", "Not recorded yet for this server", null],
+    ])("a server with no day (%s) is no alarm, and asks for nothing", async (status, title, note) => {
+      const steps = detail().steps.map((row) => (row.key === "recovery_key" ? { ...row, state: "done" as const } : row));
+      const step = await open({ recovery_key: KEY, recovery_servers: [{ ...SERVER("example-co-prod", null), status }], steps }, SAVED);
       const row = await step.findByRole("listitem");
-      expect(row).toHaveTextContent(`${say("Not recorded yet for this server")}example-co-prod`);
+      expect(row.textContent).toBe(`${say(title)}example-co-prod${note ? say(note) : ""}`);
       expect(row).toHaveClass("bg-soft");
       expect(row.querySelector("[class*=warn], [class*=bad]")).toBeNull();
-      expect(step.getByText(SET[language])).toBeVisible(); // Prepare adds it, never "prepare it again"
+      expect(step.getByText(SET[language])).toBeVisible();
       expect(step.queryByRole("alert")).toBeNull();
       expect(screen.getByRole("button", { current: "step" })).toHaveTextContent(say("done")); // the step stays done
+    });
+
+    it("a server that has the key says so whatever its status", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [{ ...SERVER("example-co-prod", "2026-12-20T10:00:00Z"), status: "ready" }] }, SAVED);
+      expect((await step.findByRole("listitem")).textContent).toContain(say("The company recovery key was added to this server"));
+      expect(step.queryByText(say("It was prepared before the panel started to record this."))).toBeNull();
     });
 
     it("set, with no server named: Prepare adds it by itself, and its fingerprint can be selected", async () => {
