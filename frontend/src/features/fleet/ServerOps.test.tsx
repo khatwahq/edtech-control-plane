@@ -117,13 +117,13 @@ describe("Cost", () => {
     await user.click(panel.getByRole("button", { name: "Edit cost" }));
     const form = within(await screen.findByRole("dialog", { name: "Cost of web-1" }));
     await user.type(form.getByRole("textbox", { name: "Amount" }), "24.50");
-    await user.type(form.getByRole("textbox", { name: /Currency/ }), "eur");
+    await chooseOption(user, form.getByRole("combobox", { name: /Currency/ }), "EUR");
     await chooseOption(user, form.getByRole("combobox", { name: "Period" }), "Per month");
     await user.click(form.getByRole("button", { name: "Save cost" }));
     await waitFor(() => expect(sent).toEqual([{ version: 5, cost_amount: "24.50", cost_currency: "EUR", cost_period: "month" }]));
   });
 
-  it("says a wrong amount or currency under its field, in Arabic, and sends nothing", async () => {
+  it("says a wrong amount under its field, in Arabic, and sends nothing", async () => {
     const user = userEvent.setup();
     const priced = { ...READY, cost_amount: "24.50", cost_currency: "EUR", cost_period: "month" as const };
     const { fetch } = renderApp("/servers", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(priced));
@@ -133,11 +133,9 @@ describe("Cost", () => {
     const form = within(dialog);
     await user.clear(form.getByRole("textbox", { name: /المبلغ/ }));
     await user.type(form.getByRole("textbox", { name: /المبلغ/ }), "24.505");
-    await user.clear(form.getByRole("textbox", { name: /العملة/ }));
-    await user.type(form.getByRole("textbox", { name: /العملة/ }), "E1");
     await user.click(form.getByRole("button", { name: "احفظ التكلفة" }));
     expect(await form.findByText("اكتب مبلغ، بالكتير رقمين بعد العلامة.")).toBeVisible();
-    expect((dialog.textContent ?? "").replace(/web-1|EUR|USD/g, "").match(/[A-Za-z]{2,}/g)).toBeNull();
+    expect((dialog.textContent ?? "").replace(/web-1|EUR|USD|EGP|SAR|AED|GBP/g, "").match(/[A-Za-z]{2,}/g)).toBeNull();
     expect(fetch.mock.calls.some(([request]) => (request as Request).url.includes("/cost/"))).toBe(false);
   });
 
