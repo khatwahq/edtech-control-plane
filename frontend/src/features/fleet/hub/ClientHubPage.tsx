@@ -98,9 +98,12 @@ export function ClientHubPage() {
             <StatusBadge tone="blue" dot className={BADGE}>{labelOf(STAGE_LABELS, client.stage)}</StatusBadge>
             {client.status !== "active" && <StatusBadge tone="warn" dot className={BADGE}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</StatusBadge>}
             <HealthChip clientId={client.id} className={BADGE} />
-            {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
-            {client.pinned_release_tag && <span className="text-t3">·</span>}
-            <span className="text-meta text-t3">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
+            {/* one piece: on a narrow screen the dot goes to the next line with the words around it */}
+            <span className="flex min-w-0 max-w-full items-center gap-2 whitespace-nowrap">
+              {client.pinned_release_tag && <Mono className="min-w-0 truncate text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
+              {client.pinned_release_tag && <span className="text-t3">·</span>}
+              <span className="text-meta text-t3">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
+            </span>
           </>
         }
         actions={(

@@ -88,6 +88,11 @@ async function planSelect() {
 }
 
 describe("Client hub Features tab", () => {
+  it.each([["en", "What you see after Apply"], ["ar", "اللي هتشوفه بعد «طبّق»"]] as const)("in %s, the name of the button is quoted as the panel quotes", async (language, heading) => {
+    renderApp(URL_FEATURES, { ...MANAGER, language }, serve());
+    expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+  });
+
   it("shows the board: plan, modules with their badges, Right now and what you see after Apply; Add a module and a disabled Try again", async () => {
     renderApp(URL_FEATURES, MANAGER, serve());
     expect(await screen.findByRole("heading", { name: "Plan and modules" })).toBeVisible();

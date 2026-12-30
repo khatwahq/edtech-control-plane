@@ -215,4 +215,37 @@ describe("Settings, Catalogs", () => {
     const edit = within(await screen.findByRole("dialog", { name: "Edit plan" }));
     expect(edit.getByRole("combobox", { name: "Currency" })).toHaveTextContent("EUR");
   });
+
+  const BOTH = [entry("a", "First", { is_default: true, provider: "p1", vcpu: 4, ram_mb: 8192, disk_gb: 75, monthly_price_minor: 500, currency: "EUR" }), entry("b", "Second", { is_active: false, provider: "p1", vcpu: 4, ram_mb: 8192, disk_gb: 75 })];
+  const ALL: Catalogs = { providers: [entry("p1", "First", { is_default: true }), entry("p2", "Second", { is_active: false })], plans: BOTH, regions: BOTH, os_images: BOTH };
+
+  it.each([
+    ["providers", "شغّال", "مخفي", "شغّال (بيظهر في الفورمات)"], ["os_images", "شغّال", "مخفي", "شغّال (بيظهر في الفورمات)"],
+    ["plans", "شغّالة", "مخفية", "شغّالة (بتظهر في الفورمات)"], ["regions", "شغّالة", "مخفية", "شغّالة (بتظهر في الفورمات)"],
+  ])("in Arabic, the state of an entry of %s agrees with its noun", async (list, shown, hidden, box) => {
+    const user = userEvent.setup();
+    renderApp(`/catalogs?list=${list}`, { ...OWNER, language: "ar" }, serve(undefined, ALL));
+    expect(within(await screen.findByRole("row", { name: /First/ })).getAllByText(shown, { exact: true })).not.toHaveLength(0);
+    expect(within(screen.getByRole("row", { name: /Second/ })).getAllByText(hidden, { exact: true })).not.toHaveLength(0);
+    await user.click(screen.getByRole("row", { name: /First/ }));
+    expect(within(await screen.findByRole("dialog")).getByRole("checkbox", { name: box })).toBeChecked();
+  });
+
+  it("in English every list says Shown and Hidden", async () => {
+    renderApp("/catalogs?list=providers", OWNER, serve(undefined, ALL));
+    expect(await screen.findByRole("row", { name: /First/ })).toHaveTextContent("Shown");
+    expect(screen.getByRole("row", { name: /Second/ })).toHaveTextContent("Hidden");
+  });
+
+  it.each(["en", "ar"] as const)("the plan form in %s: a name follows the page, a number reads left to right and stands at the page's start", async (language) => {
+    const user = userEvent.setup();
+    renderApp("/catalogs", { ...OWNER, language }, serve());
+    await user.click(await screen.findByRole("row", { name: /Cloud VPS 10/ }));
+    const sheet = within(await screen.findByRole("dialog"));
+    expect(sheet.getByDisplayValue("Cloud VPS 10")).not.toHaveAttribute("dir");
+    for (const value of ["4", "8", "75", "5.00"]) {
+      expect(sheet.getByDisplayValue(value)).toHaveAttribute("dir", "ltr");
+      expect(sheet.getByDisplayValue(value)).toHaveClass("rtl:text-end");
+    }
+  });
 });
