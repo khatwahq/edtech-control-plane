@@ -279,6 +279,16 @@ def test_a_library_of_that_name_stops_the_job_for_a_person(manager, clock, schoo
     assert not alerts().exists()
 
 
+def test_another_clients_library_number_is_not_given(manager, clock, school):
+    taken = uuid.uuid4()
+    link(manager, clock, make_client(), taken)
+    ask(manager, clock, school, "create")
+    done = work(school, (200, {"data": [row(taken)]}), EMPTY)
+    assert (*ended(done), done.library_uuid) == ("failed", "library_of_another", None) and not alerts().exists()
+    assert str(taken) not in manager.get(path(school, "library/job/")).content.decode()
+    assert events("video.library_job_finished")[-1].details["library_ref"] == ""
+
+
 @pytest.mark.parametrize(
     "answers",
     [
@@ -352,6 +362,7 @@ def test_a_created_library_that_is_another_clients_is_not_linked(manager, clock,
     ask(manager, clock, school, "create")
     done = work(school, EMPTY, (201, {"data": row(taken)}), (200, {"data": row(taken)}))
     assert (*ended(done), linked(school)) == ("failed", "created_not_linked", None)
+    assert done.library_uuid is None and events("video.library_job_finished")[-1].details["library_ref"] == ""
     assert alerts().count() == 1
 
 
@@ -645,11 +656,22 @@ def test_connecting_again_sends_only_the_test_message(manager, clock, school, li
     assert [method for method, _ in sent()] == ["GET", "POST"]
 
 
-@pytest.mark.parametrize("last", [(404, b""), (429, b""), (500, b""), TimeoutError()])
-def test_a_test_message_that_was_not_sent_leaves_it_not_connected(manager, clock, school, library, last):
+@pytest.mark.parametrize(
+    ("last", "reason", "was_sent"),
+    [
+        ((404, b""), "test_not_sent", False),
+        ((429, b""), "test_not_sent", False),
+        ((401, b""), "test_refused", False),  # asking again cannot help
+        ((500, b""), "test_unsure", None),  # it may have been sent
+        (TimeoutError(), "test_unsure", None),
+    ],
+)
+def test_a_test_message_that_was_not_sent_leaves_it_not_connected(
+    manager, clock, school, library, last, reason, was_sent
+):
     done = connect(manager, clock, school, library, (200, {"data": row(library, **GOOD, **HOOK)}), last)
-    assert ended(done) == ("failed", "test_not_sent") and states(done.settings_found)["webhook_url"] == "same"
-    assert done.test_sent is False
+    assert ended(done) == ("failed", reason) and states(done.settings_found)["webhook_url"] == "same"
+    assert done.test_sent is was_sent and reason in library_jobs.TEST_FAILURES
     body = manager.get(path(school, "library/job/")).json()
     assert body["connected_at"] is None and not alerts().exists()
 
@@ -663,7 +685,7 @@ def test_a_test_message_that_was_not_sent_never_hides_what_the_change_did(
 ):
     before = (200, {"data": row(library, **PROTECTED)})
     changed = (200, {"data": row(library, **{**GOOD, **HOOK, **after})})
-    done = connect(manager, clock, school, library, before, changed, (500, b""))
+    done = connect(manager, clock, school, library, before, changed, (429, b""))
     assert ended(done) == ("failed", reason) and done.test_sent is False  # both are kept
     assert alerts().count() == (1 if reason in ("drm_changed",) else 0)
     assert manager.get(path(school, "library/job/")).json()["job"]["test_sent"] is False
@@ -673,6 +695,47 @@ def test_a_webhook_the_answer_does_not_confirm_is_not_connected(manager, clock, 
     wrong = row(library, **GOOD, **{**HOOK, "webhook_url": "https://other.example.test/"})
     done = connect(manager, clock, school, library, (200, {"data": row(library)}), (200, {"data": wrong}), (200, b""))
     assert ended(done) == ("failed", "not_applied")
+
+
+def test_after_a_connect_that_was_not_kept_nothing_says_that_all_is_right(manager, clock, school, library):
+    off = (200, {"data": row(library, **GOOD, **{**HOOK, "webhook_enabled": False})})
+    assert ended(connect(manager, clock, school, library, off, off, (200, b""))) == ("failed", "not_applied")
+    ask(manager, clock, school, "check", 1)
+    assert states(work(school, off).settings_found)["webhook_enabled"] == "differs"
+    ask(manager, clock, school, "apply", 1)
+    assert ended(work(school, off, off)) == ("failed", "not_applied")
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, off, (200, {"data": row(library, **GOOD, **HOOK)}))
+    assert done.state == "done" and Connection.calls[1][2] == {**SENT, **HOOK}
+    assert manager.get(path(school, "library/job/")).json()["connected_at"] is None  # no test was asked for
+
+
+@pytest.mark.parametrize("last", [(400, b""), (401, b""), (404, b""), (429, b""), (500, b""), TimeoutError()])
+def test_after_a_connect_whose_change_was_refused_the_webhook_is_still_due(manager, clock, school, library, last):
+    before = (200, {"data": row(library, **GOOD)})
+    assert connect(manager, clock, school, library, before, last).state in ("failed", "unknown")
+    ask(manager, clock, school, "check", 1)
+    assert states(work(school, before).settings_found)["webhook_url"] == "not_reported"
+    ask(manager, clock, school, "apply", 1)
+    done = work(school, before, (200, {"data": row(library, **GOOD, **HOOK)}))
+    assert done.state == "done" and Connection.calls[1][2] == {**SENT, **HOOK}
+
+
+def test_a_worker_stopped_at_the_test_message_leaves_the_webhook_due(manager, clock, school, library, monkeypatch):
+    def stopped(library_id):
+        raise RuntimeError
+
+    monkeypatch.setattr(video_jobs.vstream, "send_test_webhook", stopped)
+    right = (200, {"data": row(library, **GOOD, **HOOK)})
+    assert ended(connect(manager, clock, school, library, right)) == ("failed", "worker_error")
+    ask(manager, clock, school, "check", 1)
+    assert states(work(school, right).settings_found)["webhook_url"] == "same"
+
+
+def test_a_connect_that_never_reached_the_settings_makes_no_webhook_due(manager, clock, school, library):
+    assert ended(connect(manager, clock, school, library, (401, b""))) == ("failed", "unauthorized")
+    ask(manager, clock, school, "check", 1)
+    assert "webhook_url" not in states(work(school, (200, {"data": row(library, **GOOD)})).settings_found)
 
 
 def test_a_lost_connect_is_unknown(manager, clock, school, library):
