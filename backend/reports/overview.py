@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, timedelta
 
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException
 
@@ -25,6 +24,7 @@ from notifications.models import ALERT_READERS, Subject
 from rbac import services as rbac
 
 from . import health, khatwa_ai, money, operations
+from .clients import asked_client, client_since, clients_of
 
 SERIES, SERIES_MAX = 6, 24
 WEEKS, WEEK = 8, 7
@@ -57,11 +57,8 @@ def report(user, period: Period, client: Client | None = None) -> dict:
     before = compared_with(period)
     months = last_months(first, day, SERIES)[-SERIES_MAX:]
 
-    # guard: unscoped-ok: every client's name, for a reader of every client's numbers
-    clients = Client.objects.exclude(status=Client.Status.ARCHIVED).order_by("name", "pk")
-    if client is not None:
-        clients = clients.filter(pk=client.pk)
-    clients = list(clients)
+    clients = clients_of(client)
+    there = [row for row in clients if client is not None or client_since(row) <= day]  # live by the period's last day
     start = min(day - timedelta(days=WEEK * WEEKS), before.last if before else day, today - timedelta(days=WEEK))
     reports = monitoring.daily_reports(user, [row.pk for row in clients], start - timedelta(days=WEEK), today)
 
@@ -74,9 +71,9 @@ def report(user, period: Period, client: Client | None = None) -> dict:
     return {
         "period": period.data(first),
         "compared_with": before.data(before.first) if before else None,
-        "client": {"id": str(client.pk), "name": client.name} if client else None,
+        "client": asked_client(client),
         "clients": _clients(clients, reports, months, day, today),
-        "students": _students(reports, clients, day, before),
+        "students": _students(reports, there, day, before),
         "money": _money(figures) if figures else HIDDEN,
         "khatwa_ai": _khatwa_ai(user, Period(period.name, first, period.last), client) if reads_ai else HIDDEN,
         "attention": {"as_of": today.isoformat(), "hidden": hidden, **_attention(figures, sick, backups)},
@@ -89,9 +86,9 @@ def _name(row: Client) -> dict:
 
 
 def _clients(clients: list, reports: dict, months: list[date], day: date, today: date) -> dict:
-    """The clients there are now, and how many of them there were at each month's end. An archived one is in no month:
-    the panel does not keep the day a client left."""
-    since = [timezone.localtime(row.created_at).date() for row in clients]
+    """The live clients there are now, and how many of them were live at each month's end. An archived one is in no
+    month: the panel does not keep the day a client left."""
+    since = [client_since(row) for row in clients]
     ends = [min(next_month(month) - timedelta(days=1), day) for month in months]
     return {
         "count": len(clients),
@@ -111,7 +108,7 @@ def _active(reports: dict, clients: list, day: date) -> dict:
 
 def _students(reports: dict, clients: list, day: date, before: Period | None) -> dict:
     now, then = _active(reports, clients, day), _active(reports, clients, before.last) if before else {}
-    both = now.keys() & then.keys()  # a client that began to report is not growth
+    both = now.keys() & then.keys()  # a client that began to report, or went live since, is not growth
     current, previous = (sum(rows[pk]["active_30d"] for pk in both) for rows in (now, then))
     weeks = [day - timedelta(days=WEEK * back) for back in reversed(range(WEEKS))]
     return {

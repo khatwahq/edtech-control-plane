@@ -128,12 +128,12 @@ the kinds that could not be looked at, so that an empty list is not read as "all
 
 | Block | What it is |
 | --- | --- |
-| `clients` | the clients there are, how many reported today, and how many there were at each month's end |
-| `students` | active in 30 and 7 days, all students, and the last 8 weeks. `change` compares only the clients known at **both** ends (`change.clients`): a client that began to report is not growth |
+| `clients` | the clients that count **now** (live customers), how many of them reported today, and how many were live at each month's end |
+| `students` | active in 30 and 7 days, all students, and the last 8 weeks. `change` compares only the clients known at **both** ends (`change.clients`): a client that began to report, or went live since, is not growth |
 | `money` | from the Money page: collected, expenses, profit, what is owed, by month, by kind and the 5 largest clients with the share of the first 3 |
 | `money.recurring` | the support share collected in the last month shown. The Khatwa AI subscriptions stand beside it, in dollars, in `khatwa_ai` |
 | `khatwa_ai` | revenue, cost and margin of the period, or `why` they are not known |
-| `attention` | **today**, whatever the period: clients losing students, late invoices, clients without a report for 7 days, servers with an open backup alert. `count` is of all, at most 5 are named |
+| `attention` | **today**, whatever the period: clients losing students, late invoices, clients without a report for 7 days, servers with an open backup alert. `count` is of all, at most 5 are named. The first and the third are of the clients that count; an invoice and a backup are real whoever the client is |
 | `week` | the last 7 days as facts: what was collected and from whom, how the active students moved and who moved them most, clients few of whose students are active |
 
 **Where it differs from the board:**
