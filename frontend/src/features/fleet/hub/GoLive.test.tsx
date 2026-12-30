@@ -461,6 +461,25 @@ describe("Go live: the demo data", () => {
     expect(headline).not.toMatch(/All of/);
   });
 
+  it("a check that finds a server live changes what is said, with no new go-live", async () => {
+    const user = userEvent.setup();
+    const purge = (marked_live: string) => ({ ...RUNNING, state: "failed", failure_code: "unreachable", servers: [ROW("srv-a", { failure_code: "lost", marked_live, applied: true }), ROW("srv-b", { failure_code: "unreachable", marked_live: "no", applied: false })] });
+    const checks = (state: string) => ["srv-a", "srv-b"].map((label) => ({ server: label, label, state, failure_code: "", checked_at: null }));
+    let asked = 0;
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => {
+      if (!url.pathname.startsWith("/api/clients/c1/go-live/")) return serve(true)(request, url);
+      const running = { ...STATE(true), server_checks: checks("running"), demo_purge: purge("maybe") };
+      if (request.method === "POST") { asked = 1; return Response.json(running, { status: 202 }); }
+      if (!asked) return Response.json({ ...STATE(true), server_checks: checks("none"), demo_purge: purge("maybe") });
+      return Response.json(asked++ < 2 ? running : { ...STATE(true), server_checks: checks("ok"), demo_purge: purge("yes") });
+    });
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Not sure yet whether these are live/);
+    await user.click(screen.getByRole("button", { name: "Check the servers" }));
+    await vi.waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Servers live: .?1.? of .?2/), { timeout: 12000 });
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/Not sure yet/);
+  }, 20000);
+
   it("a server without a name has words in its line", async () => {
     expect((await failure("en", "unreachable", [ROW("", { failure_code: "unreachable" })], "no")).rows).toEqual(["a server without a nameThe server could not be reached."]);
   });
