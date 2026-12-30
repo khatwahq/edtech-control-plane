@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -60,7 +61,7 @@ function serve(over: Record<string, unknown> = {}, write?: (path: string, body: 
   };
   const handler = async (request: Request, url: URL) => {
     if (request.method === "POST") {
-      const body = await request.json() as Record<string, unknown>;
+      const body = (request.headers.get("content-type")?.includes("json") ? await request.json() : {}) as Record<string, unknown>;
       sent.push([url.pathname, body]);
       return write?.(url.pathname, body) ?? Response.json(payment("new", 3), { status: 201 });
     }
@@ -169,6 +170,76 @@ describe("Finance, Payments", () => {
     await chooseOption(user, await form.findByRole("combobox", { name: "Client" }), "Demo Client 3");
     expect(await form.findByRole("combobox", { name: "Which invoice it pays" })).toHaveTextContent("No invoice yet");
     expect(sent).toEqual([]);
+  });
+
+  describe("the receipt", () => {
+    const RECEIPT = { id: "f1", type: "pdf", size: 2048, added_at: "2026-12-03T10:00:00Z", withdrawn: false, withdrawn_reason: "" };
+    const PDF = () => new File(["%PDF-1.7 made up"], "transfer.pdf");
+
+    async function fill(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole("button", { name: "Record payment" }));
+      const form = within(await screen.findByRole("dialog", { name: "Record payment" }));
+      await chooseOption(user, await form.findByRole("combobox", { name: "Client" }), "Demo Client 3");
+      await user.type(form.getByLabelText("Amount"), "3500");
+      await chooseOption(user, form.getByRole("combobox", { name: "What it is for" }), "Upfront order");
+      await user.click(form.getByRole("radio", { name: "Cash" }));
+      await user.click(form.getByLabelText("Received on"));
+      await user.click((await screen.findAllByRole("button", { name: /^Today/ }))[0]!);
+      return form;
+    }
+
+    it("goes up after the payment is recorded, which is said before the second code", async () => {
+      const user = userEvent.setup();
+      const said = vi.spyOn(toast, "success");
+      const { handler, sent } = serve();
+      renderApp("/finance/payments", meWith(...ALL), handler);
+      const form = await fill(user);
+      await user.upload(form.getByLabelText("Receipt", { selector: "input" }), PDF());
+      expect(form.getByText("transfer.pdf")).toBeVisible();
+      expect(form.getByText(/You will confirm twice/)).toBeVisible();
+      await user.click(form.getByRole("button", { name: "Record payment" }));
+      await waitFor(() => expect(sent.map(([path]) => path)).toEqual(["/api/finance/clients/c3/payments/", "/api/finance/payments/new/receipts/"]));
+      expect(said).toHaveBeenNthCalledWith(1, "Payment recorded.", { description: "One more code, for the receipt." });
+      await waitFor(() => expect(said).toHaveBeenLastCalledWith("Receipt attached"));
+    });
+
+    it("a refused file never records the payment twice: the form closes and says so", async () => {
+      const user = userEvent.setup();
+      const warning = vi.spyOn(toast, "warning");
+      const { handler, sent } = serve({}, (path) => (path.endsWith("/receipts/") ? apiError(400, "receipt_mixed") : Response.json(payment("new", 3), { status: 201 })));
+      renderApp("/finance/payments", meWith(...ALL), handler);
+      const form = await fill(user);
+      await user.upload(form.getByLabelText("Receipt", { selector: "input" }), PDF());
+      await user.click(form.getByRole("button", { name: "Record payment" }));
+      await waitFor(() => expect(warning).toHaveBeenCalledWith("The payment is saved, but the receipt is not attached", expect.objectContaining({ description: expect.stringMatching(/more than one format.*Do not record it again/) as string })));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Record payment" })).toBeNull());
+      expect(sent.filter(([path]) => path === "/api/finance/clients/c3/payments/")).toHaveLength(1);
+    });
+
+    it("is attached to, and withdrawn from, a payment already recorded", async () => {
+      const user = userEvent.setup();
+      const list = { results: [payment("p1", 1, { receipts: [RECEIPT, { ...RECEIPT, id: "f0", withdrawn: true, withdrawn_reason: "Wrong month" }] })], more: false, total: 1 };
+      const { handler, sent } = serve({ "/api/finance/payments/": list });
+      renderApp("/finance/payments?payment=p1", meWith(...ALL), handler);
+      const receipts = within(await screen.findByRole("region", { name: "Receipt" }));
+      expect(receipts.getByText("Wrong month")).toBeVisible();
+      await user.upload(receipts.getByLabelText("Receipt", { selector: "input" }), PDF());
+      await waitFor(() => expect(sent[0]?.[0]).toBe("/api/finance/payments/p1/receipts/"));
+      await user.click(receipts.getByRole("button", { name: "Withdraw…" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Withdraw this receipt?" }));
+      expect(dialog.getByText(/It stays with the payment/)).toBeVisible();
+      await user.type(dialog.getByLabelText(/Why are you withdrawing it/), "Wrong file");
+      await user.click(dialog.getByRole("button", { name: "Withdraw receipt" }));
+      await waitFor(() => expect(sent[1]).toEqual(["/api/finance/payments/p1/receipts/f1/withdraw/", { reason: "Wrong file" }]));
+    });
+
+    it("a reader sees it and changes nothing; a payment without one says so", async () => {
+      renderApp("/finance/payments?payment=p1", meWith(...READ), serve().handler);
+      const receipts = within(await screen.findByRole("region", { name: "Receipt" }));
+      expect(receipts.getByText("No receipt attached")).toBeVisible();
+      expect(receipts.queryByLabelText("Receipt", { selector: "input" })).toBeNull();
+      expect(receipts.queryByRole("button", { name: "Withdraw…" })).toBeNull();
+    });
   });
 });
 
