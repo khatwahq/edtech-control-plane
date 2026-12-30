@@ -21,6 +21,8 @@ import {
 } from "./videoApi";
 
 const POLL_MS = 5_000;
+/** Kept on one line: a space and a joiner that do not break. */
+const SSH = { command: "ssh\u00a0-\u2060t" };
 /** The platform release that brings the server script, and the setup that puts it on a server. */
 const SCRIPT_FROM = { version: "v1.4.2", setup: "edtech-ops-setup.sh" };
 const JOB_TONE: Record<LibraryJob["state"], BadgeTone> = { queued: "neutral", running: "blue", done: "ok", failed: "bad", unknown: "warn" };
@@ -85,7 +87,7 @@ function Library({ client }: { client: ClientDetail }) {
         </Step>
         <Step n={3} title={fill("Run this on the client's server")}>
           <ul className="m-0 list-disc ps-4">
-            <li>{fill("It asks for two hidden values: the library's API key, then the webhook secret. It needs a terminal: over ssh, use {command}.", { command: "ssh -t" })}</li>
+            <li>{fill("It asks for two hidden values: the library's API key, then the webhook secret. It needs a terminal: over ssh, use {command}.", SSH)}</li>
             <li>{fill("When it says ready, the values are set on the server. That does not mean that VStream accepted them.")}</li>
             <li>{fill("The site's API restarts, for about a minute: choose a quiet moment.")}</li>
             <li>{fill("The script is on a server only after {version} is deployed there and that release's server setup ({setup}) ran once.", SCRIPT_FROM)}</li>
@@ -161,7 +163,8 @@ function Settings({ rows, before, fill }: { rows: LibrarySetting[]; before: Libr
   const label = (name: string) => fill(SETTING_TEXT[name] ?? name);
   const value = (of: unknown): ReactNode => typeof of === "boolean" ? fill(of ? "Yes · state" : "No · state")
     : of === null || of === undefined || of === "" ? "—"
-      : <bdi className="break-all">{Array.isArray(of) ? of.join(", ") : String(of)}</bdi>;
+      : Array.isArray(of) ? of.map((item, index) => <bdi key={index} dir="ltr" className="me-2 inline-block max-w-full [overflow-wrap:anywhere]">{String(item)}{index < of.length - 1 && ","}</bdi>)
+        : <bdi className="[overflow-wrap:anywhere]">{String(of)}</bdi>;
   const word = (of: unknown): ReactNode => Array.isArray(of) ? <bdi>{of.map((item) => fill(CONTROL_TEXT[String(item)] ?? String(item))).join(language === "ar" ? "، " : ", ")}</bdi>
     : typeof of === "boolean" ? fill(of ? "On · state" : "Off · state") : value(of);
   const isObject = (of: unknown) => of !== null && typeof of === "object" && !Array.isArray(of);

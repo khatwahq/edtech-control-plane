@@ -247,7 +247,7 @@ describe("The client's video library: the line to run", () => {
     expect(line).toHaveClass("select-all", "whitespace-pre");
     expect(line.parentElement).toHaveClass("overflow-x-auto");
     expect(line.parentElement).toHaveAttribute("dir", "ltr");
-    expect(box.getByText(/API key, then the webhook secret. It needs a terminal: over ssh, use ssh -t\./)).toBeVisible();
+    expect(box.getByText(/API key, then the webhook secret. It needs a terminal: over ssh, use ssh -\u2060t\./)).toBeVisible();
     expect(box.getByText(/does not mean that VStream accepted them/)).toBeVisible();
     expect(box.getByText(/API restarts, for about a minute/)).toBeVisible();
     expect(box.getByText(/only after v1\.4\.2 is deployed there .* \(edtech-ops-setup\.sh\) ran once/)).toBeVisible();
