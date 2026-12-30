@@ -175,7 +175,7 @@ def test_who_may_ask_and_who_may_read(viewer, manager, clock, school):
     refused = AuditEvent.objects.filter(action="video.library_job_requested")  # guard: unscoped-ok: test
     assert {event.outcome for event in refused} == {"refused"} and refused.count() == 4
     assert viewer.get(path(school, "library/job/")).json() == {
-        "library_version": 0, "connected_at": None, "server": None, "job": None
+        "library_version": 0, "library_id": None, "connected_at": None, "server": None, "job": None
     }  # fmt: skip
     assert nobody.get(path(school, "library/job/")).status_code == 403
 
@@ -619,8 +619,13 @@ def test_a_lost_connect_is_unknown(manager, clock, school, library):
 
 def test_another_library_is_not_connected_by_the_first_ones_connect(manager, clock, school, library):
     connect(manager, clock, school, library, (200, {"data": row(library, **GOOD, **HOOK)}), (200, b""))
+    type(school).objects.filter(pk=school.pk).update(domain="")  # guard: unscoped-ok: test
+    body = manager.get(path(school, "library/job/")).json()
+    assert (body["library_id"], body["server"]) == (str(library), None)  # linked, and no line without a domain
+    type(school).objects.filter(pk=school.pk).update(domain=DOMAINS[0])  # guard: unscoped-ok: test
     unlink(manager, clock, school, 1)
-    assert manager.get(path(school, "library/job/")).json()["server"] is None
+    body = manager.get(path(school, "library/job/")).json()
+    assert (body["library_id"], body["server"]) == (None, None)
     link(manager, clock, school)
     assert manager.get(path(school, "library/job/")).json()["connected_at"] is None
 

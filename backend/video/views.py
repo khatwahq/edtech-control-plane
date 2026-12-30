@@ -161,6 +161,7 @@ def _job(found: library_requests.Latest) -> dict:
     row = found.job
     return {
         "library_version": found.library_version,
+        "library_id": str(found.library_uuid) if found.library_uuid else None,  # linked now, whatever the job says
         "connected_at": found.connected_at,
         "server": found.server,
         "job": row
