@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -55,6 +55,24 @@ describe("Reports, CRM follow-up", () => {
     const [quick, ...rest] = CRM_ACTIVITY_REPORT.by_speed;
     open({ by_speed: [{ ...quick!, leads: 2, won: 2, won_bp: 10_000 }, ...rest] });
     expect((await card("Does a quick answer win more?")).getByText("Too few leads to say. The share won of each:")).toBeVisible();
+  });
+
+  it.each([
+    [0, ["ولا واحد من 12 حصل لحد دلوقتي."], null],
+    [1, ["عميل محتمل واحد استنى أكتر من يوم.", "عميل محتمل واحد لسه محدش كلّمه.", "واحد من 12 حصل لحد دلوقتي."], "مكالمة واحدة، مش كفاية للحكم"],
+    [2, ["عميلين محتملين استنوا أكتر من يوم.", "عميلين محتملين لسه محدش كلّمهم.", "اتنين من 12 حصلوا لحد دلوقتي."], "مكالمتين، مش كفاية للحكم"],
+    [3, ["3 عملاء محتملين استنوا أكتر من يوم.", "3 عملاء محتملين لسه محدش كلّمهم.", "3 من 12 حصلوا لحد دلوقتي."], "3 مكالمات، مش كفاية للحكم"],
+    [11, ["11 عميل محتمل استنوا أكتر من يوم.", "11 عميل محتمل لسه محدش كلّمهم.", "11 من 12 حصلوا لحد دلوقتي."], "ردّوا على 50% من 11 مكالمة"],
+  ])("counts in Arabic: %i", async (n, texts, cell) => {
+    const { first_response, by_speed, demos, call_times } = CRM_ACTIVITY_REPORT;
+    const body: CrmActivityReport = { ...CRM_ACTIVITY_REPORT, first_response: { ...first_response, not_contacted: n }, by_speed: by_speed.map((one) => (one.speed === "over_24h" ? { ...one, leads: n } : one)),
+      demos: [{ ...demos[0]!, booked: 12, held: n }], call_times: { ...call_times, rows: call_times.rows.map((one, index) => (index === 0 && n > 0 ? { ...one, calls: n, answered_bp: n < 5 ? null : 5000 } : one)) } };
+    renderApp("/reports/crm-activity", { ...meWith("crm.view"), language: "ar" }, (_request, url) =>
+      Response.json(url.pathname.startsWith("/api/reports/") ? body : { results: [], count: 0, next: null, previous: null }));
+    const bare = (text: string | null) => (text ?? "").replace(/[\u2066-\u2069]/g, "");
+    await waitFor(() => expect(bare(document.body.textContent)).toContain(texts.at(-1)));
+    for (const text of texts) expect(bare(document.body.textContent)).toContain(text);
+    if (cell) expect(screen.getAllByRole("img").map((one) => bare(one.getAttribute("aria-label"))).filter((label) => label.endsWith(cell))).toHaveLength(1);
   });
 
   it("names the best time to call, from Saturday on, and leaves a time with too few calls open", async () => {

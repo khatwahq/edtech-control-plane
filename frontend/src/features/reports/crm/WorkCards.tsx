@@ -11,7 +11,7 @@ import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { CrmActivityReport } from "../reportsApi";
 import { parts } from "../sales/words";
-import { counted, countText, LEADS, percentOf } from "../words";
+import { counted, countText, numberWord, percentOf } from "../words";
 import { CONTACT_COUNTS, CONTACTS, outcomes, SPEED } from "./words";
 
 const mono = (text: string) => <span className="font-mono">{text}</span>;
@@ -39,6 +39,14 @@ export function WeeksCard({ report }: { report: CrmActivityReport }) {
   );
 }
 
+const NOT_CONTACTED: Parameters<typeof counted>[2] = {
+  en: ["lead not contacted yet.", "leads not contacted yet."],
+  ar: ["عميل محتمل واحد لسه محدش كلّمه.", "عميلين محتملين لسه محدش كلّمهم.", "عملاء محتملين لسه محدش كلّمهم.", "عميل محتمل لسه محدش كلّمهم."],
+};
+const WAITED: Parameters<typeof counted>[2] = {
+  en: ["lead waited more than a day.", "leads waited more than a day."],
+  ar: ["عميل محتمل واحد استنى أكتر من يوم.", "عميلين محتملين استنوا أكتر من يوم.", "عملاء محتملين استنوا أكتر من يوم.", "عميل محتمل استنوا أكتر من يوم."],
+};
 const ENOUGH = 5; // leads in a group, before the page answers its question with it
 
 /** Whether a quick first contact wins more. */
@@ -48,14 +56,14 @@ export function SpeedCard({ report }: { report: CrmActivityReport }) {
   const title = fill("Does a quick answer win more?");
   const rows = report.by_speed;
   const waiting = report.first_response.not_contacted;
-  const waitingText = waiting > 0 ? fill("{leads} not contacted yet.", { leads: counted(waiting, language, LEADS) }) : "";
+  const waitingText = waiting > 0 ? counted(waiting, language, NOT_CONTACTED) : "";
   if (rows.every((row) => row.leads === 0)) return <ReportCard title={title} foot={waitingText || undefined} chart={<CardNote>{fill("No lead of this period was contacted.")}</CardNote>} />;
   const [quick, slow] = [rows[0]!, rows.at(-1)!];
   const values = { a: percent(quick.won_bp), b: percent(slow.won_bp) };
   const sub = quick.leads < ENOUGH || slow.leads < ENOUGH || quick.won_bp === null || slow.won_bp === null ? fill("Too few leads to say. The share won of each:")
     : quick.won_bp > slow.won_bp ? fill("Yes: {a} are won within an hour, and {b} after a day.", values) : fill("Not here: {a} are won within an hour, and {b} after a day.", values);
   const highest = Math.max(1, ...rows.map((row) => row.won_bp ?? 0)) * 1.2;
-  const late = slow.leads > 0 ? fill("{leads} waited more than a day.", { leads: counted(slow.leads, language, LEADS) }) : "";
+  const late = slow.leads > 0 ? counted(slow.leads, language, WAITED) : "";
   return (
     <ReportCard title={title} sub={sub} foot={[late, waitingText].filter(Boolean).join(" ") || undefined}
       chart={<Meters names="client" rows={rows.map((row) => ({ key: row.speed, label: fill(SPEED[row.speed] ?? row.speed), share: (row.won_bp ?? 0) / highest, value: <bdi dir="ltr" className="font-mono font-semibold text-t1">{percent(row.won_bp)}</bdi> }))} />}
@@ -138,8 +146,10 @@ export function DemosCard({ report }: { report: CrmActivityReport }) {
   const sum = (key: "booked" | "held") => rows.reduce((total, row) => total + row[key], 0);
   if (sum("booked") === 0) return <ReportCard title={title} chart={<CardNote>{fill("No demo was booked in these months.")}</CardNote>} />;
   const names = rows.map((row) => formatMonthNameIn(row.month, language));
+  const [held, booked] = [sum("held"), sum("booked")];
+  const sub = held === 0 ? fill("None of {booked} happened so far.", { booked }) : held === 1 ? fill("One of {booked} happened so far.", { booked }) : fill("{held} of {booked} happened so far.", { held: numberWord(held, language), booked });
   return (
-    <ReportCard title={title} sub={fill("{held} of {booked} happened so far.", { held: sum("held"), booked: sum("booked") })} foot={fill("Leads with a demo in the month: a lead counts once, and a demo still to come counts as booked.")}
+    <ReportCard title={title} sub={sub} foot={fill("Leads with a demo in the month: a lead counts once, and a demo still to come counts as booked.")}
       chart={<Columns whole labels={names} text={countText} series={[{ label: fill("Booked · report"), fill: "grey", values: rows.map((row) => row.booked) }, { label: fill("Happened"), fill: "blue", values: rows.map((row) => row.held) }]} />}
       table={<ReportTable label={title} columns={["Month", "Booked · report", "Happened"].map((head) => ({ key: head, head: fill(head) }))} rows={rows.map((row, index) => ({ key: row.month, cells: [names[index], mono(countText(row.booked)), mono(countText(row.held))] }))} />} />
   );
