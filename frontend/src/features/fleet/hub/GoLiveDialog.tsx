@@ -70,10 +70,10 @@ function dataOn(row: DemoPurgeServer): "removed" | "maybe" | "none" {
   return row.may_have_removed !== false || row.backup_id ? "maybe" : "none";
 }
 
-/** A server's name at the start of its line: in one piece, and never blank. */
+/** A server's name at the start of its wrapping line, never blank. What follows moves down first; only a name wider than the line itself breaks. */
 function ServerName({ label }: { label: string }) {
   const tx = useBoardText();
-  return <bdi dir={label ? "ltr" : undefined} className="whitespace-nowrap font-mono text-[12.5px] text-t1">{label || tx("a server without a name")}</bdi>;
+  return <bdi dir={label ? "ltr" : undefined} className="min-w-0 max-w-full font-mono text-[12.5px] text-t1 [overflow-wrap:anywhere]">{label || tx("a server without a name")}</bdi>;
 }
 
 /** Server names inside a sentence: each in one piece (no break at its hyphens) and, in Arabic, read from the right. */
@@ -200,7 +200,7 @@ function PurgeProgress({ purge, stale, tx, onClose }: { purge: DemoPurge; stale:
       <p className="m-0 text-[13px] leading-[1.6] text-t3">{tx("The client goes live when every server has finished. You can close this window; nothing is lost.")}</p>
       <ul className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
         {purge.servers.map((row, index) => (
-          <li key={row.server} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
+          <li key={row.server} className={`flex min-h-[38px] flex-wrap items-center gap-x-2.5 py-1.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
             <ServerName label={row.label} />
             <span className="ms-auto text-t3">{row.failure_code ? describePurgeCode(row.failure_code, language) : serverState(row, fill)}</span>
           </li>
