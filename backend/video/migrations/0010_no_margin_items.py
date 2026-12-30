@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('fleet', '0014_server_access_keys'),
-        ('video', '0007_price_append_only'),
+        ('video', '0009_usage_append_only'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

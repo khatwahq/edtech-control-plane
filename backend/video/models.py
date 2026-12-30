@@ -37,7 +37,8 @@ class AppendOnlyError(Exception):
 
 
 class _KeptQuerySet(ScopedQuerySet):
-    """Rows are history: no bulk change and no removal. The database triggers (migration 0002) say the same."""
+    """Rows are history: no bulk change and no removal. The database triggers (migrations 0002, 0007
+    and 0009) say the same."""
 
     def update(self, **kwargs):
         raise AppendOnlyError("this record is never updated: a change is a new row")
@@ -69,6 +70,14 @@ class VideoRateQuerySet(_KeptQuerySet):
 
 class VideoPriceQuerySet(_KeptQuerySet):
     scope_permissions = frozenset({COSTS})
+
+
+class VideoUsageReadingQuerySet(_KeptQuerySet):
+    scope_permissions = frozenset({VIEW, MANAGE})
+
+
+class VideoExtraUsageQuerySet(_KeptQuerySet):
+    scope_permissions = frozenset({VIEW, MANAGE})
 
 
 class VideoLibraryJobQuerySet(ScopedQuerySet):
@@ -124,12 +133,8 @@ class VideoLibrary(BaseModel):
         raise AppendOnlyError("this record is never deleted")
 
 
-class _Record(BaseModel):
-    """A value from ``starts_on`` until the next row's day. Of two rows with the same day the higher ``version``
-    counts (a correction). A change is a new row, so an earlier month keeps the value of its day."""
-
-    starts_on = models.DateField()
-    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+class _Kept(BaseModel):
+    """A row that is written once."""
 
     class Meta:
         abstract = True
@@ -142,6 +147,17 @@ class _Record(BaseModel):
 
     def delete(self, *args, **kwargs):
         raise AppendOnlyError("this record is never deleted")
+
+
+class _Record(_Kept):
+    """A value from ``starts_on`` until the next row's day. Of two rows with the same day the higher ``version``
+    counts (a correction). A change is a new row, so an earlier month keeps the value of its day."""
+
+    starts_on = models.DateField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        abstract = True
 
 
 class VideoRate(_Record):
@@ -268,6 +284,58 @@ class VideoPlan(_Record):
                 | (Q(mode="package", package_price_micro__gt=0) & (GIVEN | NOT_GIVEN)),
                 name="video_plan_no_margin_says_why",
             ),
+        ]
+
+
+class VideoUsageReading(_Kept):
+    """What the video service said about one library and one day, at ``read_at``. A later reading is a new row, and of
+    each value the newest one that is **not null** counts: null means that this reading's answer did not hold it, never
+    0 (``video.usage``).
+
+    ``day``: for storage and the settings, the Cairo date of ``read_at``, because the service gives only the value of
+    now. For ``bandwidth_bytes`` and ``views``, the date the service wrote beside them; its time zone is not known. So
+    a past day's row holds only those two, and today's row can hold all."""
+
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
+    library_uuid = models.UUIDField()
+    day = models.DateField()
+    storage_bytes = models.PositiveBigIntegerField(null=True)
+    bandwidth_bytes = models.PositiveBigIntegerField(null=True)
+    views = models.PositiveBigIntegerField(null=True)
+    # the library's own total as answered: the service gives it for no day, and does not say since when it counts
+    play_seconds_total = models.PositiveBigIntegerField(null=True)
+    # the service's words; null: the settings could not be read
+    drm_policy = models.CharField(max_length=64, null=True)  # noqa: DJ001  (null: not given)
+    drm_billing_mode = models.CharField(max_length=64, null=True)  # noqa: DJ001  (null: not given)
+    read_at = models.DateTimeField()
+
+    objects = ScopedManager.from_queryset(VideoUsageReadingQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "library_uuid", "day", "read_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["client", "library_uuid", "day", "read_at"], name="video_reading_once"),
+        ]
+
+
+class VideoExtraUsage(_Kept):
+    """What the service gives by no API, typed by a person for a client and a month: GPU minutes. Of a month's rows the
+    highest ``version`` counts; a correction is a new row. No row: not typed, which is not 0."""
+
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
+    month = models.DateField()  # its first day
+    version = models.PositiveIntegerField()  # 1, 2, ... per client and month
+    gpu_minutes = models.PositiveIntegerField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+
+    objects = ScopedManager.from_queryset(VideoExtraUsageQuerySet)()
+
+    class Meta:
+        ordering = ["client_id", "month", "version"]
+        constraints = [
+            models.UniqueConstraint(fields=["client", "month", "version"], name="video_extra_version_once"),
+            models.CheckConstraint(condition=Q(version__gte=1), name="video_extra_version_from_one"),
+            models.CheckConstraint(condition=Q(month__day=1), name="video_extra_month_first_day"),
         ]
 
 

@@ -57,7 +57,7 @@ so code review stays mandatory.
 | `remote` | **the only code that opens SSH** (built in phase 3 PR 3e). Exactly five functions: `deploy`, `dry_run`, `bootstrap`, `install_features` (decision 25, PR 3h) and `rotate_features` (GAP 7). Runs only in `ssh-worker`, on its own Celery queue `ssh`. Also `video_jobs` and `vstream`: a client's library at the hosted-video service, over HTTPS, because only this worker has that account's credential | anything else |
 | `features` (phase 3) | `Package`, `FeatureFile`, `RotationFile` (P-ROT), holds, renewal; signing runs only in the `signer` container (design/phase-3.md §3) | opening SSH; holding `SSH_KEK` or `DATA_KEK` in `signer` |
 | `envbackup` | `SealedCopy`, `RestoreDrill` (append-only): age ciphertext of client env files, sealed to the company recovery key (decision 51) | decrypting; holding a private key; any network or SSH |
-| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPrice`, `VideoPlan`, `VideoLibraryJob`: which library of the hosted-video service is whose, what the service costs us, our selling prices and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service (the ssh-worker's `remote.video_jobs` makes them, through `remote.vstream`); reading use, months and charges (not built yet); a price in code or settings |
+| `video` (off by default) | `VideoLibrary`, `VideoRate`, `VideoPrice`, `VideoPlan`, `VideoLibraryJob`, `VideoUsageReading`, `VideoExtraUsage`: which library of the hosted-video service is whose, what the service costs us, our selling prices and what each client pays (SECURITY_AND_PERMISSIONS.md §6.2zn) | any call to the service (the ssh-worker's `remote.video_jobs` makes them, through `remote.vstream`), but the hourly read-only one of `video.usage_client`; costs and charges of a month (not built yet); a price in code or settings |
 | `jobs` | `Job`, `JobLogLine`, idempotency, locks | business rules |
 | `notifications` | `Alert`, `Notification`, channels (in-app, email, Telegram), dedupe, the inbox per person | deciding severity (callers do) |
 | `vault` | encryption of secret fields (one KEK per purpose, `key_version` stored) | plaintext in any API response |
@@ -128,7 +128,8 @@ A deployment is not a `Job` row: its own state machine is the record (DATA_MODEL
 - `remote.video_jobs.run(job_id)`, on the `ssh` queue: `video.library_jobs.claim` checks everything again, `remote.vstream`
   calls the service, `video.library_jobs.record` keeps the result. `video.tasks.library_tick` (beat, every minute, the
   default worker) ends a job past its deadline (`unknown` when a create or a change was running) and records every ended
-  one in the audit log.
+  one in the audit log. It then opens and closes `video.reading_missing`, for a library nobody read for 26 hours. The
+  reading itself is no task: the command `video_usage_read`, hourly from cron in `web`, which alone has its credential.
 
 Serialization: one active job per client and one active deployment per server (partial unique indexes; the pre-checks
 refuse first with `client_busy`/`server_busy`), and the ssh-worker runs one deployment per client at a time.
@@ -299,6 +300,7 @@ React + TypeScript + Tailwind, shadcn-style components owned in the repo.
 | `SSH_KEK` (per-server SSH keys) | **no** | **no** | yes | **no** |
 | `SIGN_KEK` (the features signing key, decision 26) | **no** | **no** | **no** | yes |
 | `VSTREAM_ADMIN_KEY` (the hosted-video service's whole account; it can delete every client's library) | **no** | **no** | yes (optional) | **no** |
+| `VSTREAM_ACCOUNT_KEY` (the same service, scope `analytics:read` only; the hourly `video_usage_read`) | yes (optional) | **no** | **no** | **no** |
 | Zot **mirror** account (push) + GHCR read credential | **no** | yes (mirror job only) | the mirror's bcrypt **hash** only (keeps its htpasswd line) | no |
 | write access to Zot's htpasswd file and its generated config (per-deploy pull passwords, access rules; the `zot-auth` volume) | no | no | yes | no |
 | GitHub App key (release fetch, mirror re-fetch) | **no** | yes | no | no |

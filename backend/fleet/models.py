@@ -97,6 +97,8 @@ class Client(BaseModel):
     # (``fleet.services.mark_live``). Without it no deploy to a live client passes the pre-checks
     # (``live_gate_closed``).
     went_live_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # set by the archive action, cleared by a restore; null for a client archived before the panel kept it
+    archived_at = models.DateTimeField(null=True, blank=True, editable=False)
     # the Owner let the client go live without a recent off-site backup (the reason: ``deployments.GoLive``): shown as
     # a warning on the client
     offsite_backup_waived = models.BooleanField(default=False, editable=False)

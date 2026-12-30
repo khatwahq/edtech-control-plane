@@ -1149,6 +1149,7 @@ _register(
     "starts_on",
     "reason",  # why a plan has no margin: a code of a closed list (video.models.NoMarginReason), never the note
 )
+_register("video.extra_usage_recorded", "Client's GPU minutes typed for a month", "month", "version")
 _register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
 _register(
     "video.prices_recorded", "Video selling price list recorded", "version", "starts_on", "reason", "no_margin_items",

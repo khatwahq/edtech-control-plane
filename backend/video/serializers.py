@@ -76,6 +76,11 @@ class VersionSerializer(Closed):
     version = _version()
 
 
+class ExtraUsageSerializer(Closed):
+    version = _version()
+    gpu_minutes = WholeNumber(min_value=0, max_value=MAX_GPU_MINUTES)
+
+
 class PlanSerializer(_WithReason):
     version = _version()
     mode = serializers.ChoiceField(choices=VideoPlan.Mode.values, default=DEFAULT_MODE)
