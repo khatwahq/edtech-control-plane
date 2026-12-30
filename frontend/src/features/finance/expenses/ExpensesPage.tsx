@@ -15,7 +15,8 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { AddExpenseSheet } from "./AddExpense";
-import { ExportBoardIcon, FileBoardIcon, UndoBoardIcon } from "@/components/layout/boardIcons";
+import { FileBoardIcon, UndoBoardIcon } from "@/components/layout/boardIcons";
+import { ExportButton } from "@/features/exports/ExportButton";
 import { Amount, CategoryPill, DateText, FinanceHeader, PaidFrom, RepeatPill, Soon, TotalText, VendorAvatar, Mono } from "./bits";
 import { ReverseDialog } from "./ReverseExpense";
 import { HOME } from "./expenseMath";
@@ -169,7 +170,7 @@ export function ExpensesPage() {
     <FinanceHeader current="expenses" crumbs={[{ label: tx("Expenses") }]} title={tx("Expenses")}
       actions={(
         <>
-          <Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
+          <ExportButton dataset="expenses" filters={{ ...period.params, ...apiFilters }} />
           {access.manages
             ? <Button onClick={() => setAdding(true)}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add expense")}</Button>
             : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button disabled><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add expense")}</Button></span></Tooltip></TooltipProvider>}

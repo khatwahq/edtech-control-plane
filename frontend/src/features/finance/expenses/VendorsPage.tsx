@@ -1,19 +1,19 @@
 import { ArrowUpDown, MoreHorizontal, Pencil, Plus, Power } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { ExportBoardIcon } from "@/components/layout/boardIcons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { ExportButton } from "@/features/exports/ExportButton";
 import { useT } from "@/i18n";
 import { cairoToday, formatDayIn, formatDayShortIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 import { toast } from "sonner";
 
-import { Amount, FinanceHeader, Mono, PaidFrom, Soon, TotalText, VendorAvatar } from "./bits";
+import { Amount, FinanceHeader, Mono, PaidFrom, TotalText, VendorAvatar } from "./bits";
 import { expenseErrorKey } from "./codes";
 import { HOME, currencyWord, perCurrency } from "./expenseMath";
 import { type Billing, type Vendor, useGetVendorsDueQuery, useGetVendorsQuery, useUpdateVendorMutation } from "./expensesApi";
@@ -102,7 +102,7 @@ export function VendorsPage() {
       <FinanceHeader current="vendors" crumbs={[{ label: tx("Vendors") }]} title={tx("Vendors")}
         actions={(
           <>
-            <Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>
+            <ExportButton dataset="vendors" />
             {access.manages
               ? <Button onClick={() => show("new")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button>
               : <TooltipProvider delayDuration={150}><Tooltip content={tx("Not allowed for your role")}><span tabIndex={0} className="inline-flex"><Button disabled><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Add vendor")}</Button></span></Tooltip></TooltipProvider>}

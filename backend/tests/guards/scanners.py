@@ -1100,10 +1100,25 @@ def scan_contabo_client(source: str) -> list[str]:
 # are personal data, and the panel is where the company's records stay. Every pattern below is a way to hand data to a
 # file or the clipboard.
 #
-# No exception: the recovery codes shown once at authenticator enrolment are written down by hand (PR 2c removed their
-# download). An entry here would need the owner's decision and a written reason.
+# One exception, by the owner's decision (decision 56, and the Finance buttons he asked for on 2026-12-27): the helper
+# that hands the browser a file the SERVER made (``POST /api/exports/``: permission, a fresh code, audited). It takes a
+# server answer only, never what a page holds. The recovery codes shown once at authenticator enrolment stay written
+# down by hand (PR 2c removed their download). Another entry would need the owner's decision and a written reason.
 
-EXPORT_EXCEPTIONS: dict[str, set[str]] = {}
+EXPORT_EXCEPTIONS: dict[str, set[str]] = {
+    "frontend/src/lib/exportFile.ts": {"URL.createObjectURL", "a download attribute"},
+    # "xlsx" there is the format asked of the API, not the package of that name, which
+    # ``scan_frontend_export_dependencies`` refuses for the whole frontend
+    **{
+        f"frontend/src/features/exports/{name}": {"a CSV, spreadsheet or PDF library"}
+        for name in ("ExportButton.tsx", "exportsApi.ts")
+    },
+    "frontend/src/features/exports/exports.test.tsx": {  # its test, which stands in for the browser's download
+        "a CSV, spreadsheet or PDF library",
+        "URL.createObjectURL",
+        "a download attribute",
+    },
+}
 _EXPORT_LIBRARIES = (
     "papaparse", "xlsx", "exceljs", "sheetjs", "jspdf", "pdfmake", "pdf-lib", "react-csv", "json2csv",
     "file-saver", "csv-stringify", "csv-writer", "export-to-csv", "html2canvas", "html2pdf.js",

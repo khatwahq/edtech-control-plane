@@ -574,9 +574,23 @@ def test_frontend_offers_no_export_or_download():
     assert violations == []
 
 
-def test_export_guard_has_no_exception():
-    """Nothing in the frontend may export, not even the recovery codes (written down by hand since PR 2c)."""
-    assert dict(s.EXPORT_EXCEPTIONS) == {}
+def test_the_only_download_is_a_file_the_server_made():
+    """Nothing else in the frontend may export, not even the recovery codes (written down by hand since PR 2c). The one
+    helper takes the export API's answer, and only the export API's own module uses it."""
+    helper = "frontend/src/lib/exportFile.ts"
+    word = {"a CSV, spreadsheet or PDF library"}  # "xlsx", said to the API; the package is refused everywhere
+    feature = "frontend/src/features/exports/"
+    assert s.EXPORT_EXCEPTIONS[helper] == {"URL.createObjectURL", "a download attribute"}
+    assert {rel: what for rel, what in s.EXPORT_EXCEPTIONS.items() if rel != helper and ".test." not in rel} == {
+        f"{feature}ExportButton.tsx": word,
+        f"{feature}exportsApi.ts": word,
+    }
+    assert set(s.EXPORT_EXCEPTIONS) - {helper} <= {f"{feature}{n}" for n in ("ExportButton.tsx", "exportsApi.ts",
+                                                                            "exports.test.tsx")}  # fmt: skip
+    users = [path for path in _frontend_sources() if "lib/exportFile" in _read(path)]
+    assert [path.name for path in users if ".test." not in path.name] == ["exportsApi.ts"]
+    text = _read(s.FRONTEND_SRC / "lib" / "exportFile.ts")
+    assert re.search(r"export async function \w+\(response: Response\)", text)
 
 
 def test_proof_export_guard_catches_bad_example():
