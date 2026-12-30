@@ -669,6 +669,14 @@ def _tar(scripts: dict[str, bytes], pubkey: str, files: dict[str, bytes], extra:
     return buffer.getvalue()
 
 
+def _same_client(target: _Target, prepare_id) -> None:
+    """The server is still the client's that the prepare was asked for. The claim checked it too, but the server can
+    move between the two, and ``target`` is what the command is made of."""
+    # guard: unscoped-ok: the client of the prepare the ssh-worker was asked to run (a system action)
+    if not ServerPrepare.objects.filter(pk=prepare_id, client_id=target.client_id).exists():
+        raise RemoteRefused("client_changed")
+
+
 def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.Outcome:
     """One root session of a prepare with the server's one-time provisioning key and the tar of the release's checked
     scripts on stdin: ``step`` picks the one fixed command (the baseline's literal, or the setup's with the checked slug
@@ -680,10 +688,7 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
         target = _target(
             server_id, step, ServerCredential.Kind.SSH_BOOTSTRAP, states=PREPARE_STATES, mode=BootstrapMode.RUN
         )
-        # the claim checked it too; the server can move between the two. ``target`` holds what the command is made of
-        # guard: unscoped-ok: the client of the prepare the ssh-worker was asked to run (a system action)
-        if not ServerPrepare.objects.filter(pk=prepare_id, client_id=target.client_id).exists():
-            raise RemoteRefused("client_changed")
+        _same_client(target, prepare_id)
         ops_key = fleet.active_ssh_key(server_id, ServerCredential.Kind.SSH_EDTECH_OPS)
         if ops_key is None:
             raise RemoteRefused("no_key")
@@ -761,6 +766,7 @@ def _prove_ops_login(server_id, prepare_id) -> None:
     try:
         _require_ssh_worker()
         target = _target(server_id, step, ServerCredential.Kind.SSH_EDTECH_OPS, states=PREPARE_STATES)
+        _same_client(target, prepare_id)
         result = _connect_and_run(
             target, action=step, username=actions.EDTECH_OPS_USER, command=actions.PING, stdin=b""
         )
@@ -768,7 +774,8 @@ def _prove_ops_login(server_id, prepare_id) -> None:
             raise RemoteRefused(actions.PING_FAILED)
     except RemoteRefused as exc:
         _prepare_event(server_id, prepare_id, step, refusal=exc.code)
-        raise RemoteRefused(actions.PING_FAILED) from None
+        moved = exc.code == "client_changed"  # guard: not-a-secret: a refusal's fixed code
+        raise RemoteRefused(exc.code if moved else actions.PING_FAILED) from None
     _prepare_event(server_id, prepare_id, step, result=result)
 
 
