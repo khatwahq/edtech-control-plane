@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
+import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import type { PollState, Release, ReleaseRebuild } from "./releasesApi";
@@ -46,51 +46,94 @@ describe("Releases page", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/api/releases"))).toEqual([]);
   });
 
-  it("says releases are records only, shows the poll state in words, and gives viewers no check button", async () => {
+  it("lists each release with its state, who is on it, and a deploy button only for a ready one", async () => {
+    const withdrawn: Release = { ...OK, id: "r3", tag: "v1.3.0", withdrawn: true, ready: false, clients_count: 1 };
+    const unsigned: Release = { ...OK, id: "r4", tag: "v1.4.1", ready: false, not_ready_reason: "release_not_signed", clients_count: 0 };
+    renderApp("/releases", meWith("releases.view", "deploy.uat", "clients.view", "servers.view"), serve((_request, url) =>
+      url.pathname === "/api/releases/" ? Response.json(page([unsigned, { ...OK, clients_count: 6 }, withdrawn])) : undefined));
+    const ready = await screen.findByRole("row", { name: /v1\.4\.0/ });
+    expect(ready).toHaveTextContent("Ready");
+    expect(ready).toHaveTextContent("6 clients");
+    expect(within(ready).getByRole("button", { name: "Deploy v1.4.0" })).toBeEnabled();
+    const old = screen.getByRole("row", { name: /v1\.3\.0/ });
+    expect(old).toHaveTextContent("Withdrawn");
+    expect(old).toHaveTextContent("1 client · needs an update");
+    expect(within(old).getAllByText(/needs an update/)).toHaveLength(2); // the wide column, and the phone line under the version
+    const waiting = screen.getByRole("row", { name: /v1\.4\.1/ });
+    expect(waiting).toHaveTextContent("Not ready");
+    expect(waiting).toHaveTextContent("No client yet");
+    expect(screen.getAllByRole("button", { name: /^Deploy v/ })).toHaveLength(1);
+  });
+
+  it("gives a reader without a deploy permission no deploy button", async () => {
     renderApp("/releases", meWith("releases.view"), serve());
-    expect(await screen.findByText(/Releases are recorded only\. Nothing on this page is trusted for deployment yet/)).toBeVisible();
-    const banner = within(await screen.findByRole("region", { name: "Release checks" }));
-    expect(banner.getByText("GitHub refused the panel's read token. Someone with access to the host has to replace it.")).toBeVisible();
-    expect(banner.getByText("3")).toBeVisible();
+    await screen.findByRole("row", { name: /v1\.4\.0/ });
+    expect(screen.queryByRole("button", { name: /^Deploy v/ })).toBeNull();
+  });
+
+  it("opens the technical details by itself while the check fails, in words, and gives viewers no check button", async () => {
+    renderApp("/releases", meWith("releases.view"), serve());
+    const checks = within(await screen.findByRole("region", { name: "Release checks" }));
+    expect(await checks.findByText("GitHub refused the panel's read token. Someone with access to the host has to replace it.")).toBeVisible();
+    expect(checks.getByText("3")).toBeVisible();
     // the last success and the last attempt, Cairo time
-    expect(banner.getByText("30 Nov 2026, 11:00")).toBeVisible();
-    expect(banner.getByText("1 Dec 2026, 11:00")).toBeVisible();
-    expect(banner.queryByRole("button", { name: /Check/ })).toBeNull();
+    expect(checks.getByText("30 Nov 2026, 11:00")).toBeVisible();
+    expect(checks.getByText("1 Dec 2026, 11:00")).toBeVisible();
+    expect(checks.queryByRole("button", { name: /Check/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
   });
 
-  it("shows an integrity alert prominently, explains it, and never calls the release safe", async () => {
+  it("keeps the technical details closed while the check works", async () => {
     const user = userEvent.setup();
-    renderApp("/releases", meWith("releases.view"), serve());
-    const row = await screen.findByRole("row", { name: /v1\.5\.0/ });
-    expect(row).toHaveTextContent("Integrity alert: tag moved");
-    expect(screen.getByRole("row", { name: /v1\.4\.0/ })).not.toHaveTextContent(/alert/i);
-    await user.click(within(row).getByRole("button", { name: "v1.5.0" }));
-    const panel = within(await screen.findByRole("dialog", { name: "v1.5.0" }));
-    expect(panel.getByRole("alert")).toHaveTextContent("This tag moved to a different commit after it was first recorded");
-    expect(panel.getByRole("alert")).toHaveTextContent("do not deploy it");
-    // the one mention of safety is the page's own "not a statement that it is safe to deploy"
-    const note = screen.getByText(/Releases are recorded only/).textContent ?? "";
-    expect(note).toContain("not a statement that it is safe to deploy");
-    expect((document.body.textContent ?? "").replace(note, "")).not.toMatch(/\bdeployable\b|\bverified\b|\btrusted release\b|\bsafe\b/i);
-    expect(panel.getByText(MOVED.commit_sha)).toBeVisible();
+    renderApp("/releases", meWith("releases.manage"), serve((request, url) =>
+      url.pathname === "/api/releases/poll/" && request.method === "GET" ? Response.json({ ...STATE, last_error_code: "", consecutive_failures: 0 }) : undefined));
+    const toggle = await screen.findByRole("button", { name: /Technical details/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+    await user.click(toggle);
+    expect(await screen.findByRole("button", { name: "Check now" })).toBeEnabled();
   });
 
-  it("filters in the URL and the request", async () => {
+  it("shows a moved tag as not safe, explains it, and never calls the release safe", async () => {
     const user = userEvent.setup();
-    const { router, fetch } = renderApp("/releases", meWith("releases.view"), serve());
-    await screen.findByRole("row", { name: /v1\.5\.0/ });
-    await user.type(screen.getByRole("searchbox", { name: "Search releases" }), "v1.5");
-    await waitFor(() => expect(router.state.location.search).toBe("?search=v1.5"), { timeout: 3000 });
-    await user.click(screen.getByRole("button", { name: "Filter" }));
-    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
-    await user.click(drawer.getByRole("button", { name: "Integrity alert" }));
-    await user.click(drawer.getByRole("button", { name: "Withdrawn" }));
-    await chooseOption(user, drawer.getByRole("combobox", { name: "Integrity alert" }), "With an integrity alert");
-    await chooseOption(user, drawer.getByRole("combobox", { name: "Withdrawn" }), "Not withdrawn");
-    await user.click(drawer.getByRole("button", { name: "Apply Filters" }));
-    await waitFor(() => expect(router.state.location.search).toBe("?search=v1.5&withdrawn=false&integrity_alert=true"));
-    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/releases/?search=v1.5&withdrawn=false&integrity_alert=true"));
+    renderApp("/releases", meWith("releases.view", "deploy.uat", "clients.view", "servers.view"), serve((_request, url) =>
+      url.pathname === "/api/releases/" ? Response.json(page([OK, { ...MOVED, ready: false }])) : undefined));
+    const row = await screen.findByRole("row", { name: /v1\.5\.0/ });
+    expect(row).toHaveTextContent("Not safe: its tag moved");
+    expect(screen.getByRole("row", { name: /v1\.4\.0/ })).not.toHaveTextContent(/safe/i);
+    expect(within(row).queryByRole("button", { name: /^Deploy v/ })).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "v1.5.0" }));
+    const panel = within(await screen.findByRole("dialog", { name: "v1.5.0" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("Do not deploy this release");
+    expect(panel.getByRole("alert")).toHaveTextContent("Its tag points to another commit than the first one the panel saw");
+    expect(panel.getByText(MOVED.commit_sha)).toBeVisible();
+    expect(panel.queryByRole("link")).toBeNull(); // no way to another site
+  });
+
+  it("filters in the URL and the request; Not safe is offered while there is such a release", async () => {
+    const user = userEvent.setup();
+    const { router, fetch } = renderApp("/releases", meWith("releases.view"), serve((_request, url) =>
+      url.searchParams.get("integrity_alert") ? Response.json(page([MOVED])) : undefined));
+    await screen.findByRole("row", { name: /v1\.4\.0/ });
+    const which = within(screen.getByRole("radiogroup", { name: "Which releases" }));
+    await user.click(which.getByRole("radio", { name: "Withdrawn" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?withdrawn=true"));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/releases/?withdrawn=true&page_size=50"));
+    await user.click(which.getByRole("radio", { name: "Ready" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?ready=true"));
+    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/releases/?ready=true&page_size=50"));
+    await user.click(await which.findByRole("radio", { name: "Not safe" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?integrity_alert=true"));
+    await waitFor(() => expect(screen.queryByRole("row", { name: /v1\.4\.0/ })).toBeNull());
+  });
+
+  it("says so when there is no release, and when none has the chosen state", async () => {
+    const user = userEvent.setup();
+    renderApp("/releases", meWith("releases.view"), serve((_request, url) => (url.pathname === "/api/releases/" ? Response.json(page([])) : undefined)));
+    expect(await screen.findByText("No release yet")).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "Not safe" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Withdrawn" }));
+    expect(await screen.findByText("No release here")).toBeVisible();
   });
 
   it("Check now: on 429 the button waits out retry_after with a countdown, and is never sent again meanwhile", async () => {
@@ -141,7 +184,7 @@ describe("Releases page", () => {
     const confirm = within(await screen.findByRole("alertdialog", { name: "Withdraw v1.4.0?" }));
     await user.click(confirm.getByRole("button", { name: "Withdraw release" }));
     expect(await confirm.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
-    expect(await panel.findByText("Pre-release")).toBeInTheDocument(); // the current state, from the 409, no second read
+    expect(await panel.findAllByText("Trial release")).not.toHaveLength(0); // the current state, from the 409, no second read
     await user.click(confirm.getByRole("button", { name: "Withdraw release" }));
     await waitFor(() => expect(sent).toEqual([{ version: 1 }, { version: 2 }]));
   });

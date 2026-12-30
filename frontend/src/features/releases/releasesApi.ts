@@ -66,7 +66,7 @@ export interface PollOutcome {
   state: PollState;
 }
 
-export type ReleaseFilters = Record<"search" | "prerelease" | "withdrawn" | "integrity_alert", string> & { page: number; page_size?: number };
+export type ReleaseFilters = Record<"search" | "prerelease" | "withdrawn" | "integrity_alert", string> & { ready?: string; page: number; page_size?: number };
 
 export const releasesApi = api.injectEndpoints({
   endpoints: (build) => ({

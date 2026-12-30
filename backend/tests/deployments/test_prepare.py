@@ -445,7 +445,17 @@ def test_confirming_needs_the_host_key_step_up(boss, clock, world, scan):
     assert current(world).state == P.HOST_KEY_SHOWN
 
 
-def test_the_setup_waits_for_the_pins_hold(boss, clock, world, scan):
+def test_a_new_server_runs_right_after_the_pin(boss, clock, world, scan):
+    """Owner, 17 Dec 2026: no hold for a server that was never prepared."""
+    ask(boss, clock, world)
+    scanned(world)
+    assert confirm(boss, clock, world).status_code == 200
+    assert Server.objects.get(pk=world.server.pk).host_hold_until is None
+    assert start(boss, clock, world).status_code == 202
+
+
+def test_the_setup_of_a_server_prepared_before_waits_for_the_pins_hold(boss, clock, world, scan):
+    Server.objects.filter(pk=world.server.pk).update(status="provisioned")
     ask(boss, clock, world)
     scanned(world)
     assert confirm(boss, clock, world).status_code == 200
