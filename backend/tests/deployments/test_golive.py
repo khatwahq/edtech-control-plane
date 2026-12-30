@@ -17,6 +17,7 @@ from deployments import golive, prechecks, purge
 from deployments.models import DemoPurge, DemoPurgeServer, Deployment, GoLive, StageCheck
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
+from notifications.models import Alert
 from remote import purge_jobs, transport
 from tests.fleet.conftest import make_server
 from tests.rbac.conftest import sign_in
@@ -825,6 +826,133 @@ def test_a_server_that_comes_or_goes_while_a_task_waits_stops_that_task(
     run = DemoPurge.objects.get()  # guard: unscoped-ok: test
     # guard: not-a-secret: one of the fixed failure codes
     assert run.state == "failed" and (other is not None or run.failure_code == "servers_changed")
+
+
+def half(actor, world) -> dict:
+    """label -> (applied, marked_live) of each server on the go-live page."""
+    shown = actor.get(f"/api/clients/{world.client.pk}/go-live/").json()["demo_purge"]["servers"]
+    return {row["label"]: (row["applied"], row["marked_live"]) for row in shown}
+
+
+def partial():
+    # guard: unscoped-ok: test
+    return Alert.objects.filter(kind="clients.golive_partial", resolved_at=None)
+
+
+@pytest.mark.parametrize(
+    ("answer", "second"),
+    [
+        ({"outcome": lost()}, "maybe"),
+        ({"outcome": transport.Outcome(0, ["no line"], False, 5)}, "maybe"),
+        ({"status": "refused", "reason": "demo_data", "exit_code": 6}, "no"),
+        ({"outcome": transport.Outcome(126, [], False, 5)}, "no"),
+    ],
+)
+def test_a_go_live_that_stops_half_way_says_which_servers_are_live(
+    clock,
+    world,
+    fake,
+    fake_zot,
+    notices,
+    django_capture_on_commit_callbacks,
+    server,
+    purged,
+    monkeypatch,
+    answer,
+    second,
+):
+    proven(clock, world, fake)
+    second_server(world, monkeypatch)
+    first = Server.objects.get(pk=world.server.pk).label
+    server.order = lambda task: task[0] != purge.FINISH and on_second(task[1])
+    server.by_address[SECOND, "stage"] = answer
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert_still_uat(world)
+    assert half(boss, world) == {first: (True, "yes"), "second": (True, second)}
+    alert = partial().get()
+    assert (alert.severity, alert.subject_id, alert.link) == (
+        "critical",
+        client_of(world).pk,
+        f"/clients/{world.client.pk}",
+    )
+    assert first in alert.text and ("second" in alert.text) is (second == "maybe")
+    assert "Marked Live already" in notices[-1][1]
+    # a retry that ends before it asks the first server anything still knows that it is Live
+    server.by_address[SECOND, "check"] = {"outcome": lost()}
+    monkeypatch.setattr(purge, "_requester_may", lambda actor: False)
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert half(boss, world)[first] == (False, "yes") and partial().get().pk == alert.pk
+    monkeypatch.undo()
+
+
+def test_the_retry_finishes_a_half_way_go_live_and_closes_its_alert(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged, monkeypatch
+):
+    proven(clock, world, fake)
+    second_server(world, monkeypatch)
+    server.order = lambda task: task[0] != purge.FINISH and on_second(task[1])
+    server.by_address[SECOND, "stage"] = {"outcome": lost()}
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert partial().exists()
+    server.by_address.clear()
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert client_of(world).stage == "live" and not partial().exists()
+    assert {live for _, live in half(boss, world).values()} == {"yes"}
+
+
+def test_a_server_that_says_later_that_it_is_in_uat_is_live_no_more(
+    clock, world, fake, fake_zot, notices, django_capture_on_commit_callbacks, server, purged
+):
+    """``set-stage live`` was lost on the way: the next check settles it."""
+    proven(clock, world, fake)
+    label = Server.objects.get(pk=world.server.pk).label
+    server.answers["stage"] = {"outcome": lost()}
+    boss, capture = owner_actor(clock), django_capture_on_commit_callbacks
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert half(boss, world)[label][1] == "maybe" and partial().exists()
+    server.answers["dry-run"] = {"outcome": lost()}  # it is asked its stage, and the run ends there
+    assert promote(boss, clock, world, capture=capture).status_code == 202
+    purged()
+    assert half(boss, world)[label][1] == "no" and not partial().exists()
+
+
+def test_a_stage_that_ran_out_of_time_may_be_live(
+    clock, world, fake, fake_zot, django_capture_on_commit_callbacks, server
+):
+    proven(clock, world, fake)
+    capture = django_capture_on_commit_callbacks
+    assert promote(owner_actor(clock), clock, world, capture=capture).status_code == 202
+    rows = DemoPurgeServer.objects.all()  # guard: unscoped-ok: test
+    pk = world.server.pk
+    for state, answer in (("queued", "no"), ("running", "maybe")):
+        rows.update(state=state, ready=True, purged=True, deadline=timezone.now(), stage_known="uat")
+        assert purge.marked_live(world.client.pk) == {pk: answer}
+        with capture(execute=True):
+            assert purge.tick(timezone.now() + timedelta(minutes=1)) == 1
+        assert purge.marked_live(world.client.pk) == {pk: answer}
+
+
+def test_the_runs_from_before_the_column(clock, world, fake, fake_zot, django_capture_on_commit_callbacks):
+    proven(clock, world, fake)
+    assert promote(owner_actor(clock), clock, world, capture=django_capture_on_commit_callbacks).status_code == 202
+    rows = DemoPurgeServer.objects.all()  # guard: unscoped-ok: test
+    migration = import_module("deployments.migrations.0023_golive_stage_known")
+    for fields, answer in (
+        ({"state": "failed", "purged": False}, "no"),
+        ({"state": "failed", "purged": True}, "maybe"),
+        ({"state": "done", "purged": True}, "no"),
+        ({"state": "done", "purged": True, "stage_live": True}, "yes"),
+    ):
+        rows.update(**{"stage_live": False, "stage_known": "", **fields})
+        migration.earlier_runs(apps, connection.schema_editor())
+        assert purge.marked_live(world.client.pk) == {world.server.pk: answer}
 
 
 def test_a_question_whose_task_was_lost_can_be_asked_again_after_ten_minutes(
