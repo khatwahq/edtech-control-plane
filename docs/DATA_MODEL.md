@@ -322,14 +322,16 @@ bands with it. It is refused as the Settings' default.
 
 ### Video billing as built (app `video`, off by default; SECURITY_AND_PERMISSIONS.md §6.2zn)
 
-Money is whole millionths of a US dollar. A plan or a cost list counts from `starts_on` until the next one's; of one
-day's the highest version counts. No row is ever deleted.
+Money is whole millionths of a US dollar. A plan, a cost list or a selling price list counts from `starts_on` until
+the next one's; of one day's the highest version counts. No row is ever deleted.
 
 | Entity | Main fields | Notes |
 | --- | --- | --- |
+| `video.VideoLibraryJob` | → Client (`PROTECT`), action (`create`/`check`/`apply`/`connect`), requested_by, name, domains and colour as asked for, library_uuid, link_version, state (`queued`/`running`/`done`/`failed`/`unknown`), failure_code, settings_before, settings_found, test_sent, deadline, finished_at, chained_at | one request about a client's library at the service, run by the ssh-worker. At most one active per client (partial unique index); it ends once and says why (check constraints). `settings_*`: one row per setting with what is wanted, what the answer held and `same`/`differs`/`not_reported`. `chained_at`: when the default worker put its end in the audit log. It holds no credential and no answer as received |
 | `video.VideoLibrary` | → Client (`PROTECT`), version (1, 2, … per client), library_uuid, linked_by, unlinked_at, unlinked_by | who has which library, and since when (`created_at`). Unlinking dates the row, once; linking again is a new row. Among rows not unlinked: one per client and one per library (conditional unique constraints). Nothing else of a row changes (model and triggers, video migration 0002) |
 | `video.VideoRate` | version (1, 2, … over the table), storage per GB-month, delivery per GB with Basic and with Enterprise DRM, GPU per hour, the account's monthly minimum (all `*_micro`), free_gpu_minutes_month, starts_on, created_by | what the service charges us. **Append-only** (model, queryset and triggers, video migration 0002) |
-| `video.VideoPlan` | → Client (`PROTECT`), version (1, 2, … per client), mode (`pass_through`/`markup`/`package`), markup_bp, package_price_micro, storage_limit_bytes, delivery_limit_bytes, drm_tier (`basic`/`enterprise`), gpu_allowed, starts_on, created_by | what a client pays. A check constraint gives each mode its own fields and leaves the others null. **Append-only** (the same) |
+| `video.VideoPrice` | version (1, 2, … over the table), storage per GB-month, delivery per GB with Basic and with Enterprise DRM, GPU per hour (all `*_micro`), reason, note, starts_on, created_by | what a client on the `price_list` plan pays. `reason` (`test_client`/`own_client`/`agreement`/`other`) only when an item is at or below our cost; a note only with a reason (check constraint). **Append-only** (the same, video migration 0007) |
+| `video.VideoPlan` | → Client (`PROTECT`), version (1, 2, … per client), mode (`price_list`, the default/`pass_through`/`markup`/`package`), markup_bp, package_price_micro, storage_limit_bytes, delivery_limit_bytes, drm_tier (`basic`/`enterprise`), gpu_allowed, reason, note, starts_on, created_by | what a client pays. A check constraint gives each mode its own fields and leaves the others null. Another asks for a reason when there is no margin (`pass_through`, or a package price of 0) and refuses one otherwise; it is `NOT VALID`, so plans made before it stay. **Append-only** (the same) |
 
 ### Clients and servers linked to releases (phase 2 PR 2d)
 

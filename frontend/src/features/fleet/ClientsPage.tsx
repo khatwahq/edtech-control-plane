@@ -63,6 +63,9 @@ function tabOf({ stage, status }: Values): string {
   );
 }
 
+/** The sheet's tabs that the client's page names differently; it reads "releases" and "deployments" itself. */
+const OLD_TABS: Record<string, string> = { package: "features", "features-file": "features", contacts: "people" };
+
 /**
  * Clients (panel v2 board "Clients list"): a 28 px title with the count, the status tabs with the server's counts, the
  * Filter and Columns menus and instant search (filters and search live in the URL), a selection bar and the list. A row
@@ -72,8 +75,9 @@ export function ClientsPage() {
   const [params] = useSearchParams();
   const client = params.get("client");
   if (!client) return <ClientsList />;
-  // an old link to the sheet that stood here: the client's own page, on the tab it named
-  const tab = params.get("tab");
+  // an old link to the sheet that stood here: the client's own page, on the tab that holds what the link named
+  const named = params.get("tab");
+  const tab = named && (OLD_TABS[named] ?? named);
   return <Navigate replace to={`${clientPagePath(client)}${tab ? `?tab=${encodeURIComponent(tab)}` : ""}`} />;
 }
 

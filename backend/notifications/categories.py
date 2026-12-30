@@ -32,6 +32,7 @@ KINDS: dict[str, str] = {
     "server.prepare_root_key_left": NEEDS_ACTION,
     "server.endpoints_failed": NEEDS_ACTION,
     "maintenance.excess": NEEDS_ACTION,
+    "video.library_unsure": NEEDS_ACTION,  # a library may be at the video service and with no client
     # deployments, features files, suspension
     "deploy.failed": NEEDS_ACTION,
     "deploy.verify_failed": NEEDS_ACTION,
