@@ -28,8 +28,8 @@ def of_client(user, client_id, held) -> list[dict]:
     for server_id, at, summary in steps.order_by("finished_at").values_list(
         "prepare__server_id", "finished_at", "summary"
     ):
-        # a step from before ``sealed_to`` was kept says only that it sealed: the panel has had one key
-        if summary.get("status") == "ok" and summary.get("sealed_sha256") and summary.get("sealed_to", tag) == tag:
+        # a step from before ``sealed_to`` was kept does not say to which key: it is not known, so it is not claimed
+        if summary.get("status") == "ok" and summary.get("sealed_sha256") and summary.get("sealed_to") == tag:
             sealed[server_id] = at
     stored = envbackup.newest_copies([server.pk for server in servers])
     return [
