@@ -378,13 +378,40 @@ describe("Go live: the demo data", () => {
     expect(screen.getAllByLabelText("Passed")).toHaveLength(6);
   });
 
-  it("a removal whose answer was lost on one server is told, also when another server failed first", async () => {
+  it.each(["lost", "no_backup_id", "worker_error", "unexpected_result", "a_code_from_later"])("a failure that is not known to come before the deletion (%s) says the data may be gone, also when another server failed first", async (code) => {
     const user = userEvent.setup();
     const row = RUNNING.servers[0]!;
-    const failed = { ...RUNNING, state: "failed", failure_code: "not_uat", servers: [{ ...row, state: "failed", failure_code: "not_uat" }, { ...row, server: "s2", label: "client-a-2", state: "failed", failure_code: "lost" }] };
+    const failed = { ...RUNNING, state: "failed", failure_code: "not_uat", servers: [{ ...row, state: "failed", failure_code: "not_uat" }, { ...row, server: "s2", label: "client-a-2", state: "failed", failure_code: code }] };
     renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_purge: failed }).handler);
     await user.click(await screen.findByRole("button", { name: "Go live" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("A server's answer was lost: its demo data may already be gone.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Demo data may already be gone from a server");
+  });
+
+  it("a refusal from before the deletion does not claim that data may be gone", async () => {
+    const user = userEvent.setup();
+    const failed = { ...RUNNING, state: "failed", failure_code: "host_hold", servers: [{ ...RUNNING.servers[0]!, state: "failed", failure_code: "host_hold" }] };
+    renderApp("/clients/c1", ME("clients.go_live"), serveRun({}, 0, { ...STATE(true), demo_purge: failed }).handler);
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    expect(await screen.findByRole("alert")).not.toHaveTextContent(/gone|removed/);
+  });
+
+  it.each([["is still on its way", "hang", "Reading the checks again…"], ["failed", "fail", "The checks could not be loaded"]])("reopened while the new read %s: the old passing checks do not allow Go live", async (_name, how, text) => {
+    const user = userEvent.setup();
+    let gets = 0;
+    renderApp("/clients/c1", ME("clients.go_live"), async (request, url) => {
+      if (url.pathname !== "/api/clients/c1/go-live/") return serve(true)(request, url);
+      gets += 1;
+      if (gets === 1) return Response.json(STATE(true));
+      return how === "hang" ? new Promise<Response>(() => {}) : apiError(500, "server_error");
+    });
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    await within(await screen.findByRole("dialog")).findByText("The client is active");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(await screen.findByRole("button", { name: "Go live" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await fillSignOff(user, dialog);
+    expect(await dialog.findByText(text)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Go live" })).toBeDisabled();
   });
 
   it("opened in the middle by another person, the end is told too", async () => {
