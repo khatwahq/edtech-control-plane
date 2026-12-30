@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -99,6 +99,26 @@ describe("Reports, CRM sales", () => {
     const sources = await card("Which source is worth it?");
     expect(sources.queryByRole("columnheader", { name: "Paid so far" })).toBeNull();
     expect(sources.getByText("What the clients paid needs the revenue permission.")).toBeVisible();
+  });
+
+  it.each([
+    ["en", "What do they want to buy?", "Table", "Most of them ask about Lifetime.", ["Lifetime", "Lifetime deal", "Monthly", "Yearly", "Monthly Gold", "Exams", "Not decided yet"]],
+    ["ar", "عايزين يشتروا إيه؟", "جدول", "أغلبهم بيسأل عن مدى الحياة.", ["مدى الحياة", "اشتراك مدى الحياة", "شهري", "سنوي", "Monthly Gold", "Exams", "لسه ما قررش"]],
+  ] as const)("says our own kinds of plan in the reader's language, and a package's own name as it was typed (%s)", async (language, title, asTable, most, names) => {
+    const packages = ["Lifetime", "Lifetime deal", "monthly", "Yearly", "Monthly Gold", "Exams", null].map((name, index) => ({ ...SALES_REPORT.packages[0]!, name, count: index === 0 ? 40 : 10 - index }));
+    const show = (shown: typeof packages) => renderApp("/reports/sales", { ...meWith("crm.view"), language }, (_request, url) =>
+      Response.json(url.pathname === "/api/reports/sales/" ? { ...SALES_REPORT, packages: shown } : { results: [], count: 0, next: null, previous: null }));
+    const wanted = async () => within(await screen.findByRole("region", { name: title }));
+    const plain = () => screen.getByRole("region", { name: title }).textContent!.replace(/[\u2066-\u2069]/g, "");
+    show(packages);
+    const all = await wanted();
+    expect(plain()).toContain(most);
+    await userEvent.click(all.getByRole("radio", { name: asTable }));
+    expect(all.getAllByRole("rowheader").map((cell) => cell.textContent)).toEqual(names);
+    cleanup();
+    show(packages.slice(0, 5)); // few enough for each to have its own line beside the ring
+    const legend = await wanted();
+    for (const name of names.slice(0, 5)) expect(legend.getByText(name)).toBeVisible();
   });
 
   it("names the questions that no lead has a field for", async () => {
