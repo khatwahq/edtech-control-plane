@@ -148,7 +148,7 @@ export const OUTCOME_TEXT: Record<string, string> = {
   held: "Held",
   no_show: "No show",
   rescheduled: "Rescheduled",
-  cancelled: "Cancelled",
+  cancelled: "Cancelled · state",
   call_back_later: "Call back later",
   interested: "Interested",
   not_interested: "Not interested",

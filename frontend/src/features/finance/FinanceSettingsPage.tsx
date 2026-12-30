@@ -164,8 +164,8 @@ function Theirs({ part, edit: { theirs } }: { part: Part; edit: Edit }) {
   const { settings } = theirs;
   const terms = settings.commission_terms;
   const NOW: Record<keyof Draft, [string, string]> = {
-    paymentDays: [tx("Due after"), tx("{n} days", { n: settings.payment_terms_days })],
-    overdueDays: [tx("Suggest stopping the service after"), tx("{n} days", { n: settings.overdue_proposal_days })],
+    paymentDays: [tx("Due after"), tx("{n} days · state", { n: settings.payment_terms_days })],
+    overdueDays: [tx("Suggest stopping the service after"), tx("{n} days · state", { n: settings.overdue_proposal_days })],
     footer: [tx("Invoice footer"), settings.invoice_footer || tx("Empty")],
     terms: [tx("Revenue share · section"), terms ? termsLine({ ...terms, rate_bp: terms.rate_bp ?? null, minimum_minor: terms.minimum_minor ?? null, bands: terms.bands ?? null }, terms.currency ?? "", text) : tx("No default share")],
     count: [tx("Students counted by"), settings.student_count_source ? tx(COUNT_SOURCE_TEXT[settings.student_count_source] ?? settings.student_count_source) : tx("Not chosen")],

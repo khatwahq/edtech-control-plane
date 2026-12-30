@@ -118,7 +118,7 @@ describe("Platform tab: certificate and last deploy", () => {
     expect(await screen.findByText("تجربة")).toBeVisible();
     expect(await screen.findByRole("button", { name: "انشر" })).toBeVisible();
     expect(document.body.textContent).not.toMatch(/Production|Staging|Deploy/);
-    const headings = [...screen.getByText("السيرفر", { selector: "div" }).parentElement!.children].map((item) => item.textContent).filter(Boolean);
+    const headings = [...(await screen.findByText("السيرفر", { selector: "div" })).parentElement!.children].map((item) => item.textContent).filter(Boolean);
     expect(new Set(headings).size).toBe(headings.length);
     expect(headings).toHaveLength(6);
   });

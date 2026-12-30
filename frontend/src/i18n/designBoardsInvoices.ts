@@ -115,7 +115,6 @@ export const INVOICES_AR: Record<string, string> = {
   "Choose the credit note or the adjustment that settles it.": "اختار الإشعار الدائن أو التسوية اللي سوّت الفرق.",
   "Difference settled.": "الفرق اتسوّى.",
   "Settled by": "اتسوّى بإيه",
-  "Loading…": "بيحمّل…",
   "Choose a document": "اختار مستند",
   "Leave it": "سيبه",
   "Leave the difference as it is": "سيب الفرق زي ما هو",

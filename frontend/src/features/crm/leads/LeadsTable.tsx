@@ -126,7 +126,7 @@ export function LeadsTable(props: LeadsTableProps) {
           <thead>
             <tr>
               {chosen && <th scope="col" className={cn(HEAD, "sticky start-0 z-[2] px-3")}><Checkbox checked={picked > 0 && picked === free.length ? true : picked ? "indeterminate" : false} disabled={!free.length} aria-label={tx("Select every lead on this page")} onCheckedChange={(on) => onChoose(free.map((row) => row.id), on === true)} /></th>}
-              <th scope="col" aria-sort={sorted("name")} className={cn(HEAD, "sticky z-[2] border-e", nameAt)}>{heading("Lead", "name")}</th>
+              <th scope="col" aria-sort={sorted("name")} className={cn(HEAD, "sticky z-[2] border-e", nameAt)}>{heading("Lead · section", "name")}</th>
               {cells.map((column) => <th key={column.id} scope="col" aria-sort={sorted(column.sort)} className={HEAD}>{heading(column.head, column.sort)}</th>)}
               <th scope="col" className={cn(HEAD, "sticky end-0 z-[2] border-s")}><span className="sr-only">{tx("Log action")}</span></th>
             </tr>

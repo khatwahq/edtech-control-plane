@@ -5,10 +5,11 @@ import { amountDigits } from "./format";
 
 /**
  * The words of the Khatwa AI screens: the boards' own English is the key and their Arabic the value (Screens 63 to 65).
- * Its own list, not BOARD_AR: these boards say some words differently from the Finance ones (Revenue, Margin, Remove).
+ * Its own list, not BOARD_AR. A phrase these boards say differently from the others has a key of its own ("Remove · control"),
+ * whose ending English does not show (src/i18n/oneArabic.test.ts).
  */
 export const AI_AR: Record<string, string> = {
-  "Clients": "العملاء", "Money": "الفلوس", "Providers": "المزودين",
+  "Clients": "العملاء", "Money": "الفلوس", "Providers": "المزوّدين",
   // clients
   "Active clients": "عملاء شغّالين", "all on Azure + Claude": "كلهم على Azure + Claude",
   "Minutes used": "الدقايق المستخدمة", "of {n} in pools this month": "من {n} في الأرصدة الشهر ده",
@@ -35,7 +36,7 @@ export const AI_AR: Record<string, string> = {
   "Request declined.": "الطلب اترفض.",
   "Clients: subscription, pool and usage": "العملاء: الاشتراك والرصيد والاستخدام", "Add client": "ضيف عميل",
   "Subscription": "الاشتراك", "Pool (min)": "الرصيد (دقيقة)", "Used this month": "المستخدم الشهر ده", "Renews": "التجديد", "Status": "الحالة",
-  "Teacher": "مدرس", "No plan yet": "مفيش اشتراك لسه", "Custom": "مخصص", "/ mo": "/ شهر", "day {n}": "يوم {n}",
+  "Teacher": "مدرّس", "No plan yet · control": "مفيش اشتراك لسه", "Custom": "مخصص", "/ mo": "/ شهر", "day {n}": "يوم {n}",
   "Already approved, price not invoiced yet": "اتوافق عليها، والسعر لسه ما نزلش في فاتورة",
   "Request pending": "طلب مستني", "Healthy": "سليم", "Running low": "الرصيد قرب يخلص", "Pool used up": "الرصيد خلص", "Suspended": "موقوف",
   "No client uses the AI Speaking Reviewer yet.": "مفيش عميل بيستخدم AI Speaking Reviewer لسه.",
@@ -49,15 +50,15 @@ export const AI_AR: Record<string, string> = {
   // packs
   "Extra-minute packs": "باقات الدقايق الزيادة", "Add pack": "ضيف باقة",
   "Each client has its own packs and prices. These are the packs the client sees in Request more minutes.": "كل عميل ليه باقاته وأسعاره. دي الباقات اللي العميل بيشوفها في طلب دقايق زيادة.",
-  "Minutes": "الدقايق", "Price (USD)": "السعر (دولار)", "Price in USD": "السعر بالدولار", "Edit": "عدّل", "Remove": "احذف", "Save pack": "احفظ الباقة",
+  "Minutes": "الدقايق", "Price (USD)": "السعر (دولار)", "Price in USD": "السعر بالدولار", "Edit": "عدّل", "Remove · control": "احذف", "Save pack": "احفظ الباقة",
   "Removing a pack asks you to confirm first. A request already sent keeps the pack and price the client saw.": "حذف الباقة بيطلب تأكيد الأول. الطلب اللي اتبعت قبل كده بيفضل بالباقة والسعر اللي العميل شافهم.",
   "This client has no packs yet.": "العميل ده ملوش باقات لسه.", "Pack saved.": "الباقة اتحفظت.", "Pack removed.": "الباقة اتحذفت.",
   "Remove this pack?": "تحذف الباقة دي؟", "{client} stops seeing the {n} min pack. The record of it stays.": "{client} مش هيشوف باقة الـ {n} دقيقة تاني. سجلها بيفضل موجود.",
-  "Keep it": "سيبها", "Remove pack": "احذف الباقة",
+  "Keep it · control": "سيبها زي ما هي", "Remove pack": "احذف الباقة",
   "Write whole minutes, above zero.": "اكتب دقايق صحيحة، أكبر من صفر.", "Write a price, like 30 or 30.50.": "اكتب سعر، زي 30 أو 30.50.",
   // money
-  "Revenue": "الإيراد", "Cost": "التكلفة", "Azure + Claude + DeepSeek + server": "Azure + Claude + DeepSeek + server", "Azure + Claude + DeepSeek + OpenAI + server": "Azure + Claude + DeepSeek + OpenAI + server",
-  "Gross profit": "إجمالي الربح", "after provider and server cost": "بعد تكلفة المزودين والسيرفر", "Margin": "الهامش",
+  "Revenue": "الإيرادات", "Cost": "التكلفة", "Azure + Claude + DeepSeek + server": "Azure + Claude + DeepSeek + server", "Azure + Claude + DeepSeek + OpenAI + server": "Azure + Claude + DeepSeek + OpenAI + server",
+  "Gross profit": "إجمالي الربح", "after provider and server cost": "بعد تكلفة المزوّدين والسيرفر", "Margin": "الهامش",
   "Cost vs revenue, per client": "التكلفة قصاد الإيراد، لكل عميل", "Server": "السيرفر", "Total": "الإجمالي",
   "Amounts are in USD. The Azure cost is our estimate, not its invoice. The server cost is split by minutes used. No exchange rate is applied.": "المبالغ بالدولار. تكلفة Azure تقديري، مش فاتورتها. تكلفة السيرفر بتتقسم حسب الدقايق المستخدمة. مفيش سعر صرف متحسب.",
   "Cost per assessment": "تكلفة التقييم الواحد", "per assessment": "للتقييم",
@@ -78,16 +79,16 @@ export const AI_AR: Record<string, string> = {
   "Info only. Below break-even, Azure + Claude costs less than running our own GPU. Nothing changes automatically; the move is decided on total minutes across all clients.": "معلومة بس. تحت نقطة التعادل، Azure + Claude أرخص من GPU بتاعنا. مفيش حاجة بتتغيّر تلقائيًا؛ النقل بيتقرر على إجمالي الدقايق لكل العملاء.",
   "Hidden for your role": "مخفي عن دورك", "Amounts need the AI costs permission.": "المبالغ محتاجة صلاحية تكاليف الـ AI.",
   // providers
-  "Owners only": "للمالكين بس", "Primary": "الأساسي", "Fallback": "احتياطي", "Not in use": "مش مستخدم",
+  "Owners only": "للمالكين بس", "Primary": "أساسي", "Fallback": "احتياطي", "Not in use": "مش مستخدم",
   "Connected": "متوصّل", "Not connected": "مش متوصّل", "Not set up": "مش متظبط",
-  "Used for": "بيتستخدم في", "Region": "المنطقة", "Service": "الخدمة", "Model": "الموديل", "API key": "مفتاح الـ API",
+  "Used for": "بيتستخدم في", "Region": "المنطقة", "Service": "الخدمة", "Model · control": "الموديل", "API key": "مفتاح الـ API",
   "Pronunciation scores": "درجات النطق", "Arabic feedback text": "نص التقييم بالعربي",
   "Set on the AI server": "متظبط على سيرفر الـ AI", "Not set on the AI server": "مش متظبط على سيرفر الـ AI",
   "The owner sets keys on the AI server. The panel never shows or stores them.": "الأونر بيظبط المفاتيح على سيرفر الـ AI. اللوحة مبتعرضهاش ومبتخزنهاش.",
   "Test connection": "اختبر الاتصال", "The connection works.": "الاتصال شغّال.", "The connection failed.": "الاتصال فشل.",
   "Monthly budget alert": "تنبيه ميزانية الشهر", "Save": "احفظ", "Budget saved.": "الميزانية اتحفظت.",
   "Write an amount, like 300, or leave it empty for no alert.": "اكتب مبلغ، زي 300، أو سيبه فاضي لو مش عايز تنبيه.",
-  "This month:": "الشهر ده:", "Over budget": "عدّى الميزانية", "some attempts have no split by provider": "فيه محاولات مش متقسّمة على المزودين",
+  "This month:": "الشهر ده:", "Over budget": "عدّى الميزانية", "some attempts have no split by provider": "فيه محاولات مش متقسّمة على المزوّدين",
   "the AI service does not report it yet": "خدمة الـ AI لسه مبتبعتهاش", "it could not be read now": "مقدرناش نقراها دلوقتي",
   "Set the provider's key on the AI server first.": "ظبّط مفتاح المزوّد على سيرفر الـ AI الأول.", "This page is out of date. Reload it and try again.": "الصفحة دي قديمة. حمّلها تاني وجرّب.",
   "Khatwa AI server": "سيرفر Khatwa AI", "Hosting": "الاستضافة", "Own separate VPS": "VPS مستقل", "Recordings": "التسجيلات", "Stored on this server": "متخزنة على السيرفر ده",
@@ -95,10 +96,10 @@ export const AI_AR: Record<string, string> = {
   "The panel warns you in the Inbox when this month cost at a provider passes its budget. It does not stop the service.": "اللوحة بتبلّغك في الوارد لما تكلفة الشهر عند مزوّد تعدّي ميزانيته. مبتوقّفش الخدمة.",
   "The service can add another provider later, for example our own GPU engine, without changing the LMS.": "الخدمة تقدر تضيف مزوّد تاني بعدين، زي محرك GPU بتاعنا، من غير ما نغيّر في الـ LMS.",
   // states
-  "Loading…": "بيحمّل…", "Try again": "جرّب تاني", "We could not load this.": "مقدرناش نحمّل ده.",
+  "Loading…": "بنحمّل…", "Try again": "جرّب تاني", "We could not load this.": "مقدرناش نحمّل ده.",
   "The panel is not connected to the AI service.": "اللوحة مش متوصّلة بخدمة الـ AI.",
   "Its address and admin key are set on the panel's server. Nothing here works until then.": "عنوان الخدمة ومفتاح الإدارة بيتظبطوا على سيرفر اللوحة. مفيش حاجة هنا هتشتغل قبل كده.",
-  "Not allowed for your role": "مش مسموح لدورك", "Close": "اقفل",
+  "Not allowed for your role": "مش متاح لدورك", "Close": "اقفل",
   // prosody
   "Pronunciation + rhythm and intonation (Prosody)": "النطق + الإيقاع والنغمة (Prosody)",
   "Off: pronunciation only": "مقفول: النطق بس", "On: rhythm and intonation too": "شغّال: ومعاه الإيقاع والنغمة",
@@ -147,8 +148,8 @@ export const AI_AR: Record<string, string> = {
   "It is saved as an expense of Khatwa AI too, so do not add it again in Expenses.": "بيتسجّل كمان كمصروف على Khatwa AI، فمتضيفوش تاني في المصروفات.",
   "Add this provider in Finance, Vendors first.": "ضيف المزوّد ده في المالية، المورّدين الأول.",
   "Vendor": "المورّد",
-  "Choose a vendor": "اختار مورّد",
-  "Choose a vendor.": "اختار مورّد.",
+  "Choose a vendor": "اختار المورّد",
+  "Choose a vendor.": "اختار المورّد.",
   "Paid on": "اتدفع يوم",
   "Amount paid": "المبلغ المدفوع",
   "Currency": "العملة", "Choose a currency.": "اختار العملة.", "Choose the currency of the amount you typed.": "اختار عملة المبلغ اللي كتبته.", "Loading": "بيحمّل", "Exchange rate ({currency} to EGP)": "سعر الصرف ({currency} بالجنيه)",
@@ -195,7 +196,7 @@ export const AI_AR: Record<string, string> = {
   "Nothing was changed.": "مفيش حاجة اتغيّرت.", "Saved for {name}.": "اتحفظ لـ {name}.",
   // the client platforms' keys
   "Client platform keys": "مفاتيح منصات العملاء", "New key": "مفتاح جديد", "Client of the keys": "عميل المفاتيح", "Key": "المفتاح", "Name": "الاسم", "Made on": "اتعمل يوم",
-  "Last used": "آخر استخدام", "Never": "لسه", "Working": "شغّال", "Revoked": "ملغي", "Revoke": "إلغاء المفتاح",
+  "Last used": "آخر استخدام", "Never": "ولا مرة", "Working": "شغّال", "Revoked": "ملغي", "Revoke": "الغي",
   "The client's platform needs one key to send recordings. It goes on the client's server and nowhere else.": "منصة العميل محتاجة مفتاح واحد عشان تبعت التسجيلات. بيتحط على سيرفر العميل بس.",
   "This client has no key yet, so its platform cannot send recordings.": "العميل ده لسه ملوش مفتاح، فمنصته مش هتقدر تبعت تسجيلات.",
   "To change a key without a stop: make a new one, put it on the client's server, check that it is used, then revoke the old one.": "عشان تغيّر مفتاح من غير توقف: اعمل واحد جديد، حطه على سيرفر العميل، اتأكد إنه بيُستخدم، وبعدها الغي القديم.",
@@ -232,7 +233,7 @@ export type Tx = (en: string, values?: Record<string, string | number>) => strin
 export function useAiText() {
   const { language, dir } = useT();
   const tx: Tx = (en, values = {}) =>
-    Object.entries(values).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), (language === "ar" ? AI_AR[en] ?? en : en).replace(/ · all$/, ""));
+    Object.entries(values).reduce((text, [key, value]) => text.replace(`{${key}}`, String(value)), (language === "ar" ? AI_AR[en] ?? en : en).replace(/ · (all|control)$/, ""));
   return { tx, language, dir };
 }
 

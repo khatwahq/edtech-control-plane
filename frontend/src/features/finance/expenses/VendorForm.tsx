@@ -98,7 +98,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const title = tx(vendor ? "Edit vendor" : "Add vendor");
   const dueDay = (
     <V2Field label={tx("Due day")} error={problem.due}>
-      <V2Select label={tx("Due day")} value={day} onValueChange={(next) => setDay(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...days, ...(day ? [{ value: NONE, label: tx("Not set") }] : [])]} />
+      <V2Select label={tx("Due day")} value={day} onValueChange={(next) => setDay(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...days, ...(day ? [{ value: NONE, label: tx("Not set · control") }] : [])]} />
     </V2Field>
   );
   const currencyField = (
@@ -127,7 +127,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
               {billing === "prepaid" ? <V2Field label={tx("Remind me")}><Soon block><V2Select disabled label={tx("Remind me")} value="low" onValueChange={() => {}} options={[{ value: "low", label: tx("When it runs low") }]} /></Soon></V2Field> : dueDay}
               {billing === "yearly" ? (
                 <V2Field label={tx("Due month")}>
-                  <V2Select label={tx("Due month")} value={month} onValueChange={(next) => setMonth(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...months, ...(month ? [{ value: NONE, label: tx("Not set") }] : [])]} />
+                  <V2Select label={tx("Due month")} value={month} onValueChange={(next) => setMonth(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...months, ...(month ? [{ value: NONE, label: tx("Not set · control") }] : [])]} />
                 </V2Field>
               ) : currencyField}
             </div>

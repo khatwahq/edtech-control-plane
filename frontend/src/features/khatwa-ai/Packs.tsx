@@ -51,7 +51,7 @@ export function Packs({ clients, manages: allowed }: { clients: AiClientRef[]; m
               <Cell><MoneyAmount money={pack.price} className="text-[14px] font-semibold text-t1" unitClassName="text-[11px] font-medium" /></Cell>
               <Cell className="justify-end gap-2">
                 <ManageButton allowed={manages} variant="ghost" onClick={() => setEditing(pack.id)}><Pencil aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Edit")}</ManageButton>
-                <ManageButton allowed={manages} variant="ghost" onClick={() => setRemoving(pack)}>{tx("Remove")}</ManageButton>
+                <ManageButton allowed={manages} variant="ghost" onClick={() => setRemoving(pack)}>{tx("Remove · control")}</ManageButton>
               </Cell>
             </Row>
           ))}
@@ -118,7 +118,7 @@ function RemovePack({ client, list, pack, onClose }: { client: AiClientRef; list
     <Modal open onClose={onClose} title={tx("Remove this pack?")} description={tx("{client} stops seeing the {n} min pack. The record of it stays.", { client: client.name, n: minutes(pack.duration_ms) })}>
       <Problem>{problem && tx(problem)}</Problem>
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" size="large" onClick={onClose}>{tx("Keep it")}</Button>
+        <Button variant="secondary" size="large" onClick={onClose}>{tx("Keep it · control")}</Button>
         <Button variant="dangerConfirm" size="large" loading={state.isLoading} onClick={() => void remove()}>{tx("Remove pack")}</Button>
       </div>
     </Modal>

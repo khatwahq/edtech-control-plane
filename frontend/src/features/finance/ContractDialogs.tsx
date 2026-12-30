@@ -259,7 +259,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
       </FieldPair>
       {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}
       <div className="flex flex-col items-start gap-1.5">
-        <span className="text-[12.5px] font-medium text-t2">{tx("Billing")}</span>
+        <span className="text-[12.5px] font-medium text-t2">{tx("Billing · section")}</span>
         <StatusBadge>{tx(BILLING_PERIOD_TEXT.month!)}</StatusBadge>
       </div>
       <Field label={tx("Signed on")} hint={tx("Leave empty if it is not signed yet.")} error={errorFor("signed_on")}>

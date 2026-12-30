@@ -2,7 +2,7 @@
 export const REVENUE_AR: Record<string, string> = {
   "Revenue per month": "الإيرادات كل شهر", "Per month": "كل شهر", "Cost": "التكلفة", "Margin · section": "الهامش", "nothing": "مفيش",
   "Several currencies": "أكتر من عملة", "No rate ({missing})": "مفيش سعر صرف ({missing})", "No {missing} to {currency} rate entered for this month": "مفيش سعر صرف من {missing} إلى {currency} للشهر ده", "The cost was converted with the month's rate": "التكلفة اتحوّلت بسعر صرف الشهر",
-  "Unassigned servers": "سيرفرات من غير عميل", "No provider": "من غير مزوّد", "Total revenue": "إجمالي الإيرادات", "Total cost": "إجمالي التكلفة",
+  "Unassigned servers": "سيرفرات من غير عميل", "No provider · section": "من غير مزوّد", "Total revenue": "إجمالي الإيرادات", "Total cost": "إجمالي التكلفة",
   "selected period": "الفترة المختارة", "Revenue, {span} ({currency})": "الإيرادات، {span} ({currency})", "Server cost, {span} ({currency})": "تكلفة السيرفرات، {span} ({currency})",
   "Revenue per month ({currency})": "الإيرادات كل شهر ({currency})", "Server cost per month by provider ({currency})": "تكلفة السيرفرات كل شهر حسب المزوّد ({currency})",
   "Revenue per client and month": "الإيرادات لكل عميل كل شهر", "Server cost per provider": "تكلفة السيرفرات لكل مزوّد", "No server cost in these months.": "مفيش تكلفة سيرفرات في الشهور دي.",

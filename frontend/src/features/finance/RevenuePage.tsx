@@ -137,7 +137,7 @@ function Dashboard({ data }: { data: Revenue }) {
         ))}
         {costs && currencies(costMonths).map((currency) => (
           <MoneyChart key={`c-${currency}`} title={tx("Server cost per month by provider ({currency})", { currency: unit(currency) })} currency={currency} months={data.months}
-            series={providers.filter((row) => row.total.some((one) => one.currency === currency)).map((row) => ({ label: row.provider || tx("No provider"), values: valuesIn(row.months, currency, data.months) }))} />
+            series={providers.filter((row) => row.total.some((one) => one.currency === currency)).map((row) => ({ label: row.provider || tx("No provider · section"), values: valuesIn(row.months, currency, data.months) }))} />
         ))}
       </div>
       <MonthsTable id="revenue-clients" title={tx("Revenue per client and month")}
@@ -150,7 +150,7 @@ function Dashboard({ data }: { data: Revenue }) {
       {costs && providers.length > 0 && (
         <MonthsTable id="revenue-providers" title={tx("Server cost per provider")} heads={[tx("Provider"), ...names, tx("Total")]}
           rows={providers.map((row) => ({
-            key: row.provider, name: row.provider || tx("No provider"), strong: data.months.length,
+            key: row.provider, name: row.provider || tx("No provider · section"), strong: data.months.length,
             cells: [...data.months.map((one) => <Amounts key={one} amounts={row.months.find((cell) => cell.month === one)?.amounts} />), <Amounts key="total" amounts={row.total} />],
           }))} />
       )}

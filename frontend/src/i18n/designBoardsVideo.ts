@@ -82,7 +82,7 @@ export const VIDEO_AR: Record<string, string> = {
   "Leave one of them with it in VStream, then press Create library again.": "سيب واحدة بس بالاسم ده في VStream، وبعدين دوس «اعمل المكتبة» تاني.",
   "As it should be": "مظبوط",
   "Different": "مختلف",
-  "Not reported": "مش معروف",
+  "Not reported · state": "مش معروف",
   "The test message was not sent either.": "كمان رسالة التجربة متبعتتش.",
   "VStream showed it protected and open only to the client's own sites.": "حسب رد VStream: محمية، ومفتوحة لمواقع العميل بس.",
   "VStream showed different protection settings: look at the list below.": "حسب رد VStream: إعدادات الحماية مختلفة. بُص على القايمة اللي تحت.",

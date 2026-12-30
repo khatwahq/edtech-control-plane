@@ -18,7 +18,7 @@ const KIND_TEXT: Record<Kind, string> = {
   invoice: "Invoice issued",
   void: "Invoice voided",
   credit_note: "Credit note",
-  payment: "Payment",
+  payment: "Payment · state",
   refund: "Refund",
   reversal: "Reversal",
 };

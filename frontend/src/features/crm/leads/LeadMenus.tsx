@@ -86,7 +86,7 @@ export function LeadColumnsMenu({ shown, onShown }: { shown: LeadColumn[]; onSho
       <PopoverContent align="end" sideOffset={6} className={PANEL} aria-label={tx("Columns")}>
         <Head title={tx("Columns")} note={`${shown.length + 1} ${tx("of · rule")} ${ALL_LEAD_COLUMNS.length + 1} ${tx("shown")}`} />
         <div className="flex flex-col">
-          <Row checked disabled name={tx("Lead")} />
+          <Row checked disabled name={tx("Lead · section")} />
           {LEAD_COLUMNS.map(({ id, head }) => <Row key={id} checked={shown.includes(id)} name={tx(head)} onToggle={() => onShown(ALL_LEAD_COLUMNS.filter((one) => (one === id ? !shown.includes(id) : shown.includes(one))))} />)}
         </div>
         <div className="border-t border-line pt-3"><Button type="button" variant="ghost" size="compact" onClick={() => onShown(ALL_LEAD_COLUMNS)}>{tx("Reset")}</Button></div>

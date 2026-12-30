@@ -66,7 +66,7 @@ export function LeadContact({ prospect, contacts, canWork }: { prospect: Prospec
   const { language } = useT();
   const { money } = useFinanceText();
   return (
-    <LeadCard title={tx("Contact")} end={canWork && <ProspectEditor prospect={prospect} />}>
+    <LeadCard title={tx("Contact · section")} end={canWork && <ProspectEditor prospect={prospect} />}>
       <dl aria-label={tx("Lead details")} className="m-0 flex flex-col">
         {(["phone", "whatsapp", "email"] as const).map((field) => {
           const masked = prospect.contacts[field];

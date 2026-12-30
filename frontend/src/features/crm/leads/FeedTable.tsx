@@ -17,7 +17,7 @@ import { FEED_KINDS, feedPeriod } from "./feedViews";
 import { actionLook, leadPath, stageLook } from "./leadLook";
 
 const COLS = "grid grid-cols-[66px_108px_minmax(0,1fr)_92px_104px_minmax(0,1.7fr)_214px] items-center gap-x-3 px-3.5";
-const HEADS = ["Who", "Lead", "Kind", "Result", "What was said", "Stage change"];
+const HEADS = ["Who", "Lead · section", "Kind", "Result", "What was said", "Stage change"];
 const ICON = { call: Phone, whatsapp: MessageCircle, meeting: Users, demo: Users, note: Pencil } as const;
 const DASH = <span className="text-[12px] text-t3">—</span>;
 
@@ -124,7 +124,7 @@ export function FeedTable({ feed, stages, dim }: { feed: Feed | undefined; stage
     <div className="overflow-x-auto px-1.5 pt-1.5 [scrollbar-width:thin]">
       <div role="table" aria-label={tx("Activity")} aria-busy={!feed} className={cn("min-w-[980px]", dim && "opacity-60")}>
         <div role="row" className={cn(COLS, "border-b border-line py-2.5 text-[12px] font-medium text-t3")}>
-          <span role="columnheader" aria-sort="descending" className="flex items-center gap-1 whitespace-nowrap font-semibold text-t2">{tx("When")}<ArrowDown aria-hidden="true" strokeWidth={1.75} className="size-[11px]" /></span>
+          <span role="columnheader" aria-sort="descending" className="flex items-center gap-1 whitespace-nowrap font-semibold text-t2">{tx("When · control")}<ArrowDown aria-hidden="true" strokeWidth={1.75} className="size-[11px]" /></span>
           {HEADS.map((name) => <span key={name} role="columnheader" className="whitespace-nowrap">{tx(name)}</span>)}
         </div>
         {!feed && <Skeleton aria-hidden className="my-1.5 h-80 rounded-lg" />}

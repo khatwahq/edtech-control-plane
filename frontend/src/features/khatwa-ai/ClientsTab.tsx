@@ -257,7 +257,7 @@ function ClientRow({ row, manages }: { row: AiClient; manages: boolean }) {
     <Row cols={CLIENT_COLS} className="min-h-[62px]">
       <Cell><ClientName>{row.client.name}</ClientName></Cell>
       <Cell className="flex-col !items-start gap-px">
-        <span className="text-[13.5px] text-t2 ar:text-[14px]">{tx(row.plan.kind === null ? "No plan yet" : row.plan.kind === "standard" ? "Teacher" : "Custom")}</span>
+        <span className="text-[13.5px] text-t2 ar:text-[14px]">{tx(row.plan.kind === null ? "No plan yet · control" : row.plan.kind === "standard" ? "Teacher" : "Custom")}</span>
         {row.plan.kind && <MoneyAmount money={row.plan.price} suffix={tx("/ mo")} className="text-[12px] text-t3" />}
       </Cell>
       <Cell><Mono className="text-[13px] text-t2">{row.limit_ms === null ? "—" : minutes(row.limit_ms)}</Mono></Cell>

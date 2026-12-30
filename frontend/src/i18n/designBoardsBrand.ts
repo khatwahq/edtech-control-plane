@@ -44,7 +44,7 @@ export const BRAND_AR: Record<string, string> = {
   "This is {name}'s brand as it is on the platform now. Change what you need, then review the change. The client's short name and the address its apps call stay as they are.": "ده براند {name} زي ما هو على المنصة دلوقتي. غيّر اللي محتاجه، وبعدين راجع التعديل. الرابط المختصر وعنوان اتصال التطبيقات مش بيتغيّروا من هنا.",
   "Review the change": "راجع التعديل", "Save and come back later": "احفظ وكمّل بعدين", "Stop editing": "الغِ التعديل", "Nothing changed yet.": "مفيش تعديلات لسه.", "1 change.": "تعديل واحد.", "{n} changes.": "تعديلات: {n}.",
   "Not saved yet.": "لسه ما اتحفظتش.", "New file": "ملف جديد", "Changed": "اتغيّر", "Removed": "اتشال", "What changes": "إيه اللي هيتغيّر", "Field": "الخانة", "After": "بعد التعديل", "(empty)": "(فاضية)",
-  "The current picture": "الصورة الحالية", "A new picture": "صورة جديدة", "Files on the platform ({n})": "الملفات على المنصة ({n})", 
+  "The current picture": "الصورة الحالية", "A new picture": "صورة جديدة", "Files on the platform ({n})": "الملفات على المنصة ({n})",
   "When you confirm, the panel sends this change to the platform. The platform checks it, and the panel merges it on its own once every check passes. You will be asked for a code from your authenticator app.": "لما تأكّد، اللوحة هتبعت التعديل للمنصة. المنصة بتفحصه، ولما كل الفحوصات تنجح اللوحة بتدمجه لوحدها. هيتطلب منك كود من تطبيق المصادقة.",
   "Confirm and send": "أكّد وابعت", "Back to editing": "ارجع للتعديل", "Pull request #{n}": "طلب الدمج رقم {n}", "Waiting for the platform's checks": "مستنيين فحوصات المنصة",
   "Sending the change to the platform": "بنبعت التعديل للمنصة", "Confirmed by {name}": "أكّده {name}", "Confirmed · brand": "اتأكّد", "Sent to the platform": "اتبعت للمنصة",

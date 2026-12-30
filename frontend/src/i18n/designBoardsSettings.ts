@@ -160,7 +160,6 @@ export const SETTINGS_AR: Record<string, string> = {
   "The person who asked no longer holds the permission to deliver features files.": "اللي طلب ما بقاش عنده صلاحية إرسال ملفات المزايا.",
   "The session the delivery was asked in has ended.": "الجلسة اللي اتطلب منها الإرسال انتهت.",
   "The delivery did not run in the panel's SSH worker.": "الإرسال ما اشتغلش من المكان المخصص له في اللوحة.",
-  "The server no longer exists.": "السيرفر ما بقاش موجود.",
   "The server's address is not a public address.": "عنوان السيرفر مش عنوان عام.",
   "The server has no SSH key for the panel.": "السيرفر مالوش مفتاح SSH للوحة.",
   "The server's one-time bootstrap key has expired.": "مفتاح أول دخول للسيرفر انتهت صلاحيته.",

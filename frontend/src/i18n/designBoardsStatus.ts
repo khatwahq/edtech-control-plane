@@ -33,7 +33,7 @@ export const STATUS_AR: Record<string, string> = {
   "Uptime": "نسبة التشغيل", "24 hours": "24 ساعة", "1 year": "سنة", "from the outside probe": "من الفحص اللي من برّه",
   "Inventory": "بيانات السيرفر", "Marked: the reported value differs by more than 10 %": "المتعلّم عليه: القيمة اللي السيرفر بيبلّغ بيها مختلفة بأكتر من 10 %",
   "Entered by staff; reported values compared": "دخّلها الفريق، وبنقارنها باللي السيرفر بيبلّغ بيه", "reported {value}": "بيبلّغ {value}",
-  "None (inventory)": "من غير عميل", "Plan and region": "الباقة والمنطقة", "Address · state": "العنوان", "Installed release": "الإصدار المتسطّب", "not recorded": "مش متسجّل",
+  "None (inventory)": "من غير عميل", "Plan and region": "الباقة والمنطقة", "Address · state": "العنوان", "not recorded": "مش متسجّل",
   "Host-key fingerprint": "بصمة مفتاح السيرفر", "Renewal": "التجديد", "Cost": "التكلفة", "{amount} a month": "{amount} في الشهر",
   "{amount} billed yearly ({monthly} a month)": "{amount} بتتدفع كل سنة ({monthly} في الشهر)",
   "Open alerts": "التنبيهات المفتوحة", "Worst first": "الأسوأ في الأول", "opened": "اتفتح", "acknowledged · state": "اتشاف", "No open alerts.": "مفيش تنبيهات مفتوحة.",

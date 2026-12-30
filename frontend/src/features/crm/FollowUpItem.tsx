@@ -38,7 +38,7 @@ export function FollowUpItem({ followUp, canWork, showLead, showAssignee, onLog 
   const [error, setError] = useState<unknown>(null);
   const open = !followUp.done_at && !followUp.cancelled_at;
   const { when, where, tone } = nextLook(followUp, language, tx);
-  const closed = followUp.cancelled_at ? "Cancelled" : followUp.done_at && cairoDayOf(followUp.done_at) <= followUp.due_on ? "Done on time" : "Done late";
+  const closed = followUp.cancelled_at ? "Cancelled · state" : followUp.done_at && cairoDayOf(followUp.done_at) <= followUp.due_on ? "Done on time" : "Done late";
   const Icon = open ? Clock : followUp.cancelled_at ? X : Check;
   const due = tone !== "text-t1";
   const kind = textOf(FOLLOWUP_KIND_TEXT, followUp.kind);

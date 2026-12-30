@@ -5,7 +5,7 @@ import type { RequestKind } from "./signerApi";
 
 export const KIND_LABELS: Record<RequestKind, string> = {
   sign: "Signing",
-  renewal: "Renewal",
+  renewal: "Renewal · state",
   rotation: "Key rotation",
   suspend: "Suspend",
   unsuspend: "Un-suspend",

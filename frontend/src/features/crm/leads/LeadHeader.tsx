@@ -47,7 +47,7 @@ export function LeadHeader({ prospect, options, contacts, canWork, canConvert, c
         className="[&_span.size-11]:rounded-full [&_span.size-11]:text-[13px]"
         meta={<>
           {prospect.brand_name && <span dir="auto" className="text-[13px] text-t2">{prospect.brand_name}</span>}
-          <StatusBadge>{tx(prospect.priority === "medium" ? "Medium" : PRIORITY[prospect.priority]?.text ?? prospect.priority)}</StatusBadge>
+          <StatusBadge>{tx(prospect.priority === "medium" ? "Medium · state" : PRIORITY[prospect.priority]?.text ?? prospect.priority)}</StatusBadge>
           {source && <StatusBadge>{tx(source)}</StatusBadge>}
           {prospect.subject && <StatusBadge className="max-w-full"><span dir="auto" className="truncate">{prospect.subject}</span></StatusBadge>}
         </>}

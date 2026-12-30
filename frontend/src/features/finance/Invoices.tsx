@@ -290,7 +290,7 @@ export function InvoiceDetail({ id, canManage, close }: { id: string; canManage:
               <Fact label={tx("Days billed")}><Day value={invoice.period_start} /> – <Day value={invoice.period_end} /></Fact>
               <Fact label={tx("Issued on")}><Day value={invoice.issued_on} /></Fact>
               <Fact label={tx("Due on")}><Day value={invoice.due_on} /></Fact>
-              <Fact label={tx("Payment terms")}>{invoice.payment_terms_days === null ? "—" : tx("{n} days", { n: invoice.payment_terms_days })}</Fact>
+              <Fact label={tx("Payment terms")}>{invoice.payment_terms_days === null ? "—" : tx("{n} days · state", { n: invoice.payment_terms_days })}</Fact>
               {invoice.status === "overdue" && <Fact label={tx("Days overdue")}>{invoice.days_overdue}</Fact>}
               {invoice.snapshot_sha256 && <Fact label={tx("Snapshot SHA-256")}><bdi dir="ltr">{`${short(invoice.snapshot_sha256)}…`}</bdi></Fact>}
               {invoice.status === "void" && (
@@ -664,7 +664,7 @@ function Sends({ invoice, recipients }: { invoice: Invoice; recipients: Recipien
       <h3 id="invoice-sends" className="m-0 text-[13px] font-semibold text-t1">{tx("Emails")}</h3>
       <Table aria-label={tx("Emails")} className={PHONE_TABLE}>
           <TableHeader>
-            <TableRow><TableHead>{tx("Sent at")}</TableHead><TableHead>{tx("Document")}</TableHead><TableHead>{tx("To")}</TableHead><TableHead>{tx("By")}</TableHead><TableHead>{tx("Result")}</TableHead></TableRow>
+            <TableRow><TableHead>{tx("Sent at")}</TableHead><TableHead>{tx("Document")}</TableHead><TableHead>{tx("To · section")}</TableHead><TableHead>{tx("By")}</TableHead><TableHead>{tx("Result")}</TableHead></TableRow>
           </TableHeader>
           <TableBody>
             {sends.map((send) => (
@@ -756,7 +756,7 @@ function SendDialog({ invoice, recipients }: { invoice: Invoice; recipients: { c
                     ...invoice.credit_notes.map((note) => ({ value: note.id, label: tx("Credit note {number}", { number: note.number }) })),
                   ]} />
               )}
-              <LabeledSelect required label={tx("To")} value={contact} onValueChange={setContact}
+              <LabeledSelect required label={tx("To · section")} value={contact} onValueChange={setContact}
                 hint={tx("The client's contacts that have an email address.")}
                 options={[{ value: "", label: tx("Choose a contact"), disabled: true }, ...list.map((row) => ({ value: row.id, label: recipientLabel(row) }))]}
         error={shown} />

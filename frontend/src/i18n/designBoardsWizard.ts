@@ -1,7 +1,7 @@
 /** The Arabic of the wizard (boards "Wizard", Screens 5 to 9 and 49), and of what the page says beside them. */
 export const WIZARD_AR: Record<string, string> = {
   "Client details": "بيانات العميل", "Name, owner and WhatsApp.": "الاسم وصاحب العميل وواتساب.", "Contract": "العقد", "Dates, plan and price.": "التواريخ والباقة والسعر.", "First payment": "أول دفعة", "What the client paid first.": "أول حاجة العميل دفعها.",
-  "Create server": "إنشاء السيرفر", "Provider, plan and address.": "المزوّد والباقة والعنوان.", "Server set up by Contabo": "Contabo بيجهّز السيرفر", "Contabo builds the server.": "Contabo بيبني السيرفر.", "Confirm the server": "تأكيد السيرفر", "The panel reads its fingerprint.": "اللوحة بتقرا بصمته.",
+  "Create server · section": "إنشاء السيرفر", "Provider, plan and address.": "المزوّد والباقة والعنوان.", "Server set up by Contabo": "Contabo بيجهّز السيرفر", "Contabo builds the server.": "Contabo بيبني السيرفر.", "Confirm the server": "تأكيد السيرفر", "The panel reads its fingerprint.": "اللوحة بتقرا بصمته.",
   "Domain & Cloudflare": "الدومين مع Cloudflare", "Connect the client domain.": "اربط دومين العميل.", "Team access · section": "دخول الفريق", "Company recovery key": "مفتاح طوارئ الشركة", "The company's spare key.": "نسخة المفتاح بتاعة الشركة.",
   "Prepare": "التجهيز", "The panel sets the server up.": "اللوحة بتجهّز السيرفر.", "Brand": "البراند", "Logo and colours.": "اللوجو والألوان.", "First deploy": "أول نشر", "Put the platform live.": "انشر المنصة.",
   "Confirm this is your server": "اتأكد إن ده سيرفرك", "Domain and Cloudflare": "الدومين مع Cloudflare", "Prepare the server": "جهّز السيرفر",

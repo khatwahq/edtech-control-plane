@@ -276,7 +276,7 @@ const FORMS: Record<string, Form> = {
     open: async (user, language, handler) => {
       renderApp("/catalogs", as(language, "servers.view", "servers.manage", "servers.costs"), handler);
       await user.click(await screen.findByRole("button", { name: /Cloud VPS 10$/ }));
-      await user.click(await screen.findByRole("menuitem", button(language, "Edit")));
+      await user.click(await screen.findByRole("menuitem", button(language, "Edit · section")));
       return screen.findByRole("dialog", button(language, "Edit plan"));
     },
     ready: async (user, form, language) => chooseOption(user, field(language, form, "Currency"), NAMES[language].USD),

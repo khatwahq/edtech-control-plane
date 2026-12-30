@@ -21,7 +21,7 @@ import { amountText, niceMax, paramsOf, percentText, serviceName } from "./helpe
 
 type Choice = "last6" | "this_year" | "last_year" | "custom" | "lifetime";
 const CHOICES: Choice[] = ["last6", "this_year", "last_year", "custom", "lifetime"];
-const LABEL: Record<Choice, string> = { last6: "Last 6 months", this_year: "This year", last_year: "Last year", custom: "Custom", lifetime: "Lifetime" };
+const LABEL: Record<Choice, string> = { last6: "Last 6 months", this_year: "This year", last_year: "Last year", custom: "Custom · control", lifetime: "Lifetime" };
 const COLS = "grid grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_70px_repeat(4,minmax(0,1fr))] gap-x-3";
 const COLS_UNTAGGED = "grid grid-cols-[minmax(0,1.2fr)_repeat(3,minmax(0,1fr))_70px_repeat(5,minmax(0,1fr))] gap-x-3";
 const GREY = "bg-[color-mix(in_srgb,var(--color-t3)_58%,var(--color-surface))]";
@@ -131,7 +131,7 @@ export function ProfitLossPage() {
   const range = first && last ? `${tx("{a} to {b}").replace("{a}", first.slice(0, 4) === last.slice(0, 4) ? formatMonthNameIn(first, language) : formatMonthIn(first, language)).replace("{b}", formatMonthIn(last, language))}.${last === monthNow ? ` ${tx("{month} is not finished yet.").replace("{month}", formatMonthLongIn(last, language))}` : ""}` : "";
   const percent = (bps: number | null) => (bps === null ? "—" : percentText(Math.round(bps / 100), language));
   const cols = untagged ? COLS_UNTAGGED : COLS;
-  const heads = ["Revenue", "Expenses", "Profit", "Margin", "LMS", "Khatwa AI", "VStream", ...(untagged ? ["No service"] : []), "Shared costs"];
+  const heads = ["Revenue", "Expenses", "Profit", "Margin · section", "LMS", "Khatwa AI", "VStream", ...(untagged ? ["No service"] : []), "Shared costs"];
   const cells = (row: ProfitFigures, strong?: boolean) => (
     <>
       <Num value={row.revenue_minor} strong={strong} /><Num value={row.expenses_minor} strong={strong} /><Num value={row.profit_minor} strong tone={row.profit_minor < 0 ? "bad" : undefined} />
