@@ -29,7 +29,7 @@ function detail(over: Partial<OnboardingDetail> = {}): OnboardingDetail {
   } as OnboardingDetail;
 }
 
-const summary = (d: OnboardingDetail) => ({ id: d.id, client: d.client, brand_done: d.brand_done, steps_done: d.steps_done, steps_total: d.steps_total, updated_at: d.updated_at, created_at: d.created_at });
+const summary = (d: OnboardingDetail) => ({ id: d.id, client: d.client, brand_done: d.brand_done, steps_done: d.steps_done, steps_total: d.steps_total, resume_step: d.resume_step, updated_at: d.updated_at, created_at: d.created_at });
 
 describe("the onboarding wizard (W-1)", () => {
   it("numbers and counts the steps as the API does: an optional one has no number", async () => {
@@ -59,7 +59,9 @@ describe("the onboarding wizard (W-1)", () => {
     });
     expect(await screen.findByText("Example Co")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Continue Example Co" })).toHaveAttribute("href", "/onboarding/o1");
-    expect(screen.getByRole("form", { name: "Start an onboarding" })).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Set up a new client" })).toBeInTheDocument();
+    expect(screen.getByText("2 of 12 steps")).toBeVisible();
+    expect(screen.getByText(/^Now at: Brand · last change/)).toBeVisible();
   });
 
   it("without clients.onboard the page is refused and nothing is asked", async () => {
@@ -127,6 +129,34 @@ describe("the onboarding wizard (W-1)", () => {
     expect(sent.at(-1)).toBe("brand v3 New Co");
   });
 
+  it("saves the typed text when the person leaves by the sidebar, and lets them go without it when it is refused", async () => {
+    const user = userEvent.setup();
+    let puts = 0;
+    const { router } = renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view"), wizard(detail(), checks(), (request, url) => {
+      if (request.method !== "PUT" || !url.pathname.endsWith("/brand/")) return undefined;
+      puts += 1;
+      return apiError(409, "stale_version");
+    }));
+    await user.type(await screen.findByRole("textbox", { name: "Brand name" }), " Two");
+    const closing = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true); // closing the tab asks first
+    await user.click(screen.getByRole("link", { name: "Clients" }));
+    expect(await screen.findByText(/Someone else changed this/)).toBeVisible();
+    expect(router.state.location.pathname).toBe("/onboarding/o1");
+    expect(puts).toBe(1);
+    await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/clients"));
+  });
+
+  it("says that the client is live once the first deploy is done", async () => {
+    const d = detail({ resume_step: "deploy" });
+    renderApp("/onboarding/o1", meWith("clients.onboard", "clients.view"), wizard({ ...d, steps: d.steps.map((step) => (step.key === "deploy" ? { ...step, state: "done" as const } : step)) }));
+    expect(await screen.findByText("The client's platform is live.")).toBeVisible();
+    expect(screen.getByText("Some steps are still open. They stay in the list beside this one.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open the client's page" })).toHaveAttribute("href", "/clients/c1");
+  });
+
   it("of several quick moves the last one is kept, on the version the first answer gave", async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
@@ -187,19 +217,48 @@ describe("the onboarding wizard (W-1)", () => {
     const name = await screen.findByLabelText("Brand name");
     await user.clear(name);
     await user.type(name, "Example Co Two");
-    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/Someone else changed this/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(requestsOf(fetch).filter((line) => line === "PUT /api/onboarding/o1/brand/")).toHaveLength(2));
   });
 
-  it("the finished step offers the download and shows the brand request switched off with its reason", async () => {
+  it("after someone else's save the form takes their fields, sends only this person's, and says where both changed one", async () => {
+    const first = detail();
+    let saved = { ...first, version: 4, brand: { ...first.brand, email: "other@example.test", name_primary: "Their Name" } };
+    let latest = first;
+    const user = userEvent.setup();
+    const bodies: { version: number; values: Record<string, string> }[] = [];
+    renderApp("/onboarding/o1", meWith("clients.onboard"), async (request, url) => {
+      if (url.pathname === "/api/onboarding/o1/brand/" && request.method === "PUT") {
+        const body = (await request.json()) as (typeof bodies)[number];
+        bodies.push(body);
+        if (body.version < 4) { latest = saved; return apiError(409, "stale_version", { version: 4, current: saved }); }
+        saved = { ...saved, version: 5, brand: { ...saved.brand, ...body.values } };
+        latest = saved;
+        return Response.json(saved);
+      }
+      return url.pathname === "/api/onboarding/o1/" ? Response.json(latest) : undefined;
+    });
+    const name = await screen.findByLabelText("Brand name");
+    await user.clear(name);
+    await user.type(name, "My Name");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Brand name: someone else saved “Their Name”. Saving again keeps yours.")).toBeVisible();
+    expect(screen.getByDisplayValue("other@example.test")).toBeVisible(); // a field this person did not touch
+    expect(name).toHaveValue("My Name");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved. You can leave and come back later.")).toBeVisible();
+    expect(bodies).toEqual([{ version: 3, values: { name_primary: "My Name" } }, { version: 4, values: { name_primary: "My Name" } }]);
+    expect(saved.brand.email).toBe("other@example.test");
+    expect(screen.queryByText(/someone else saved/)).toBeNull();
+  });
+
+  it("the finished step offers the download and says that the panel cannot send them itself", async () => {
     const d = detail({ brand_done: true, steps_done: 1 });
     renderApp("/onboarding/o1", meWith("clients.onboard"), (_request, url) => (url.pathname === "/api/onboarding/o1/" ? Response.json(d) : undefined));
     expect(await screen.findByRole("link", { name: "Download the brand files" })).toHaveAttribute("href", "/api/onboarding/o1/brand.zip");
-    const request = screen.getByRole("button", { name: "Create brand request" });
-    expect(request).toBeDisabled();
-    expect(screen.getByText(/Needs the owner's GitHub token/)).toBeInTheDocument();
+    expect(screen.getByText("The panel cannot send them to the platform by itself yet.")).toBeVisible();
   });
 
   it("an upload the server refuses shows its sentence under that file", async () => {

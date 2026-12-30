@@ -154,6 +154,33 @@ describe("editing a client's brand", () => {
     ]);
   });
 
+  it("a client's brand that someone else saved meanwhile is not put back to the old values", async () => {
+    let latest = edit();
+    const phones: unknown[] = [];
+    const user = userEvent.setup();
+    renderApp(BRAND_PAGE, BRAND_EDITOR, async (request, url) => {
+      if (request.method === "PUT" && url.pathname.endsWith("/brand/")) {
+        const body = (await request.json()) as { version: number; values: Record<string, string> };
+        phones.push(body);
+        if (phones.length === 1) {
+          latest = { ...latest, version: latest.version + 1, brand: { ...latest.brand, email: "other@example.test" } };
+          return apiError(409, "stale_version");
+        }
+        latest = { ...latest, version: latest.version + 1, brand: { ...latest.brand, ...body.values } };
+        return Response.json(latest);
+      }
+      return readEdit(request, url, latest);
+    });
+    const name = await screen.findByLabelText("Brand name");
+    await user.type(name, " Two");
+    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    expect(await screen.findByDisplayValue("other@example.test")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save and come back later" }));
+    expect(await screen.findByText("Saved. You can leave and come back later.")).toBeVisible();
+    expect(phones[1]).toEqual({ version: latest.version - 1, values: { name_primary: latest.brand.name_primary } });
+    expect(latest.brand.email).toBe("other@example.test");
+  });
+
   it("shows both header previews and the changes before sending the reviewed version", async () => {
     const user = userEvent.setup();
     const draft = edit();

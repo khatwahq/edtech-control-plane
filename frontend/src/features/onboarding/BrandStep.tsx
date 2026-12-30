@@ -1,18 +1,23 @@
-import { Check, ImageUp, Lock, Trash2 } from "lucide-react";
+import { ImageUp } from "lucide-react";
 import { type ChangeEvent, type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { useBlocker } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
-import { describeApiError } from "@/lib/api/errorMessages";
+import { useT } from "@/i18n";
 import type { ApiError } from "@/lib/api/errors";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { BrandPreview } from "./BrandPreview";
-import { type AssetSpec, BrandFields, ProblemCount } from "./BrandForm";
+import { type AssetSpec, BrandClashes, BrandFields, PictureRow, ProblemCount } from "./BrandForm";
+import { useBrandDraft } from "./brandDraft";
 import { focusFirstProblem } from "./brandFields";
+import { brandRefusal } from "./brandProblems";
 import {
   type AssetRole, type BrandField, type OnboardingDetail, assetUrl, brandZipUrl, useFinishBrandMutation,
   useRemoveAssetMutation, useSaveBrandMutation, useUploadAssetMutation,
 } from "./onboardingApi";
+import { Note } from "./setupParts";
 
 type Values = Record<BrandField, string>;
 
@@ -22,7 +27,10 @@ function AssetTile({ id, version, spec, asset, problem }: {
   const input = useRef<HTMLInputElement>(null);
   const [upload, uploading] = useUploadAssetMutation();
   const [remove, removing] = useRemoveAssetMutation();
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const [refusal, setRefusal] = useState<unknown>(null);
   const [bust, setBust] = useState(0); // a new picture bypasses the browser's cache of the old one
 
   async function pick(event: ChangeEvent<HTMLInputElement>) {
@@ -31,41 +39,27 @@ function AssetTile({ id, version, spec, asset, problem }: {
     if (!file) return;
     setRefusal(null);
     const result = await upload({ id, role: spec.role, file, version });
-    if ("error" in result && result.error) setRefusal(describeApiError(result.error));
+    if ("error" in result && result.error) setRefusal(result.error);
     else setBust((current) => current + 1);
   }
 
   async function clear() {
     setRefusal(null);
     const result = await remove({ id, role: spec.role, version });
-    if ("error" in result && result.error) setRefusal(describeApiError(result.error));
+    if ("error" in result && result.error) setRefusal(result.error);
     else setBust((current) => current + 1);
   }
 
+  const why = refusal ? brandRefusal(refusal, tx, language) : problem;
   return (
-    <div className="flex w-full flex-col gap-3 rounded-lg border p-4">
-      <div>
-        <p className="text-sm font-medium">{spec.label}{spec.required ? "" : " (optional)"}</p>
-        <p className="text-sm text-muted-foreground">{spec.hint}</p>
-      </div>
-      <div className="flex h-24 items-center justify-center rounded-md border border-dashed bg-gray-50">
-        {asset.present
-          ? <img src={`${assetUrl(id, spec.role)}?v=${bust}`} alt={`${spec.label} as uploaded`} className="max-h-20 max-w-full object-contain" />
-          : <span className="text-sm text-muted-foreground">Nothing uploaded yet</span>}
-      </div>
-      <input ref={input} type="file" className="sr-only" tabIndex={-1} aria-label={`${spec.label} file`} accept=".png,.jpg,.jpeg,.webp,.ico,.svg" onChange={(event) => void pick(event)} />
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" disabled={uploading.isLoading} className="space-x-2" onClick={() => input.current?.click()}>
-          <ImageUp className="h-4 w-4" aria-hidden="true" /><span>{asset.present ? "Replace" : "Upload"}</span>
-        </Button>
-        {asset.present && (
-          <Button type="button" variant="ghost" disabled={removing.isLoading} className="space-x-2" onClick={() => void clear()}>
-            <Trash2 className="h-4 w-4" aria-hidden="true" /><span>Remove</span>
-          </Button>
-        )}
-      </div>
-      <FormError message={refusal ?? problem} />
-    </div>
+    <PictureRow spec={spec} note={tx(spec.hint)} problem={why}
+      picture={asset.present ? <img src={`${assetUrl(id, spec.role)}?v=${bust}`} alt={fill("{name} as uploaded", { name: tx(spec.label) })} className="max-h-full max-w-full object-contain" /> : tx("No file yet")}>
+      <input ref={input} type="file" className="sr-only" tabIndex={-1} aria-label={fill("{name} file", { name: tx(spec.label) })} accept=".png,.jpg,.jpeg,.webp,.ico,.svg" onChange={(event) => void pick(event)} />
+      <Button type="button" variant="secondary" disabled={uploading.isLoading} onClick={() => input.current?.click()}>
+        <ImageUp aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{asset.present ? tx("Replace") : tx("Upload")}
+      </Button>
+      {asset.present && <Button type="button" variant="ghost" disabled={removing.isLoading} onClick={() => void clear()}>{tx("Remove")}</Button>}
+    </PictureRow>
   );
 }
 
@@ -83,12 +77,15 @@ export interface BrandDraft {
 }
 
 export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?: BrandDraft }) {
-  const [values, setValues] = useState<Values>(detail.brand as Values);
+  const form = useBrandDraft(detail as { version: number; brand: Values });
+  const { values, dirty } = form;
+  const tx = useBoardText();
+  const { language } = useT();
+  const kept = useRef<Values | null>(null); // what the last save sent: it needs no second one on the way out
   const [save, saving] = useSaveBrandMutation();
   const [finish, finishing] = useFinishBrandMutation();
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const dirty = (Object.keys(values) as BrandField[]).some((name) => values[name] !== detail.brand[name]);
   const done = Boolean(detail.brand_done);
   // a problem is shown for a field the person has not edited since the last save: a changed field is rechecked on save
   const problems: Record<string, string[] | undefined> = {};
@@ -98,24 +95,25 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
   const busy = saving.isLoading || finishing.isLoading;
   const problemCount = Object.keys(detail.problems).length;
 
-  const set = (name: BrandField) => (value: string) => { setNotice(null); setValues((current) => ({ ...current, [name]: value })); };
+  const set = (name: BrandField) => (value: string) => { setNotice(null); form.set(name, value); };
   const formRef = useRef<HTMLFormElement>(null);
 
   async function persist(): Promise<number | null> {
     setFailure(null);
-    const result = await save({ id: detail.id, version: Math.max(detail.version, draft?.version.current ?? 0), values });
+    const result = await save({ id: detail.id, version: Math.max(detail.version, draft?.version.current ?? 0), values: form.changes });
     if ("error" in result && result.error) {
-      const error = result.error as ApiError;
-      setFailure(error.code === "stale_version"
-        ? "Someone else changed this meanwhile. Reload the page to see their changes."
-        : describeApiError(error));
+      setFailure(brandRefusal(result.error, tx, language));
       return null;
     }
     if (draft) draft.version.current = result.data.version;
+    form.saved(result.data as { version: number; brand: Values }, values);
+    kept.current = values;
     return result.data.version;
   }
 
-  const leave = async () => !dirty || await persist() !== null;
+  // leaving by a link, the browser's back or the sidebar: what was typed is saved first; closing the tab asks
+  const unsaved = () => dirty && kept.current !== values;
+  const leave = async () => !unsaved() || await persist() !== null;
   const latest = useRef(leave);
   latest.current = leave;
   useEffect(() => {
@@ -125,10 +123,22 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
     return () => { slot.current = null; };
   }, [draft]);
 
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved() && currentLocation.pathname !== nextLocation.pathname);
+  const { state: blocked, proceed } = blocker;
+  useEffect(() => {
+    if (blocked === "blocked") void latest.current().then((saved) => { if (saved) proceed(); });
+  }, [blocked, proceed]);
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [dirty]);
+
   async function onSave(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    if (await persist() !== null) setNotice("Saved. You can leave and come back later.");
+    if (await persist() !== null) setNotice(tx("Saved. You can leave and come back later."));
   }
 
   async function onFinish() {
@@ -138,54 +148,45 @@ export function BrandStep({ detail, draft }: { detail: OnboardingDetail; draft?:
     const result = await finish({ id: detail.id, version });
     if ("error" in result && result.error) {
       const error = result.error as ApiError;
-      setFailure(error.code === "brand_has_problems"
-        ? "Some fields need a look before this step can be finished. They are marked below."
-        : describeApiError(error));
+      setFailure(brandRefusal(error, tx, language));
       if (error.code === "brand_has_problems") focusFirstProblem(formRef.current, detail.problems);
       return;
     }
-    setNotice("Brand step finished.");
+    setNotice(tx("Brand step finished."));
   }
 
   return (
-    <form ref={formRef} onSubmit={(event) => void onSave(event)} aria-label="Brand" className="grid gap-6 lg:grid-cols-3">
-      <div className="min-w-0 space-y-6 lg:col-span-2">
+    <form ref={formRef} onSubmit={(event) => void onSave(event)} aria-label={tx("Brand")} className="grid min-w-0 gap-5 min-[1280px]:grid-cols-[minmax(0,1fr)_264px]">
+      <div className="flex min-w-0 flex-col gap-5">
         {done && !dirty && (
-          <div role="status" className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm">
-            <Check className="mt-0.5 h-5 w-5 shrink-0 text-green-600" aria-hidden="true" />
-            <div className="space-y-3">
-              <p className="font-medium">The Brand step is finished.</p>
-              <p>The files are ready for the platform. Download them now; sending them to the platform is the next piece of work.</p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button asChild><a href={brandZipUrl(detail.id)}>Download the brand files</a></Button>
-                <Button type="button" variant="outline" disabled aria-describedby="brand-request-reason" className="space-x-2">
-                  <Lock className="h-4 w-4" aria-hidden="true" /><span>Create brand request</span>
-                </Button>
-              </div>
-              <p id="brand-request-reason" className="text-muted-foreground">
-                {detail.brand_request.reason || "Ready."}
-              </p>
+          <Note tone="ok" role="status" title={tx("The Brand step is finished.")}>
+            <div className="flex flex-col items-start gap-2.5">
+              <span>{tx("The files are ready for the platform. Download them here.")}</span>
+              <Button asChild variant="secondary"><a href={brandZipUrl(detail.id)}>{tx("Download the brand files")}</a></Button>
+              {!detail.brand_request.enabled && <span className="text-[12.5px] text-t3">{tx("The panel cannot send them to the platform by itself yet.")}</span>}
             </div>
-          </div>
+          </Note>
         )}
 
         <BrandFields values={values} problems={problems} onChange={set} assetTile={(spec, problem) => (
           <AssetTile id={detail.id} version={detail.version} spec={spec} asset={detail.assets[spec.role]} problem={problem} />
         )} />
 
-        <div className="sticky bottom-0 z-10 -mx-1 space-y-2 border-t bg-white/95 px-1 py-4 backdrop-blur">
-          {failure && <FormError message={failure} />}
+        <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-line bg-surface py-3.5">
+          <FormError message={failure} />
+          <BrandClashes clashes={form.clashes} />
           {!failure && <ProblemCount count={problemCount} onShow={() => focusFirstProblem(formRef.current, detail.problems)} />}
-          {notice && !failure && <p role="status" className="text-sm text-green-700">{notice}</p>}
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" disabled={busy} onClick={() => void onFinish()}>Finish this step</Button>
-            <Button type="submit" variant="outline" disabled={busy || !dirty}>Save and come back later</Button>
-            {dirty && <span className="text-sm text-muted-foreground">You have changes that are not saved.</span>}
+          {notice && !failure && <p role="status" className="m-0 text-[13px] text-ok-text">{notice}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" disabled={busy} onClick={() => void onFinish()}>{tx("Finish this step")}</Button>
+            <Button type="submit" variant="secondary" disabled={busy || !dirty}>{tx("Save")}</Button>
+            {blocked === "blocked" && failure && !busy && <Button type="button" variant="ghost" onClick={proceed}>{tx("Leave without saving")}</Button>}
+            {dirty && <span className="text-[12.5px] text-t3">{tx("You have changes that are not saved.")}</span>}
           </div>
         </div>
       </div>
 
-      <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+      <aside className="min-w-0 min-[1280px]:sticky min-[1280px]:top-4 min-[1280px]:self-start">
         <BrandPreview primary={values.color_primary} accent={values.color_accent} namePrimary={values.name_primary} nameAccent={values.name_accent}
           fontDisplay={values.font_display} surfaces={detail.preview} logoUrl={detail.assets.logo.present ? assetUrl(detail.id, "logo") : null} />
       </aside>
