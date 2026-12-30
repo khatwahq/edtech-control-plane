@@ -292,7 +292,7 @@ describe("Prepare server: the app folder, after the setup", () => {
 
   it("shows the step while it runs", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "app", stages: [started] }) })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "app", stages: [started] }) })));
     const dialog = await openPrepare(user);
     expect(dialog.getByText(/^Creating the deploy user and the app folder/)).toBeVisible();
     expect(dialog.getByText(/Platform setup/)).toHaveTextContent("✓");
@@ -302,7 +302,7 @@ describe("Prepare server: the app folder, after the setup", () => {
 
   it("never says it was done for an older release that has no such step", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "closing" }) })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "closing" }) })));
     const dialog = await openPrepare(user);
     expect(dialog.getByText(/Platform setup/)).toHaveTextContent("✓");
     expect(dialog.queryByText(/Deploy user and app folder/)).toBeNull();
@@ -312,7 +312,7 @@ describe("Prepare server: the app folder, after the setup", () => {
     const user = userEvent.setup();
     const reason = "uid 1000 is taken by ubuntu";
     const stage = { ...started, exit_status: 1, summary: { status: "failed", exit_code: 1, changed: 0, reason }, log: "server-app: stopped" };
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "failed", failure_code: "app_failed", stages: [stage] }) })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "failed", failure_code: "app_failed", stages: [stage] }) })));
     const dialog = await openPrepare(user);
     expect(dialog.getByText(PREPARE_FAILURE_TEXT.app_failed!)).toBeVisible();
     expect(dialog.getByText(reason)).toBeVisible();
