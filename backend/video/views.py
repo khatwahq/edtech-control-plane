@@ -1,0 +1,182 @@
+"""The video billing API (``video.services`` has the rules). While ``VIDEO_BILLING_ENABLED`` is off every route answers
+404 to whoever is signed in, and 401 to anyone else, as every route of the panel does.
+
+| Route (under ``/api/video/``) | Method | Needs |
+| --- | --- | --- |
+| ``clients/``, ``clients/<id>/`` | GET | ``video.view`` |
+| ``clients/<id>/library/`` | PUT, DELETE (``?version=``) | ``video.manage``, step-up ``video.client`` |
+| ``clients/<id>/plan/`` | POST a new version | ``video.manage``, step-up ``video.client`` |
+| ``rates/`` | GET | ``video.costs`` |
+| ``rates/`` | POST a new version | ``video.costs`` and an Owner, step-up ``video.rates`` |
+
+Money is whole millionths of a US dollar (``*_micro``), sizes are bytes. A markup or a package price is null for a
+reader with neither ``video.costs`` nor ``video.manage``; ``may_see_prices`` says so.
+"""
+
+from __future__ import annotations
+
+from rest_framework import exceptions, status
+from rest_framework.permissions import BasePermission, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from rbac import services as rbac
+
+from . import services
+from .exceptions import Invalid
+from .models import COSTS, VIEW, VideoRate
+from .serializers import LibrarySerializer, PlanSerializer, RateSerializer
+
+MONEY = {"currency": "USD", "exponent": 6}
+RATE_FIELDS = (
+    "storage_gb_month_micro",
+    "delivery_gb_basic_micro",
+    "delivery_gb_enterprise_micro",
+    "gpu_hour_micro",
+    "account_minimum_month_micro",
+    "free_gpu_minutes_month",
+)
+
+
+class _SwitchedOn(BasePermission):
+    def has_permission(self, request, view):
+        if not services.enabled():
+            raise exceptions.NotFound
+        return True
+
+
+class _HoldsReader(BasePermission):
+    def has_permission(self, request, view):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            return True  # a write: the view's first call decides, and audits a refusal
+        return view.read_key in rbac.effective_permissions(request.user)
+
+
+class _View(APIView):
+    read_key = VIEW
+
+    def get_permissions(self):
+        return [IsAuthenticated(), _SwitchedOn(), _HoldsReader()]
+
+
+def _valid(serializer_class, request) -> tuple[dict, int | None]:
+    serializer = serializer_class(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    values = dict(serializer.validated_data)
+    return values, values.pop("version", None)
+
+
+def _query_version(request) -> int | None:
+    value = request.query_params.get("version")
+    if value is None:
+        return None
+    if not (value.isascii() and value.isdigit() and len(value) <= 9):
+        raise Invalid("The version is a whole number.", "invalid_version")
+    return int(value)
+
+
+def _plan(row, prices: bool) -> dict | None:
+    if row is None:
+        return None
+    return {
+        "id": str(row.pk),
+        "version": row.version,
+        "mode": row.mode,
+        "markup_bp": row.markup_bp if prices else None,
+        "package_price_micro": row.package_price_micro if prices else None,
+        "storage_limit_bytes": row.storage_limit_bytes,
+        "delivery_limit_bytes": row.delivery_limit_bytes,
+        "drm_tier": row.drm_tier,
+        "gpu_allowed": row.gpu_allowed,
+        "starts_on": row.starts_on,
+        "created_at": row.created_at,
+    }
+
+
+def _line(line: services.Line, prices: bool) -> dict:
+    library = line.library
+    return {
+        "client": {"id": str(line.client.pk), "name": line.client.name, "slug": line.client.slug},
+        "library": {"id": str(library.library_uuid), "linked_at": library.created_at} if library else None,
+        "plan": _plan(line.plan, prices),
+    }
+
+
+def _detail(request, found: services.Detail) -> dict:
+    prices = services.may_see_prices(request.user)
+    return {
+        **MONEY,
+        "may_see_prices": prices,
+        **_line(found, prices),
+        "library_version": found.library_version,
+        "plan_version": found.plans[0].version if found.plans else 0,
+        "plan_history": [_plan(row, prices) for row in found.plans],
+    }
+
+
+class ClientListView(_View):
+    def get(self, request):
+        prices = services.may_see_prices(request.user)
+        results = [_line(line, prices) for line in services.overview(request.user)]
+        return Response({**MONEY, "may_see_prices": prices, "results": results})
+
+
+class ClientView(_View):
+    def get(self, request, pk):
+        return Response(_detail(request, services.detail(request.user, pk)))
+
+
+class ClientLibraryView(_View):
+    def put(self, request, pk):
+        services.may_link(request.user, request=request._request)
+        values, version = _valid(LibrarySerializer, request)
+        found = services.link_library(request.user, pk, version=version, request=request._request, **values)
+        return Response(_detail(request, found), status=status.HTTP_201_CREATED)
+
+    def delete(self, request, pk):
+        services.may_unlink(request.user, request=request._request)
+        version = _query_version(request)
+        found = services.unlink_library(request.user, pk, version=version, request=request._request)
+        return Response(_detail(request, found))
+
+
+class ClientPlanView(_View):
+    def post(self, request, pk):
+        services.may_set_plan(request.user, request=request._request)
+        values, version = _valid(PlanSerializer, request)
+        found = services.set_plan(request.user, pk, values=values, version=version, request=request._request)
+        return Response(_detail(request, found), status=status.HTTP_201_CREATED)
+
+
+def _rate(row: VideoRate | None) -> dict | None:
+    if row is None:
+        return None
+    return {
+        "id": str(row.pk),
+        "version": row.version,
+        **{name: getattr(row, name) for name in RATE_FIELDS},
+        "starts_on": row.starts_on,
+        "created_at": row.created_at,
+    }
+
+
+def _rates(current, rows) -> dict:
+    return {
+        **MONEY,
+        "version": rows[0].version if rows else 0,
+        "current": _rate(current),
+        "history": [_rate(row) for row in rows],
+    }
+
+
+class RatesView(_View):
+    read_key = COSTS
+
+    def get(self, request):
+        return Response(_rates(*services.rates(request.user)))
+
+    def post(self, request):
+        services.may_change_rates(request.user, request=request._request)
+        values, version = _valid(RateSerializer, request)
+        found = services.set_rates(request.user, values=values, version=version, request=request._request)
+        return Response(_rates(*found), status=status.HTTP_201_CREATED)
