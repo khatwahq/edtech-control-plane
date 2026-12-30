@@ -1,5 +1,6 @@
 """Every action on every lead (docs/design/crm.md §12, Screen 73): the feed, and what each seller did today and this
-week. Read only, on the caller's scoped querysets: under ``own``, the actions on the leads assigned to them.
+week. Read only, on the caller's scoped querysets: under ``own``, the actions on the leads assigned to them. The feed's
+query is here alone (``listed``), read by its page and by its file (``services.activity_as_listed``).
 
 An **action** is what a person logged (``PEOPLE_KINDS``). A stage it moved the lead to is on the action itself; a move
 without an action (the board, a bulk move) is listed only when its own kind is asked for.
@@ -13,10 +14,25 @@ from datetime import date, datetime, time, timedelta
 
 from django.db.models import Count, Q
 from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
 
 from accounts.models import StaffUser
+from core.periods import parse_period
+from core.querysets import ALL
+from rbac import services as rbac
 
-from .models import CONTACT_KINDS, OVERDUE, PEOPLE_KINDS, FollowUp, ProspectActivity, status_filter
+from .models import (
+    CONTACT_KINDS,
+    OUTCOMES,
+    OVERDUE,
+    PEOPLE_KINDS,
+    ActivityKind,
+    FollowUp,
+    ProspectActivity,
+    status_filter,
+)
+from .services import reader_key
 
 # a call that reached the lead: every result but these
 NOT_REACHED = ("no_answer", "busy", "wrong_number")
@@ -56,6 +72,39 @@ def actions(user, key: str, *, author=None, kind="", outcome="", stage="", perio
             rows = rows.filter(occurred_at__gte=midnight(period.first))
         rows = rows.filter(occurred_at__lt=midnight(period.last + timedelta(days=1)))
     return rows.order_by("-occurred_at", "-created_at", "-id")
+
+
+def _seller(user, value: str):
+    """A seller's id from the query: ``me``, or anyone's for a reader at scope ``all`` (as the list's ``assignee``)."""
+    if value == "me":
+        return user.pk
+    if rbac.effective_permissions(user).get(reader_key(user)) != ALL:
+        raise ValidationError({"seller": ["Only 'me' at your scope."]})
+    try:
+        return serializers.UUIDField().to_internal_value(value)
+    except serializers.ValidationError:
+        raise ValidationError({"seller": ["'me' or a staff user's id."]}) from None
+
+
+def _one_of(params, name: str, allowed) -> str:
+    value = params.get(name, "")
+    if value and value not in allowed:
+        raise ValidationError({name: [f"One of {', '.join(sorted(allowed))}."]})
+    return value
+
+
+def listed(user, params):
+    """The feed ``user`` gets for ``params`` (a mapping of strings, as in a URL), whole: the caller takes a page or a
+    limit. A bad filter is a ``ValidationError``."""
+    return actions(
+        user,
+        reader_key(user),
+        author=_seller(user, params["seller"]) if params.get("seller") else None,
+        kind=_one_of(params, "kind", ActivityKind.values),
+        outcome=_one_of(params, "outcome", {word for words in OUTCOMES.values() for word in words}),
+        stage=params.get("stage", ""),
+        period=parse_period(params),
+    )
 
 
 def day_counts(rows, page) -> list[dict]:
