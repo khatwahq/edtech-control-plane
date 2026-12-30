@@ -466,18 +466,6 @@
   "text-white": 1,
   "text-yellow-500": 1
  },
- "features/finance/FinanceSettingsPage.tsx": {
-  "bg-white": 1,
-  "border-gray-100": 1,
-  "text-foreground": 1,
-  "text-gray-600": 1,
-  "text-gray-800": 1,
-  "text-muted-foreground": 8
- },
- "features/finance/FxRatesPage.tsx": {
-  "text-gray-600": 1,
-  "text-muted-foreground": 4
- },
  "features/finance/MoneyChart.tsx": {
   "bg-white": 1,
   "text-gray-800": 1
@@ -499,11 +487,6 @@
   "text-white": 1
  },
  "features/finance/ServerTabs.tsx": {
-  "text-muted-foreground": 3
- },
- "features/finance/Terms.tsx": {
-  "border-gray-200": 1,
-  "text-foreground": 1,
   "text-muted-foreground": 3
  },
  "features/finance/Transactions.tsx": {
