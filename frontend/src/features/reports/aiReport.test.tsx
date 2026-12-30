@@ -21,13 +21,28 @@ describe("Reports, Khatwa AI", () => {
     expect(await kpi("Minutes used")).toHaveTextContent(/9,840.*18%vs November/);
     expect(await kpi("Students who used it")).toHaveTextContent("92027% of the active ones at its clients, in 30 days");
     expect(await kpi("Our margin")).toHaveTextContent("73%$693 of $950");
-    expect(screen.getByText("3 clients on Khatwa AI, 3 sent its numbers this week.")).toBeVisible();
+    expect(screen.getByText("3 clients on Khatwa AI, 3 sent their numbers this week.")).toBeVisible();
   });
 
   const inLanguage = (language: "en" | "ar", changes: Partial<AiReport>) => renderApp("/reports/khatwa-ai", { ...meWith(...MAY), language }, (_request, url) =>
     Response.json(url.pathname === "/api/reports/khatwa-ai/" ? { ...AI_REPORT, ...changes } : { results: [], count: 0, next: null, previous: null }));
   const plain = () => document.body.textContent!.replace(/[\u2066-\u2069]/g, "");
   const ONE = { id: "c1", name: "Sample Client 01" };
+
+  it.each([
+    [0, 12, "12 عميل على Khatwa AI، ومحدش بعت أرقامه الأسبوع ده.", "كل الأرصدة"],
+    [1, 1, "عميل واحد على Khatwa AI، وبعت أرقامه الأسبوع ده.", null],
+    [1, 12, "12 عميل على Khatwa AI، منهم واحد بعت أرقامه الأسبوع ده.", "Client 0 "],
+    [2, 12, "12 عميل على Khatwa AI، منهم اتنين بعتوا أرقامهم الأسبوع ده.", "اتنين هيخلصوا قبل ما يتجددوا."],
+    [3, 12, "12 عميل على Khatwa AI، منهم 3 بعتوا أرقامهم الأسبوع ده.", "3 هيخلصوا قبل ما يتجددوا."],
+    [11, 12, "12 عميل على Khatwa AI، منهم 11 بعتوا أرقامهم الأسبوع ده.", "11 هيخلصوا قبل ما يتجددوا."],
+  ])("counts in Arabic: %i of %i", async (n, subscribed, source, ending) => {
+    const [soon, lasts] = [AI_REPORT.minutes_left.clients![0]!, AI_REPORT.minutes_left.clients![1]!];
+    const clients = Array.from({ length: 12 }, (_, index) => ({ ...(index < n ? soon : lasts), client: { id: `k${index}`, name: `Client ${index}` } }));
+    inLanguage("ar", { subscribed, measured: n, minutes_left: { why: null, clients } });
+    await screen.findByText(/الأسبوع ده/);
+    for (const text of [source, ending]) if (text) expect(plain()).toContain(text);
+  });
 
   it.each([
     ["en", 1, "Compares the one client that was live in both periods"], ["en", 2, "Compares 2 clients that were live in both periods"], ["en", 11, "Compares 11 clients that were live in both periods"],

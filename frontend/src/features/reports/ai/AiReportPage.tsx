@@ -11,7 +11,7 @@ import { ReportEmpty } from "../kit/ReportStates";
 import { UnknownCard } from "../kit/UnknownCard";
 import { type AiReport, useGetAiReportQuery } from "../reportsApi";
 import { useReportFilters } from "../useReportFilters";
-import { againstText, CLIENTS, counted, countText, percentOf, sinceText } from "../words";
+import { againstText, CLIENTS, counted, countText, numberWord, percentOf, sinceText } from "../words";
 import { CostCard, DaysCard, LeftCard, ScoreCard } from "./AiCards";
 import { AiClientsCard } from "./AiClientsCard";
 import { UNKNOWN, whyText } from "./words";
@@ -41,7 +41,7 @@ export function AiReportPage() {
     <ReportShell current="khatwa-ai" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.measured < data.subscribed}
       asked={data?.client} moneyCounts
       source={data && (data.client ? fill("Platform numbers: {name} only.", { name: data.client.name }) + sinceText(data.client, language, fill)
-        : fill("{clients} on Khatwa AI, {n} sent its numbers this week.", { clients: counted(data.subscribed, language, CLIENTS), n: data.measured }))}>
+        : fill(data.measured === 0 ? "{clients} on Khatwa AI, none sent its numbers this week." : data.subscribed === 1 ? "{clients} on Khatwa AI, and it sent its numbers this week." : data.measured === 1 ? "{clients} on Khatwa AI, one sent its numbers this week." : "{clients} on Khatwa AI, {n} sent their numbers this week.", { clients: counted(data.subscribed, language, CLIENTS), n: numberWord(data.measured, language) }))}>
       <ReportBody query={query} filters={filters}>
         {(report) => isEmpty(report) ? (
           <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No live client uses Khatwa AI")} text={fill(whyEmpty)} />

@@ -9,6 +9,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import type { OverviewReport } from "../reportsApi";
+import { unbroken } from "../kit/unbroken";
 import { attentionText, weekLines } from "./sentences";
 
 const UNSEEN = { money: "late invoices", client_health: "client health", backups: "backups" } as const;
@@ -29,8 +30,8 @@ export function AttentionCard({ report, query }: { report: OverviewReport; query
             <li key={row.key} className="flex min-h-[60px] items-center gap-2.5 border-t border-line py-2">
               <span aria-hidden="true" className={cn("size-2 flex-none rounded-full", row.tone === "bad" ? "bg-bad-fill" : "bg-warning")} />
               <div className="flex min-w-0 flex-1 flex-col gap-px">
-                <span className="text-[13.5px] font-semibold leading-[1.55] text-t1">{row.title}</span>
-                <span className="text-[12.5px] leading-[1.55] text-t3">{row.detail}</span>
+                <span className="text-[13.5px] font-semibold leading-[1.55] text-t1">{unbroken(row.title)}</span>
+                <span className="text-[12.5px] leading-[1.55] text-t3">{unbroken(row.detail)}</span>
               </div>
               <Button asChild variant="secondary" size="compact" className="flex-none"><Link to={row.to} aria-label={`${fill("Open · report")}: ${row.title}`}>{fill("Open · report")}</Link></Button>
             </li>

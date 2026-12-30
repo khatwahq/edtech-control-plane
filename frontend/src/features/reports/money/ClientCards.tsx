@@ -11,7 +11,7 @@ import { Meters } from "../kit/Meters";
 import { CardNote, ReportCard } from "../kit/ReportCard";
 import { ReportTable } from "../kit/ReportTable";
 import type { MoneyReport } from "../reportsApi";
-import { CLIENTS, counted, countText, DAYS, INVOICES, percentOf } from "../words";
+import { CLIENTS, counted, countText, DAYS, numberWord, percentOf } from "../words";
 
 const SHOWN = 6;
 const HALF = 5000; // basis points
@@ -22,13 +22,18 @@ export function ForecastCard() {
   return <ReportCard title={fill("What should come in over the next 3 months?")} chart={<CardNote>{fill("Not possible yet: the panel does not record the instalments a client still has to pay. When it does, they add up here.")}</CardNote>} />;
 }
 
+const UNPAID: Parameters<typeof counted>[2] = {
+  en: ["invoice not fully paid yet, so not in this.", "invoices not fully paid yet, so not in this."],
+  ar: ["فاتورة واحدة لسه ما اتدفعتش كلها، فمش محسوبة هنا.", "فاتورتين لسه ما اتدفعوش كلهم، فمش محسوبين هنا.", "فواتير لسه ما اتدفعتش كلها، فمش محسوبة هنا.", "فاتورة لسه ما اتدفعتش كلها، فمش محسوبة هنا."],
+};
+
 /** How long each client takes from the invoice to the money; the slowest first. */
 export function PayDaysCard({ report }: { report: MoneyReport }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const title = fill("Who pays late?");
   const { days, by_client: rows, unpaid } = report.days_to_pay;
-  const open = unpaid > 0 ? fill("{invoices} not fully paid yet, so not in this.", { invoices: counted(unpaid, language, INVOICES) }) : undefined;
+  const open = unpaid > 0 ? counted(unpaid, language, UNPAID) : undefined;
   if (days === null || rows.length === 0) return <ReportCard title={title} foot={open} chart={<CardNote>{fill("No invoice of these months has been fully paid yet.")}</CardNote>} />;
   const slowest = rows[0]!;
   const top = Math.max(1, slowest.days) * 1.15;
@@ -55,7 +60,7 @@ export function MarginCard({ report }: { report: MoneyReport }) {
       : under.length === 2 ? fill("{a} and {b} leave less than half.", { a: names[0]!, b: names[1]! })
         : fill("{clients} leave less than half. The least: {a}.", { clients: counted(under.length, language, CLIENTS), a: names[0]! });
   const without = report.by_client.length - known.length;
-  const foot = without > 0 ? fill("{n} of {all} have no cost recorded or paid nothing, so they are not measured.", { n: without, all: report.by_client.length }) : undefined;
+  const foot = without > 0 ? fill(without === 1 ? "{n} of {all} has no cost recorded or paid nothing, so it is not measured." : "{n} of {all} have no cost recorded or paid nothing, so they are not measured.", { n: numberWord(without, language), all: report.by_client.length }) : undefined;
   if (known.length === 0) return <ReportCard title={title} chart={<CardNote>{fill("No expense is recorded on a client in these months, so there is nothing to subtract yet.")}</CardNote>} />;
   // the board's six bars: the best and the worst, so that a client under half is never hidden behind the good ones
   const shown = known.length <= SHOWN ? known : [...known.slice(0, SHOWN / 2), ...known.slice(-SHOWN / 2)];

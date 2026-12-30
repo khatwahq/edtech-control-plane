@@ -13,7 +13,7 @@ import { ReportTable } from "../kit/ReportTable";
 import { SignedColumns } from "../kit/SignedColumns";
 import { KIND } from "../kinds";
 import { INCOME_KINDS, type OverviewMoney, type OverviewReport } from "../reportsApi";
-import { CLIENTS, counted, countText, digitsOf, MONTHS, moneyText, percentOf, shortText } from "../words";
+import { CLIENTS, counted, countText, digitsOf, MONTHS, moneyText, numberWord, percentOf, shortText } from "../words";
 
 const pounds = (value: number) => digitsOf(Math.round(value * 100));
 const NO_RATE = "Some amounts have no exchange rate and are not in these numbers.";
@@ -45,12 +45,13 @@ export function StudentsCard({ students }: { students: OverviewReport["students"
   const title = fill("Active students · report");
   const rows = students.by_week;
   const names = rows.map((row) => formatDayShortIn(row.day, language));
-  const sub = fill("From {n} of {clients}", { n: students.measured, clients: counted(students.clients, language, CLIENTS) });
+  const clients = counted(students.clients, language, CLIENTS);
+  const sub = students.measured === students.clients ? fill("From {clients}", { clients }) : fill("From {n} of {clients}", { n: numberWord(students.measured, language), clients });
   if (rows.every((row) => row.active_30d === null)) return <ReportCard title={title} chart={<CardNote>{fill("No client sent a report in these weeks.")}</CardNote>} />;
   const [first, last] = [rows.find((row) => row.measured > 0)!, rows.at(-1)!];
   const number = (value: number | null) => (value === null ? <NotMeasured /> : <span className="font-mono">{countText(value)}</span>);
   return (
-    <ReportCard title={title} sub={sub} foot={first.measured !== last.measured ? fill("{a} sent a report in the first of these weeks and {b} in the last, so part of the change is new reports.", { a: counted(first.measured, language, CLIENTS), b: last.measured }) : undefined}
+    <ReportCard title={title} sub={sub} foot={first.measured !== last.measured ? fill("{a} sent a report in the first of these weeks and {b} in the last, so part of the change is new reports.", { a: counted(first.measured, language, CLIENTS), b: numberWord(last.measured, language) }) : undefined}
       chart={<Lines height={160} wide whole labels={names} text={countText} series={[
         { label: fill("Active in 30 days"), fill: "blue", values: rows.map((row) => row.active_30d) },
         { label: fill("Active in 7 days"), fill: "grey", values: rows.map((row) => row.active_7d) },
@@ -91,7 +92,7 @@ export function DependenceCard({ money }: { money: OverviewMoney }) {
   const rest = others.clients > 0 ? fill("The other {clients}", { clients: counted(others.clients, language, CLIENTS) }) : "";
   const highest = Math.max(others.amount_minor, ...rows.map((row) => row.amount_minor)) * 1.03; // the longest bar stops short of the end, as drawn
   const total = others.amount_minor + rows.reduce((sum, row) => sum + row.amount_minor, 0);
-  const sub = top !== null && rows.length > 3 ? fill("The 3 largest bring {p} of all the money.", { p: percentOf(top) }) : fill("{clients} paid in these months.", { clients: counted(rows.length, language, CLIENTS) });
+  const sub = top !== null && rows.length > 3 ? fill("The 3 largest bring {p} of all the money.", { p: percentOf(top) }) : fill(rows.length === 1 ? "Only {clients} paid in these months." : "{clients} paid in these months.", { clients: counted(rows.length, language, CLIENTS) });
   const value = (minor: number) => <RowMoney bare minor={minor} className="font-semibold text-t1" />;
   return (
     <ReportCard title={title} sub={sub}
