@@ -2,6 +2,7 @@
 export const PAYMENTS_AR: Record<string, string> = {
   "Payments · section": "المدفوعات",
   "Received on": "يوم الاستلام",
+  "Pick a date": "اختار تاريخ",
   "The payment is saved, but the receipt is not attached": "الدفعة اتحفظت، بس الإيصال ما اترفعش",
   "The refund is saved, but the receipt is not attached": "الاسترداد اتحفظ، بس الإيصال ما اترفعش",
   "Open it from Finance, Payments, and attach it there. Do not record it again.": "افتحها من المالية ← المدفوعات وارفع الإيصال من هناك. متسجّلهاش تاني.",
@@ -11,7 +12,6 @@ export const PAYMENTS_AR: Record<string, string> = {
   "This file is already a receipt of this payment.": "الملف ده متسجّل قبل كده إيصال للدفعة دي.",
   "A receipt goes with the payment, not with its reversal.": "الإيصال بيتسجّل على الدفعة نفسها، مش على إلغائها.",
   "This payment cannot take more receipts.": "الدفعة دي مش هتاخد إيصالات أكتر من كده.",
-  "Pick a date": "اختار اليوم",
   "Kind": "النوع",
   "Purpose": "الغرض",
   "Method": "الطريقة",
