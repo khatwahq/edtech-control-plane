@@ -1160,10 +1160,22 @@ def _without_contacts(row: dict) -> dict:
 # --- for the Reports section (docs/design/reports.md §7) --------------------------------------------------------------
 
 
-def report_leads(user, key: str) -> list:
+def hide_contacts(text: str) -> str:
+    """Words that a person typed about a lead, for a file: no phone number or email address is left in them."""
+    return contacts.hide_in_text(text)
+
+
+def report_leads(user, key: str, stages: list[str]):
+    """The leads the caller may see, for sums only: ``report_rows.Leads``."""
     from . import report_rows
 
-    return report_rows.leads(user, key)
+    return report_rows.Leads(user, key, stages)
+
+
+def report_within(name: str, first: date, last: date):
+    from . import report_rows
+
+    return report_rows.within(name, first, last)
 
 
 def report_stages() -> list:
@@ -1183,12 +1195,6 @@ def report_names() -> dict[str, dict[str, str]]:
     }
 
 
-def leads_with_a_demo(user, key: str) -> set:
-    from . import report_rows
-
-    return report_rows.with_a_demo(user, key)
-
-
 def report_week(user, key: str, start: datetime, end: datetime) -> dict:
     from . import report_rows
 
@@ -1198,14 +1204,8 @@ def report_week(user, key: str, start: datetime, end: datetime) -> dict:
     }
 
 
-def report_contacts(user, key: str) -> list:
+def report_contacts(user, key: str):
+    """What was logged and planned on those leads, for sums only: ``report_rows.Contacts``."""
     from . import report_rows
 
-    return report_rows.contacts(user, key)
-
-
-def report_followups(user, key: str) -> list:
-    """Those that were not cancelled."""
-    from . import report_rows
-
-    return report_rows.followups(user, key)
+    return report_rows.Contacts(user, key)

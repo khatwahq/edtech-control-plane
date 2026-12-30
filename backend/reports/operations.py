@@ -5,7 +5,7 @@ their own: without them that block is ``{"hidden": true}`` and nothing of it is 
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from django.db.models import Count, Q
 from django.db.models.functions import TruncMonth
@@ -48,6 +48,18 @@ def _bp(part: float, whole: float) -> int | None:
     return round(part * 10_000 / whole) if whole else None
 
 
+def _up_bp(up: int, probed: int) -> int | None:
+    """The share of the checks that passed. One that failed keeps it under 100%, however many passed."""
+    bp = _bp(up, probed)
+    return min(bp, 9_999) if up < probed else bp
+
+
+def _starts_at(first: date, now: datetime) -> str | None:
+    """The checks' day is a UTC day. Until it begins, a period of the Cairo day alone has none: when it will."""
+    begins = datetime.combine(first, time.min, tzinfo=UTC)
+    return timezone.localtime(begins).isoformat() if now < begins else None
+
+
 def report(user, key: str, period: Period, client: Client | None = None) -> dict:
     now = _now()
     today = timezone.localdate(now)
@@ -81,8 +93,9 @@ def report(user, key: str, period: Period, client: Client | None = None) -> dict
         "servers": len(servers),
         "measured": sum(any(first <= day <= last for day in probes.get(pk, {})) for pk in ids),
         "uptime": {
-            "bp": _bp(*totals(first, last)),
-            "previous_bp": _bp(*totals(before.first, before.last)) if before else None,
+            "bp": _up_bp(*totals(first, last)),
+            "starts_at": _starts_at(first, now),
+            "previous_bp": _up_bp(*totals(before.first, before.last)) if before else None,
             "down_minutes": round(sum(row.minutes(from_, to) for row in down)),
             "rows": [
                 _server_row(server, probes.get(server.pk, {}), down, first, last, from_, to) for server in servers
@@ -104,11 +117,11 @@ def _server_row(server, by_day: dict, down: list, first: date, last: date, from_
     return {
         "server": {"id": str(server.pk), "label": server.label},
         "client": {"id": str(server.client_id), "name": server.client.name} if server.client_id else None,
-        "bp": _bp(sum(up for _, up in held.values()), sum(probed for probed, _ in held.values())),
+        "bp": _up_bp(sum(up for _, up in held.values()), sum(probed for probed, _ in held.values())),
         "down_minutes": round(sum(row.minutes(from_, to) for row in down if row.server_id == server.pk))
         if held
         else None,
-        "days": [_bp(held[day][1], held[day][0]) if day in held else None for day in days],
+        "days": [_up_bp(held[day][1], held[day][0]) if day in held else None for day in days],
     }
 
 

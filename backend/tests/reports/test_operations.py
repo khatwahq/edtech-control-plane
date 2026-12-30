@@ -104,6 +104,25 @@ def test_uptime_and_the_minutes_down(reader):
     assert rows["one"]["client"]["name"] == "Client one"
 
 
+def test_a_server_with_a_failed_check_never_reads_100(reader):
+    checks(server("one"), date(2026, 12, 1), 525_418, 525_402)
+    checks(server("two"), date(2026, 12, 1), 525_418, 525_418)
+    up = read(reader)["uptime"]
+    rows = {row["server"]["label"]: row for row in up["rows"]}
+    assert (up["bp"], rows["one"]["bp"], rows["one"]["days"][0], rows["two"]["bp"]) == (9_999, 9_999, 9_999, 10_000)
+
+
+def test_just_after_midnight_today_says_when_its_checks_begin(reader, monkeypatch):
+    checks(server("one"), date(2026, 12, 14), 100, 100)  # the UTC day that is still running
+    monkeypatch.setattr(operations, "_now", lambda: at(15, 1))
+    data = read(reader, "?period=custom&from=2026-12-15&to=2026-12-15")
+    assert (data["measured"], data["uptime"]["bp"]) == (0, None)
+    assert data["uptime"]["starts_at"] == "2026-12-15T02:00:00+02:00"
+    assert read(reader)["uptime"]["starts_at"] is None  # the month began long ago
+    monkeypatch.setattr(operations, "_now", lambda: at(15, 2))
+    assert read(reader, "?period=custom&from=2026-12-15&to=2026-12-15")["uptime"]["starts_at"] is None
+
+
 def test_only_a_version_seen_running_is_a_success(reader):
     one = server("one")
     for state in ("verified", "verified", "verified", "verified_rolled_back"):

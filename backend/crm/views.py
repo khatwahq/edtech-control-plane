@@ -630,10 +630,10 @@ class SalesTodayView(APIView):
         answer = {
             "date": timezone.localtime(now).date().isoformat(),
             "done": found["done"],
-            "to_go": sum(len(found[name]) for name in shown),
+            "to_go": sum(found["counts"].values()),
             "groups": {
                 name: {
-                    "count": len(found[name]),
+                    "count": found["counts"][name],
                     "results": s.ProspectRowSerializer(page, many=True, context=facts).data,
                 }
                 for name, page in rows.items()

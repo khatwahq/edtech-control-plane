@@ -189,6 +189,7 @@ def test_by_source_package_and_subject(reader, clock):  # noqa: F811
     books = Books(user)
     books.client = won.converted_client
     books.pay(date(2026, 12, 6), 52_000, "lms")
+    books.pay(date(2026, 12, 7), 9_000, "lms", currency="USD")
     data = read(reader)
     assert [(row["name"], row["count"], row["won"]) for row in data["packages"]] == [("Lifetime", 1, 1), (None, 2, 0)]
     assert [(row["name"], row["count"], row["won_bp"]) for row in data["subjects"]["rows"]] == [
@@ -202,7 +203,10 @@ def test_by_source_package_and_subject(reader, clock):  # noqa: F811
         "month": "2026-12", "count": 3, "by_source": [{"source": None, "count": 1}, {"source": "referral", "count": 2}],
     }  # fmt: skip
     rich = sign_in(clock, "rich@example.test", {"crm.view": "all", **dict.fromkeys(MONEY, "all")})
-    assert read(rich)["sources"]["rows"][0]["collected_minor"] == 52_000
+    found = read(rich)["sources"]
+    left = [{"currency": "USD", "amount_minor": 9_000, "exponent": 2}]  # no rate: beside the figure, not a silent zero
+    assert [(row["collected_minor"], row["without_rate"]) for row in found["rows"]] == [(52_000, left), (0, [])]
+    assert found["total"]["without_rate"] == left and first["without_rate"] is None
 
 
 def test_the_overview_tells_the_week(clock, reader):  # noqa: F811
