@@ -477,7 +477,7 @@ def test_an_apply_sends_the_protection_and_domains_and_never_drm(manager, clock,
 
 
 def test_a_library_set_up_with_the_longer_bar_is_put_right_by_an_apply(manager, clock, school, library):
-    features = PLAYER["player_settings"]["features"] | {"shortcuts": True, "featuresModal": True}
+    features = PLAYER["player_settings"]["features"] | {"featuresModal": True}
     older = {**GOOD, "player_settings": PLAYER["player_settings"] | {"features": features}}
     ask(manager, clock, school, "check", 1)
     done = work(school, (200, {"data": row(library, **older)}))
@@ -486,7 +486,7 @@ def test_a_library_set_up_with_the_longer_bar_is_put_right_by_an_apply(manager, 
     done = work(school, (200, {"data": row(library, **older)}), (200, {"data": row(library, **GOOD)}))
     assert ended(done) == ("done", "") and set(states(done.settings_found).values()) == {"same"}
     changed = Connection.calls[-1][2]["player_settings"]["features"]
-    assert (changed["shortcuts"], changed["featuresModal"], changed["watermark"]) == (False, False, True)
+    assert (changed["featuresModal"], changed["shortcuts"], changed["watermark"]) == (False, True, True)
 
 
 def test_an_apply_with_nothing_to_put_right_sends_no_change(manager, clock, school, library):
@@ -535,7 +535,7 @@ def test_the_player_never_lets_a_lecture_out_keeps_the_watermark_and_shows_a_sho
     options = PLAYER["player_settings"]["features"]
     off = {name for name, on in options.items() if not on}
     out = {"download", "screenshot", "screenshotEditor", "pip", "airplay", "fullscreen"}
-    assert off == out | {"shortcuts", "featuresModal"}
+    assert off == out | {"featuresModal"} and options["shortcuts"] is True
     assert options["watermark"] is True and len(options) == 27  # all of them are named
     assert not off & set(PLAYER["player_settings"]["controls"]) and PLAYER["player_settings"]["logo_enabled"] is False
 
