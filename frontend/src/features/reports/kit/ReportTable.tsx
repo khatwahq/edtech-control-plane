@@ -10,7 +10,7 @@ export interface TableRow { key: string; cells: ReactNode[]; strong?: boolean; t
  * `cols` is the grid of the columns; `min` lets a wide one scroll in its own box; `tall` is for rows with a sentence in them.
  * On a phone nothing scrolls: each row is a card, the first value across it and the others two in a line, each under its column's name.
  */
-// The same card, width and names as the server status tables on a phone (features/status/parts.tsx, PHONE_CARDS: #415), here for a table of divs.
+// The same card, width and names as the server status tables on a phone (features/status/parts.tsx, PHONE_CARDS), here for a table of divs.
 // The `!` is over the columns and the least width, which are inline.
 const PHONE_ROW = "max-[760px]:grid-cols-2! max-[760px]:items-start max-[760px]:gap-x-4! max-[760px]:gap-y-3 max-[760px]:p-4";
 const PHONE_CELL = "max-[760px]:wrap-anywhere max-[760px]:first:col-span-2 max-[760px]:[&:last-child:nth-child(even)]:col-span-2 max-[760px]:empty:hidden " +
