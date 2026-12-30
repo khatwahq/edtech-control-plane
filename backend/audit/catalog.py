@@ -1098,6 +1098,14 @@ _register("aireviewer.wallet_topped_up", "AI provider topped up", "provider", "w
 _register("aireviewer.wallet_reconciled", "AI provider balance reconciled", "provider", "wallet_version", "differs")
 _register("aireviewer.provider_tested", "AI provider connection tested", "provider", "phase", "works")
 
+# --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
+_register("video.library_linked", "Video library linked to a client", "library_ref", "version")
+_register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
+_register(
+    "video.plan_recorded", "Client's video plan recorded", "version", "mode", "drm_tier", "gpu_allowed", "starts_on"
+)
+_register("video.rates_recorded", "Video service cost list recorded", "version", "starts_on")
+
 # --- panel self-update (R1, decision 53) ----------------------------------------------------------------------------
 # Commits, the rule, ids and the host's own result word. Never the written reason, a log line or a setting's name.
 _UPDATE = ("from_commit", "to_commit", "rule")
