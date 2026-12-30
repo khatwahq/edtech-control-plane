@@ -34,12 +34,13 @@ _email = EmailValidator()
 # in written text: an address, spaces around its @ too when a domain follows; and 7 digits or more (Arabic ones too)
 # with what people type between them, every dash and a comma right between two digits included, but no date and no
 # amount written in thousands (1,250,000). Characters nobody sees (direction marks, zero-width ones, an emoji's
-# selectors) may stand anywhere in all of these: Arabic text is full of them
+# selectors) and the stroke that stretches an Arabic word may stand anywhere in all of these
 _ADDRESS_IN_TEXT = re.compile(
     r"(?<![^\s@\uff20<>(),;:])[^\s@\uff20<>(),;:]++"
-    r"(?:[@\uff20][^\s@\uff20<>(),;:]+|\s{0,3}[@\uff20]\s{0,3}[^\s@\uff20<>(),;:.]+\.[^\s@\uff20<>(),;:]+)"
+    r"(?:[@\uff20][^\s@\uff20<>(),;:]+"
+    r"|\s{0,3}(?:[@\uff20]|[(\[]\s?(?i:at)\s?[)\]])\s{0,3}[^\s@\uff20<>(),;:.]+\.[^\s@\uff20<>(),;:]+)"
 )
-_UNSEEN = r"[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufe00-\ufe0f\ufeff]*+"
+_UNSEEN = r"[\u00ad\u061c\u0640\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufe00-\ufe0f\ufeff]*+"
 # a date; ~ is _UNSEEN, {0} and {1} are the numbers of its two groups
 _DATE = (
     r"(?:(?:19|20)\d\d~([-/.])~\d\d?~\{0}~\d\d?"
@@ -56,24 +57,45 @@ _NUMBER_IN_TEXT = _in_text(
     r"|(?:\+~)?\d(?:~(?:(?:[\s\-\u2010-\u2015\u2212\ufe58\ufe63\uff0d_()./*\u00b7\u2022\x7e]~){0,6}"
     r"|[,\u060c\u066c]~)\d){6,}"
 )
-# any other sign also stands in times, tables, lists, sums and ids, so between groups it makes a number only of what
-# starts as a phone number does: +, 0 or Egypt's 20 1.., with as many digits as such a number has. There anything but
-# a letter may stand between two digits. A time and a date are stepped over whole, and a number ends before a date
-_GAP = (
-    r"~(?:[\W_]~){0,8}"
+# any other sign also stands in times, tables, lists, sums and ids, so between groups it makes a number only of a + and
+# 8 digits or more, or of groups that together are one (``_numbers_in_groups``). A time and a date are kept
+_SIGNS = r"~(?:[\W_]~){0,8}"
+_NOT_A_DATE = (
+    # it ends before a date
     r"(?!(?:(?:19|20)\d\d~[-/.]~\d\d?~[-/.]~\d\d?|\d\d?~[-/.]~\d\d?~[-/.]~(?:19|20)\d\d)(?!\d))"
 )
-_SIGN = r"~(?:[\W_]~){1,8}"  # a sign for sure: digits typed one by one
-_START = r"(?<!\d)(?<!\d[,\u066c])"  # not inside a number, nor in the thousands of an amount
-_MOBILE = "[0125\u0660-\u0662\u0665\u06f0-\u06f2\u06f5]"  # 010, 011, 012 and 015
-_ZERO, _ONE, _TWO = "[0\u0660\u06f0]", "[1\u0661\u06f1]", "[2\u0662\u06f2]"
 _SPLIT_NUMBER_IN_TEXT = _in_text(
     r"(?P<keep>(?<!\d)(?:" + _DATE.format(2, 3) + r"|\d\d?~([:|])~\d\d?~\4~(?:19|20)\d\d(?!~[:|]?~\d)"
-    r"|\d\d?~:~\d\d(?:~:~\d\d)?(?!~:?~\d)))"
-    rf"|\+~\d(?:{_GAP}\d){{7,}}"
-    rf"|{_START}(?={_ZERO}~\d(?:~\d|{_GAP}\d{{3}})|{_ZERO}{_SIGN}{_ONE}{_SIGN}{_MOBILE}{_SIGN}\d)\d(?:{_GAP}\d){{9,}}"
-    rf"|{_START}(?={_TWO}~{_ZERO}{_GAP}{_ONE}~\d~\d)\d(?:{_GAP}\d){{11,}}"
+    r"|(?<!\d:)\d\d?~:~\d\d(?:~:~\d\d)?(?!~:?~\d)))"
+    rf"|\+~\d(?:{_SIGNS}{_NOT_A_DATE}\d){{7,}}"
 )
+_GROUP = re.compile(r"\d+")
+_ONLY_SIGNS = _in_text(_SIGNS)
+# an Egyptian mobile, with its 0, 20 or 0020; a number with the 0 of its area (03 123 4567); 00 and a country
+_WHOLE_NUMBER = re.compile(r"(?:(?:00)?20)?01[0125]\d{8}|(?:00)?201[0125]\d{8}|0[2-9]\d{7,8}|00[1-9]\d{8,13}")
+_LONGEST = 16
+
+
+def _numbers_in_groups(text: str, kept: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Where groups of digits with nothing but signs between them are one phone number when read together, however it
+    is cut: 0100 | 555 | 0123. ``kept``: the times and dates, whose digits are in no number."""
+    groups = [hit.span() for hit in _GROUP.finditer(text)]
+    inside = {place for start, end in kept for place in range(start, end)}
+    found = []
+    for first, (begin, _) in enumerate(groups):
+        digits, before = "", begin
+        for start, end in groups[first:]:
+            if (
+                start in inside
+                or len(digits) + end - start > _LONGEST
+                or not _ONLY_SIGNS.fullmatch(text, before, start)
+            ):
+                break
+            digits += "".join(str(int(one)) for one in text[start:end])
+            before = end
+            if _WHOLE_NUMBER.fullmatch(digits):
+                found.append((begin, end))
+    return found
 
 
 class InvalidContact(ValueError):
@@ -178,9 +200,11 @@ def hide_in_text(text: str) -> str:
     """``text`` with every phone number and email address in it replaced by ``•••``: for a list of many leads, where a
     contact somebody typed into a note would be read outside the reveal, its budget and its audit event."""
     # all of them on the text as written: one that hides first would leave half of what another finds (0100@555@0123)
-    spans = [hit.span() for hit in _ADDRESS_IN_TEXT.finditer(text)]
+    spans, kept = [hit.span() for hit in _ADDRESS_IN_TEXT.finditer(text)], []
     for one in (_NUMBER_IN_TEXT, _SPLIT_NUMBER_IN_TEXT):
-        spans += [hit.span() for hit in one.finditer(text) if hit.group("keep") is None]
+        for hit in one.finditer(text):
+            (spans if hit.group("keep") is None else kept).append(hit.span())
+    spans += _numbers_in_groups(text, kept)
     spans.sort()
     parts, end = [], 0
     for start, stop in spans:
