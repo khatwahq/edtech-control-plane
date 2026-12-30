@@ -154,10 +154,12 @@ class Leads:
         self.stages = stages
 
     def first_day(self) -> date | None:
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         return _day(self.rows.aggregate(at=Min("created_at"))["at"])
 
     def counts(self, **conditions: Q) -> dict[str, int]:
         """How many leads meet each condition."""
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         return self.rows.aggregate(**{name: Count("pk", filter=condition) for name, condition in conditions.items()})
 
     def _place(self, name: str) -> Case:
@@ -196,6 +198,7 @@ class Leads:
 
     def open_worth(self) -> dict[str, list[Worth]]:
         """The open leads by stage."""
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         rows = self.rows.exclude(stage_id__in=ENDED).values("stage_id", "estimate_currency").annotate(**WORTH)
         found: dict[str, list[Worth]] = {}
         for row in rows:
@@ -208,6 +211,7 @@ class Leads:
         # guard: unscoped-ok: a correlated subquery over the activities of leads already narrowed by for_user
         moves = ProspectActivity.objects.filter(prospect=OuterRef("pk"), kind__in=MOVES).order_by().values("prospect")
         since = Coalesce(Subquery(moves.annotate(at=Max("occurred_at")).values("at")), F("created_at"))
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         rows = self.rows.exclude(stage_id__in=ENDED).annotate(since=since)
         rows = rows.filter(since__lte=now - timedelta(days=days + 1))
         named = rows.annotate(days=_Days(Value(now, output_field=DateTimeField()), F("since")))
@@ -238,6 +242,7 @@ class Leads:
         # guard: unscoped-ok: correlated subqueries over the rows of leads already narrowed by for_user
         planned = Exists(FollowUp.objects.filter(prospect=OuterRef("pk"), kind="demo", cancelled_at__isnull=True))
         # guard: unscoped-ok: as above
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         logged = Exists(ProspectActivity.objects.filter(prospect=OuterRef("pk"), kind="demo"))
         rows = self.rows.filter(which).annotate(demo=Case(When(planned | logged, then=Value(1)))).values("source_id")
         rows = rows.annotate(n=Count("pk"), won=Count("pk", filter=IS_WON), demos=Count("demo"))
@@ -279,6 +284,7 @@ class Contacts:
         self.steps = FollowUp.objects.for_user(user, key).filter(cancelled_at__isnull=True).order_by()
 
     def first_day(self) -> date | None:
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         return _day(self.rows.aggregate(at=Min("occurred_at"))["at"])
 
     def calls(self, first: date, last: date) -> tuple[int, int]:
@@ -361,11 +367,13 @@ class Contacts:
         return _by_assignee(rows, _Median("wait"))
 
     def late_by_seller(self, now: datetime) -> dict[Seller, int]:
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         rows = self.steps.filter(done_at__isnull=True).annotate(limit=_Limit()).filter(limit__lte=now)
         return _by_assignee(rows, Count("pk"))
 
     def on_time(self, first: date, last: date, now: datetime) -> dict[date, tuple[int, int]]:
         """``{month: (follow-ups due that are done or late, those done before they were late)}``."""
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         rows = self.steps.filter(due_on__range=(first, last)).annotate(limit=_Limit(), month=TruncMonth("due_on"))
         rows = rows.filter(Q(done_at__isnull=False) | Q(limit__lte=now)).values("month")
         found = rows.annotate(n=Count("pk"), good=Count("pk", filter=Q(done_at__lt=F("limit"))))
@@ -373,6 +381,7 @@ class Contacts:
 
     def demos(self, first: date, last: date) -> dict[date, tuple[int, int]]:
         """``{month: (leads with a demo planned or logged in it, leads that had it)}``; a lead counts once a month."""
+        # guard: unscoped-ok: the caller's rows, narrowed by for_user in __init__
         plans = self.steps.filter(kind="demo").annotate(month=TruncMonth("due_on"))
         planned = plans.filter(due_on__range=(first, last)).values("month").annotate(n=Count("prospect", distinct=True))
         booked = dict(planned.values_list("month", "n"))
