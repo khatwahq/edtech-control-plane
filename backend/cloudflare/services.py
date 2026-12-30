@@ -18,7 +18,7 @@ from django.utils import timezone
 from accounts import services as accounts
 from audit import services as audit
 from core.querysets import ALL
-from fleet.models import Client
+from fleet.models import Client, Server
 from rbac import services as rbac
 
 from . import dns, gate, news
@@ -182,8 +182,8 @@ def confirm_real_ip(user, session, client: Client, server_id, label: str, *, req
     """An Owner states that the server's host nginx has the platform's Cloudflare real-IP file, loaded."""
     domain = domain_of(client)
     server = gate.server_of(client, server_id)
-    if server is None or gate.address_of(server) is None:
-        raise Invalid(gate.MESSAGES["server_unknown"], "server_unknown")
+    if server is None or gate.address_of(server) is None or server.status == Server.Status.PLANNED:
+        raise Invalid(gate.MESSAGES["server_unknown"], "server_unknown")  # a planned server has no nginx to confirm
     if label != server.label:
         raise Invalid("Type the server's label to confirm.", "label_mismatch")
     with transaction.atomic():
