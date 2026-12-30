@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.db import connection, transaction
+from django.db.models import Max
 from django.utils import timezone
 from rest_framework.exceptions import APIException
 
@@ -78,6 +79,15 @@ def recorded(action: str, *, outcome: str = SUCCESS, by=None, between=None, **de
         lookups["created_at__range"] = between
     # guard: unscoped-ok: a system check of the log for one recorded decision (no user, no listing)
     return AuditEvent.objects.filter(action=action, outcome=outcome, **lookups).exists()
+
+
+def newest_by(action: str, name: str) -> dict[str, dt.datetime]:
+    """When ``action`` last succeeded, for each value of its detail ``name``: a day beside a thing, and nothing of who
+    did it."""
+    key = f"details__{name}"
+    # guard: unscoped-ok: the newest moments of one action by one of its codes (no user, no listing)
+    rows = AuditEvent.objects.filter(action=action, outcome=SUCCESS).order_by().values_list(key)
+    return {code: at for code, at in rows.annotate(at=Max("created_at")) if code}
 
 
 # --- the canonical form and the MAC --------------------------------------------------------------------------------

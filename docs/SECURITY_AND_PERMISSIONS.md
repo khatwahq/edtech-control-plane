@@ -1974,7 +1974,7 @@ Excel sheet runs from right to left. Without one it keeps the API's column names
 | `leads` | `crm.export` and `crm.view` or `crm.manage` | the leads list, `GET /api/crm/prospects/`, in its order and under the caller's own scope (`own`: only theirs) | that list's, by the same names, its `sort` too: `search`, `stage`, `include_closed`, `next`, `never_contacted`, `assignee`, `source`, `subject`, `lost_reason`, `priority`, `created_from`, `created_to`, `activity_from`, `activity_to` |
 | `crm_activity` | the same as `leads` | the feed of every action on every lead, `GET /api/crm/activity/`, newest first and under the caller's own scope (`own`: the actions on their leads) | that feed's, by the same names: `seller`, `kind`, `outcome`, `stage`, `period` (with `from`, `to`) |
 
-- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
+- **Permissions**: the export permissions (`finance.export`, `clients.export`, `activity.export`, `crm.export`, and `reports.export` for the report files, 6.2zm) are dangerous (step-up to grant, 24 h wait, Owner notices); at install
   only Owners hold them. Rows come from `for_user` with the read permission.
 - **Expenses**: `finance.expenses.manage` alone exports nothing. A reversal is its own row (`kind`, `reverses_id`), its
   amount positive as stored: `kind` gives the direction, and the `net_…` column is below zero for it, for
@@ -2050,8 +2050,10 @@ Both need a client reader (`clients.view` or `clients.manage`) and take `kind`, 
 | `GET /api/reports/sales/` | a CRM read permission; its scope decides the leads (`own`: those assigned to the reader). What a source's clients paid also needs `finance.revenue` and `clients.business_metrics` at scope all. No contact, note or activity text | 403; `collected` is `{"hidden": true}` |
 | `GET /api/reports/crm-activity/` | a CRM read permission; its scope decides the leads, and only what was done on them is counted | 403 |
 | `GET /api/reports/operations/` | a server read permission; rows are the servers its scope reaches. `deployments` also a deploy and a client read permission, `alerts` also an alert one | 403; for the two blocks `{"hidden": true}` |
+| `GET /api/reports/library/` | signed in: only the reports whose page opens for the reader, and when each was last downloaded (never by whom) | an empty list |
+| `POST /api/reports/library/`: a report as an Excel file | **`reports.export`** (dangerous) and what the report's own page needs, + step-up `exports.create` (last); 10 exports an hour. The file is made from the page's answer to the same reader; hidden blocks are named without a figure. Every attempt is audited (`reports.exported`): codes, the client's id and the sha256, never a figure or a name | 403 `permission_denied` |
 
-The section has no permission of its own, so it can show nobody a figure they could not already read. Answers are `no-store`.
+The pages have no permission of their own, so they can show nobody a figure they could not already read. Answers are `no-store`.
 Definitions: `docs/design/reports.md`.
 
 ### 6.2zk Settings, Catalogs: providers, regions, server plans, OS images and currencies (`catalogs/`)
@@ -2197,16 +2199,21 @@ read or written.
   storage and delivery have margins of their own. A request without a `mode` gets it, and `default_mode` in the answer
   names it. A client nobody gave a plan has none: no charge is made up for it.
 - A `price_list` plan needs a price list in force on its first day (`409 no_price_list`).
-- **No margin only by an Owner's choice.** It is one of three: the plan `pass_through`, a package price of 0, or a
-  selling price at or below our cost. Each needs the Owner role (`403 owner_required`, audited) and a reason
+- **No margin only by an Owner's choice.** It is one of three: the plan `pass_through`, a package price at or below what
+  its limits cost us (0 always is), or a selling price at or below our cost. Each needs the Owner role (`403 owner_required`, audited) and a reason
   (`400 reason_required`): `test_client`, `own_client`, `agreement` or `other`, with an optional note of up to 200
   characters. Anything with a margin refuses a reason or a note (`400 reason_not_used`).
+- **The reason of a price list is for the items it names** (`no_margin_items`), exactly those at or below our cost:
+  another one that low answers `400 no_margin_items_missing` with its name, one that is not `400 no_margin_items_unused`.
 - A selling price is compared with the cost on every day its list counts: its first day, and the first day of each
   later cost list already recorded, up to the next price list.
 - A cost list recorded afterwards may reach a selling price. It is taken, because the cost is a fact. `at_or_below_cost`
-  shows it. No plan is put on that price list (`409 price_list_too_low`) unless an Owner had recorded the list with a
-  reason. Plans already on it stay.
-- A package price above 0 is not compared with a cost: the cost depends on the use.
+  shows it. No plan is put on that price list (`409 price_list_too_low`), judged on every
+  day the plan would count, those before today and a cost already recorded for later included, unless every such item is one the Owner named when recording the list. Plans already on it stay.
+- A package price is compared with the cost of both its limits used whole, on every day it counts, with the delivery cost
+  of its DRM tier. A cost list must count on its first day (`409 no_cost_list`), except for a price of 0. GPU time has no
+  limit in a package, so it is not compared. Whoever records the plan without seeing the costs learns from a refusal on
+  which side of our cost a price is: it is judged only after a valid step-up, and each refusal is audited.
 - Check constraints hold the same shapes. The one for the plan's reason was added as `NOT VALID` (migration 0006):
   Postgres checks every new row and leaves the older ones, which are append-only and cannot get a reason. So a plan
   with no margin and no reason is older than the rule. The comparison with the cost is the service's alone.
@@ -2263,7 +2270,7 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
 - **The player.** The same for every client, but for its colour: download, screenshots, picture in picture, AirPlay
   and its full screen (on an iPhone: the system's own player) are off, because nobody has seen the student's watermark
   on what they give out. The client's page has a full-screen button of its own, from platform v1.4.2 on.
-  The window that lists the player's features and keyboard keys is off too; the keys still work. The student's watermark
+  The window that lists the player's features and keyboard keys is off too, as are its notes and repeat; the keys still work. The student's watermark
   is on (`watermark_enabled`) and small, so that the name, phone and date fit a phone; its settings are sent whole. The
   player's own `watermark` feature is not what draws it and is off, as in the set the platform tested on a real library.
   A library set up before any of these shows the difference at its next check, and an apply puts it right. The colour
@@ -2294,6 +2301,12 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   library that could not be linked, or a DRM change nobody asked for. Something may then be at the service that no page
   of the panel shows, and the job may end an hour after its request. A library linked by hand, or a later create or
   apply that ends well, closes it. A plain failure opens none: nothing was changed.
+  Another, `video.settings_not_applied`: the service's answer to an apply or a create does not confirm the protection or
+  player settings, so the lectures may be less protected than they must be. A setting that the answer shows as something
+  else counts, and so does an answer without `require_signed_urls` or `watermark_enabled`, the two of these settings that the
+  service is known to tell. It closes when an apply, a connect or a check shows as right those two and every setting an earlier
+  job of the library found wrong (an answer that leaves one of them out closes nothing), or when the library is
+  unlinked. A connect's test message that was not sent does not keep it open.
 - **The wizard's step.** While both switches are on, the onboarding wizard has an optional "video" step after the
   domain (`video/wizard_check.py`); otherwise it has its 12 steps only, and "video" is an unknown step. It says
   `library_linked`, `library_missing` (a warning) or, without `video.view`, `hidden`. A client may skip it: it is never

@@ -166,6 +166,25 @@ def test_a_phone_number_is_hidden_however_it_is_cut(digits):
         ("03, 123, 4567 or 040 | 331 | 1234", "••• or •••"),
         ("Ask user (at) example.com", "Ask •••"),
         ("Look (at) this. Now", "Look (at) this. Now"),
+        ("name [at] example . test now", "••• now"),
+        ("name @ example dot test now", "••• now"),
+        ("name [at] example [.] test", "•••"),
+        ("name\u200f [at] example [dot] test", "•••"),
+        ("name\u200f [\u200fat] example dot test", "•••"),
+        ("We looked at the dot com bubble", "We looked at the dot com bubble"),
+        ("We met at school . Next week he calls.", "We met at school . Next week he calls."),
+        ("Price @ 500 . Confirmed", "Price @ 500 . Confirmed"),
+        ("هو آت غدا . انتظر", "هو آت غدا . انتظر"),
+        ("Ali at 163 dot com", "•••"),
+        ("ali at my dot com", "•••"),
+        ("ali at a dot test", "•••"),
+        ("ali at the [dot] test", "•••"),
+        ("name at mail dot example dot test now", "••• now"),
+        ("He is at school.Next week", "He is at school.Next week"),
+        ("name at mail.example dot test now", "••• now"),
+        ("Ready at 9.30", "Ready at 9.30"),
+        ("Call at 5 dot 30", "Call at 5 dot 30"),
+        ("Meet at gate 5 dot", "Meet at gate 5 dot"),
         ("20 | 10 | 300 | 450", "20 | 10 | 300 | 450"),
         ("Ages 12, 13, 14, 15, 16", "Ages 12, 13, 14, 15, 16"),
         ("5678 010, 1234, 5678", "•••"),
@@ -239,13 +258,21 @@ def test_times_dates_prices_and_ids_stay(text):
         "a  ",
         "a  @  ",
         "\ufe0f*",
+        "\u0640",  # the stroke is a letter and unseen
+        "a\u0640",
+        "a at ",
+        "a [at] b . ",
+        "a at b dot ",
     ],
 )
 def test_a_long_text_is_read_quickly(piece):
     text = (piece * 10_000)[:10_000] + "x"
-    started = perf_counter()
-    hide_in_text(text)
-    assert perf_counter() - started < 0.1  # a few milliseconds; one that looks back over the text takes far longer
+    took = []
+    for _ in range(3):  # the best one: a busy machine can stop any single run for longer than this
+        started = perf_counter()
+        hide_in_text(text)
+        took.append(perf_counter() - started)
+    assert min(took) < 0.1  # a few milliseconds; one that looks back over the text takes far longer
 
 
 def test_never_contacted_is_no_call_message_or_meeting_whatever_was_noted(lead):

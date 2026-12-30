@@ -43,10 +43,22 @@ def code(secret: bytes, clock: Clock, offset: int = 0) -> str:
     return totp.code_at(secret, clock.step() + offset)
 
 
+def steady_secret() -> bytes:
+    """A secret with no two equal codes near each other, at the time of ``Clock``: one in some hundred thousand has the
+    same code for two steps in a row, and then a test's next code is refused as used, which is right and not the test's
+    subject."""
+    start = totp.current_step(Clock().now)
+    while True:
+        secret = totp.new_secret()
+        codes = [totp.code_at(secret, step) for step in range(start - 3, start + 300)]
+        if all(one not in codes[place + 1 : place + 4] for place, one in enumerate(codes)):
+            return secret
+
+
 def enrol(user: StaffUser, secret: bytes | None = None) -> bytes:
     from django.utils import timezone
 
-    secret = secret or totp.new_secret()
+    secret = secret or steady_secret()
     value = vault.encrypt(secret, table="accounts_staffuser", row_id=str(user.pk), field="totp_secret")
     StaffUser.objects.filter(pk=user.pk).update(
         totp_key_version=value.key_version,
