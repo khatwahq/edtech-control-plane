@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
@@ -6,11 +6,11 @@ import { renderApp } from "@/test/renderApp";
 
 const base: Me = { id: "u1", email: "op@example.test", name: "Op Erator", permissions: {} };
 
-/** The pages the sidebar offers (the Overview link and the Settings shortcut aside), then the account link in the user menu. */
+/** The pages the sidebar offers (Today and the Settings shortcut aside), then the account link in the user menu. */
 async function offeredPages() {
   const nav = within(await screen.findByRole("navigation", { name: "Main" }));
   const pages = nav.getAllByRole("link")
-    .filter((link) => link.textContent !== "Settings" && !["/", "/overview"].includes(link.getAttribute("href") ?? ""))
+    .filter((link) => link.textContent !== "Settings" && link.getAttribute("href") !== "/")
     .map((link) => link.getAttribute("href"));
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: /^User menu/ }));
@@ -19,32 +19,20 @@ async function offeredPages() {
   return [...pages, account];
 }
 
-describe("home page", () => {
-  it("shows who is signed in and links only to pages they can open, without numbers they may not read", async () => {
-    renderApp("/overview", {
-      ...base,
-      roles: [{ id: "r1", name: "Support" }],
-      permissions: { "users.view": "own", "audit.view": "all" },
-      pending_permissions: [{ key: "users.manage", scope: "all", effective_at: "2026-12-04T10:00:00Z" }],
-    });
-    expect(await screen.findByRole("heading", { name: "Welcome, Op Erator" })).toBeVisible();
-    expect(screen.getByText(/with the role Support/)).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Your pages" })).toBeNull(); // the sidebar does that job
-    expect(await offeredPages()).toEqual(["/account"]) // Audit log, Roles and Staff are Settings pages now: the Settings shortcut leads to them;
-    expect(screen.queryByRole("list", { name: "Effective permissions" })).toBeNull(); // on My account now
-    expect(screen.getByText(/users.manage/).closest("li")).toHaveTextContent("takes effect 4 Dec 2026, 12:00."); // Cairo time
-    expect(screen.getByRole("main").textContent).not.toMatch(/\b\d+ (clients|servers|deploys|releases|events)\b/i);
-  });
-
-  it("links a user without permissions only to their account", async () => {
-    renderApp("/overview", base);
+describe("the pages offered", () => {
+  it("offers a user without permissions only their account", async () => {
+    renderApp("/account", base);
     expect(await offeredPages()).toEqual(["/account"]);
-    expect(screen.queryByRole("region", { name: "Key figures" })).toBeNull();
   });
 
   it("ignores inherited or unknown permission values", async () => {
-    renderApp("/overview", { ...base, permissions: { "audit.view": "everything" } as unknown as Me["permissions"] });
+    renderApp("/account", { ...base, permissions: { "audit.view": "everything" } as unknown as Me["permissions"] });
     expect(within(await screen.findByRole("navigation", { name: "Main" })).queryByRole("link", { name: "Audit log" })).toBeNull();
+  });
+
+  it("opens Today for the old Overview address", async () => {
+    const { router } = renderApp("/overview", base);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 });
 

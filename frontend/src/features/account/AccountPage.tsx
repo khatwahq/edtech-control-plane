@@ -82,6 +82,8 @@ export function AccountPage() {
   const held = Object.entries(me.permissions ?? {}).filter(([, scope]) => scope === "all" || scope === "own");
   const known = PERMISSION_GROUPS.map(({ title, texts }) => ({ title: tx(title), rows: held.filter(([key]) => key in texts).map(([key, scope]) => ({ key, scope, text: tx(texts[key]!) })) }));
   const unknown = held.filter(([key]) => !PERMISSION_GROUPS.some(({ texts }) => key in texts)).map(([key, scope]) => ({ key, scope, text: key }));
+  const pending = Array.isArray(me.pending_permissions) ? me.pending_permissions : [];
+  const nameOf = (key: string) => { const text = PERMISSION_GROUPS.find(({ texts }) => key in texts)?.texts[key]; return text ? tx(text) : key; };
   const groups = [...known, { title: t("account.permissions.other"), rows: unknown }].filter(({ rows }) => rows.length);
 
   async function replaceCodes() {
@@ -196,6 +198,11 @@ export function AccountPage() {
             </div>
           </>
         ) : <p className="m-0 text-[13.5px] text-t1">{t("account.permissions.none")}</p>}
+        {pending.length > 0 && (
+          <ul aria-label={t("account.pending.title")} className="m-0 flex list-none flex-col gap-2 rounded-lg bg-soft px-3.5 py-3 text-[13.5px] leading-[1.6] text-t1">
+            {pending.map(({ key, scope, effective_at }) => <li key={`${key}:${scope}`}>{t("account.pending", { permission: nameOf(key), when: when(effective_at) })}</li>)}
+          </ul>
+        )}
       </Card>
     </SettingsFrame>
   );

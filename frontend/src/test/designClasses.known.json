@@ -658,25 +658,6 @@
   "text-orange-600": 1,
   "via-white": 1
  },
- "pages/OverviewPage.tsx": {
-  "bg-blue-400": 1,
-  "bg-blue-50": 2,
-  "bg-blue-500": 1,
-  "bg-emerald-400": 1,
-  "bg-emerald-500": 1,
-  "bg-gray-100": 2,
-  "bg-gray-200": 1,
-  "bg-muted": 1,
-  "bg-orange-400": 1,
-  "bg-orange-500": 1,
-  "bg-red-400": 2,
-  "bg-red-500": 2,
-  "border-blue-200": 2,
-  "text-black": 6,
-  "text-blue-700": 2,
-  "text-gray-500": 1,
-  "text-gray-700": 3
- },
  "pages/RouteErrorPage.tsx": {
   "bg-red-100": 1,
   "mr-2": 2,

@@ -106,6 +106,13 @@ describe("Account page", () => {
     expect(words).toEqual([]);
   });
 
+  it.each([["en", "Permissions that start later", /: starts on 4 Dec 2026, 12:00\.$/], ["ar", "صلاحيات هتبدأ بعدين", /: هتبدأ 4 ديسمبر 2026، 12:00\.$/]] as const)("says which permissions start later, by name (%s)", async (language, title, text) => {
+    renderApp("/account", { ...me, language, permissions: {}, pending_permissions: [{ key: "users.manage", scope: "all", effective_at: "2026-12-04T10:00:00Z" }] }, accountServer());
+    const row = within(await screen.findByRole("list", { name: title })).getByRole("listitem");
+    expect(row.textContent).toMatch(text);
+    expect(row).not.toHaveTextContent("users.manage");
+  });
+
   it("lists trusted devices and refreshes the list after individual and bulk revocation", async () => {
     const { fetch } = renderApp("/account", me, accountServer(trustedDevices));
     const user = userEvent.setup();
