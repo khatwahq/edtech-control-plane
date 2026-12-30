@@ -523,3 +523,251 @@ describe.each(BOTH)("the money forms (%s)", (language) => {
     await waitFor(() => expect(field(language, at, "Currency")).toHaveTextContent(NAMES[language].EGP));
   });
 });
+
+// An amount and a rate belong to the currency they were typed in: read from what is SENT, in both orders of filling.
+describe.each(BOTH)("a typed amount keeps its currency (%s)", (language) => {
+  const ASK = say(language, "Choose the currency of the amount you typed.");
+  const nowOn = async (at: HTMLElement, code: keyof typeof NAMES.en, label = "Currency") => waitFor(() => expect(field(language, at, label)).toHaveTextContent(NAMES[language][code]));
+  const choose = (user: User, at: HTMLElement, code: keyof typeof NAMES.en, label = "Currency") => chooseOption(user, field(language, at, label), NAMES[language][code]);
+  const type = async (user: User, at: HTMLElement, label: string, text: string) => {
+    await user.clear(field(language, at, label));
+    await user.type(field(language, at, label), text);
+  };
+  const save = (at: HTMLElement, name: string) => within(at).getByRole("button", button(language, name));
+
+  /** The server with `over` in place of some answers; it keeps what is sent and takes nothing. */
+  function server(over: (request: Request, url: URL) => Response | Promise<Response> | undefined = () => undefined) {
+    const sent: Record<string, unknown>[] = [];
+    const rest = api();
+    const handler = (async (request: Request, url: URL) => {
+      if (request.method !== "GET" && !url.pathname.startsWith("/api/auth/")) sent.push((await request.clone().json()) as Record<string, unknown>);
+      return (await over(request, url)) ?? (request.method === "GET" || url.pathname.startsWith("/api/auth/") ? rest(request, url) : apiError(500, "server_error"));
+    }) as unknown as Handler;
+    return { sent, handler };
+  }
+  async function send(user: User, at: HTMLElement, name: string, sent: Record<string, unknown>[], body: object) {
+    const before = sent.length;
+    await user.click(save(at, name));
+    await waitFor(() => expect(sent.length).toBeGreaterThan(before));
+    expect(sent.at(-1)).toMatchObject(body);
+  }
+  /** The amount stands, its currency and rate are gone, and saving waits for a pick. */
+  async function asks(at: HTMLElement, name: string, rate: string) {
+    expect(await within(at).findByText(ASK)).toBeVisible();
+    expect(field(language, at, "Amount")).toHaveValue("100");
+    expect(field(language, at, "Currency")).toHaveTextContent(say(language, "Choose"));
+    expect(within(at).queryByRole("textbox", { name: currencyBox(language, rate) })).toBeNull();
+    expect(save(at, name)).toBeDisabled();
+  }
+
+  describe("a new expense", () => {
+    const SAVE = "Save expense";
+    const HELD = [{ ...vendor("v1", "Sample Hosting", ""), billed_in: ["GBP"] }, { ...vendor("v2", "Sample New", ""), billed_in: [] }, { ...vendor("v3", "Sample Cloud", "USD"), billed_in: ["USD"] }];
+    const pick = async (user: User, at: HTMLElement, name: RegExp) => {
+      await user.click(field(language, at, "Vendor"));
+      await user.clear(field(language, at, "Vendor"));
+      await user.click(within(await screen.findByRole("option", { name })).getByRole("button"));
+    };
+    async function open(user: User) {
+      const { sent, handler } = server((request, url) => (request.method === "GET" && url.pathname === "/api/finance/vendors/" ? Response.json({ results: HELD, more: false }) : undefined));
+      const at = await FORMS["a new expense"]!.open(user, language, handler);
+      await nowOn(at, "EGP");
+      return { sent, at };
+    }
+
+    it.each(["vendor first", "amount first"])("asks when the next vendor was never billed in it: %s", async (order) => {
+      const user = userEvent.setup();
+      const { sent, at } = await open(user);
+      if (order === "amount first") await type(user, at, "Amount", "100");
+      await pick(user, at, /Sample Hosting/);
+      await choose(user, at, "GBP");
+      if (order === "vendor first") await type(user, at, "Amount", "100");
+      await type(user, at, "Exchange rate", "65");
+      await pick(user, at, /Sample New/);
+      await asks(at, SAVE, "Exchange rate");
+      // back to the first vendor: still the person's to pick
+      await pick(user, at, /Sample Hosting/);
+      await asks(at, SAVE, "Exchange rate");
+      await choose(user, at, "USD");
+      expect(within(at).queryByText(ASK)).toBeNull();
+      expect(field(language, at, "Exchange rate")).toHaveValue("");
+      await send(user, at, SAVE, sent, { vendor: "v1", amount_minor: 10_000, currency: "USD" });
+      expect(sent.at(-1)).not.toHaveProperty("fx_rate");
+    });
+
+    it("keeps a currency that is still offered, though the next vendor bills in another", async () => {
+      const user = userEvent.setup();
+      const { sent, at } = await open(user);
+      await type(user, at, "Amount", "100");
+      await pick(user, at, /Sample Cloud/);
+      await nowOn(at, "EGP");
+      expect(within(at).queryByText(say(language, "Category, currency and card were filled from this vendor."))).toBeNull();
+      await send(user, at, SAVE, sent, { vendor: "v3", amount_minor: 10_000, currency: "EGP" });
+      await choose(user, at, "USD");
+      await type(user, at, "Exchange rate", "50");
+      await pick(user, at, /Sample New/);
+      await send(user, at, SAVE, sent, { vendor: "v2", amount_minor: 10_000, currency: "USD", fx_rate: "50" });
+    });
+
+    it("takes the vendor's currency while no amount is typed", async () => {
+      const user = userEvent.setup();
+      const { sent, at } = await open(user);
+      await pick(user, at, /Sample Cloud/);
+      await nowOn(at, "USD");
+      await type(user, at, "Amount", "100");
+      await send(user, at, SAVE, sent, { vendor: "v3", amount_minor: 10_000, currency: "USD" });
+    });
+
+    it("drops a typed rate when the currency is changed by hand", async () => {
+      const user = userEvent.setup();
+      const { sent, at } = await open(user);
+      await pick(user, at, /Sample Hosting/);
+      await type(user, at, "Amount", "100");
+      await choose(user, at, "GBP");
+      await type(user, at, "Exchange rate", "65");
+      await choose(user, at, "USD");
+      expect(field(language, at, "Exchange rate")).toHaveValue("");
+      await send(user, at, SAVE, sent, { amount_minor: 10_000, currency: "USD" });
+      expect(sent.at(-1)).not.toHaveProperty("fx_rate");
+    });
+  });
+
+  describe("a payment", () => {
+    const SAVE = "Record payment";
+    const DEALT: Record<string, string[]> = { c1: ["GBP"], c2: ["EGP"], c3: ["GBP"] };
+    async function open(user: User, theirs: (id: string) => Response | Promise<Response> = (id) => Response.json({ currencies: DEALT[id] })) {
+      const { sent, handler } = server((_request, url) => {
+        const id = /^\/api\/finance\/clients\/(c\d)\/(currencies|payments)\/$/.exec(url.pathname);
+        if (url.pathname === "/api/clients/") return Response.json(page([{ id: "c1", name: "Demo Client A" }, { id: "c2", name: "Demo Client B" }, { id: "c3", name: "Demo Client C" }]));
+        if (_request.method !== "GET" || !id) return undefined;
+        return id[2] === "currencies" ? theirs(id[1]!) : Response.json({ results: [], more: false });
+      });
+      renderPart(<In language={language}><RecordPaymentButton /></In>, as(language, "finance.view", "finance.record_payment", "clients.view"), handler);
+      await user.click(await screen.findByRole("button", { name: /^(Record payment|تسجيل دفعة|سجّل دفعة)$/ }));
+      const at = await screen.findByRole("dialog");
+      await nowOn(at, "EGP");
+      await chooseOption(user, field(language, at, "What it is for"), say(language, "Upfront order"));
+      await user.click(within(at).getByRole("radio", { name: say(language, "InstaPay") }));
+      await user.click(within(at).getByLabelText(currencyBox(language, "Received on")));
+      await pickDay(user, document.querySelector<HTMLElement>("button[data-day]:not([disabled])")!.dataset.day!);
+      return { sent, at };
+    }
+    const client = (user: User, at: HTMLElement, name: string) => chooseOption(user, field(language, at, "Client"), name);
+    /** GBP is offered once the client's own currencies are read. */
+    const pounds = async (user: User, at: HTMLElement) => {
+      await waitFor(async () => expect(await offeredBy(user, field(language, at, "Currency"))).toHaveLength(3));
+      await choose(user, at, "GBP");
+    };
+
+    it.each(["client first", "amount first"])("asks when the next client does not deal in it: %s", async (order) => {
+      const user = userEvent.setup();
+      const { sent, at } = await open(user);
+      if (order === "amount first") await type(user, at, "Amount", "100");
+      await client(user, at, "Demo Client A");
+      await pounds(user, at);
+      if (order === "client first") await type(user, at, "Amount", "100");
+      await type(user, at, "Rate to EGP", "65");
+      await client(user, at, "Demo Client B");
+      await asks(at, SAVE, "Rate to EGP");
+      await choose(user, at, "USD");
+      expect(field(language, at, "Rate to EGP")).toHaveValue("");
+      await type(user, at, "Rate to EGP", "50");
+      await send(user, at, SAVE, sent, { amount_minor: 10_000, currency: "USD", fx_rate: "50" });
+    });
+
+    it("keeps it, with its rate, for a client who deals in it too, and saving waits until that is read", async () => {
+      const user = userEvent.setup();
+      let arrive = () => {};
+      const late = new Promise<void>((resolve) => { arrive = resolve; });
+      const { sent, at } = await open(user, (id) => (id === "c3" ? late.then(() => Response.json({ currencies: ["GBP"] })) : Response.json({ currencies: DEALT[id] })));
+      await client(user, at, "Demo Client A");
+      await pounds(user, at);
+      await type(user, at, "Amount", "100");
+      await type(user, at, "Rate to EGP", "65");
+      await client(user, at, "Demo Client C");
+      expect(save(at, SAVE)).toBeDisabled();
+      expect(field(language, at, "Currency")).toHaveTextContent("GBP");
+      arrive();
+      await waitFor(() => expect(save(at, SAVE)).toBeEnabled());
+      await send(user, at, SAVE, sent, { amount_minor: 10_000, currency: "GBP", fx_rate: "65" });
+    });
+
+    it("asks when the next client's currencies cannot be read", async () => {
+      const user = userEvent.setup();
+      const { at } = await open(user, (id) => (id === "c1" ? Response.json({ currencies: ["GBP"] }) : apiError(500, "server_error")));
+      await client(user, at, "Demo Client A");
+      await pounds(user, at);
+      await type(user, at, "Amount", "100");
+      await client(user, at, "Demo Client B");
+      await asks(at, SAVE, "Rate to EGP");
+    });
+
+    it("drops a typed rate when the currency is changed by hand", async () => {
+      const user = userEvent.setup();
+      const { at } = await open(user);
+      await client(user, at, "Demo Client A");
+      await type(user, at, "Amount", "100");
+      await pounds(user, at);
+      await type(user, at, "Rate to EGP", "65");
+      await choose(user, at, "USD");
+      expect(field(language, at, "Rate to EGP")).toHaveValue("");
+    });
+  });
+
+  // nothing but the person changes the currency of these: what is sent is the pair on the screen
+  it.each([
+    ["a server's cost", "Amount", { cost_amount: "100", cost_currency: "USD" }],
+    ["a plan's price", "Cost / month", { monthly_price_minor: 10_000, currency: "USD" }],
+    ["a new version of a contract", "Base fee per month", { base_fee_minor: 10_000, currency: "USD" }],
+  ].flatMap(([name, amount, body]) => ["amount first", "currency first"].map((order) => [name, order, amount, body] as [string, string, string, object])))("%s sends the amount in the currency shown: %s", async (name, order, amount, body) => {
+    const user = userEvent.setup();
+    const { sent, handler } = server();
+    const form = FORMS[name]!;
+    const at = await form.open(user, language, handler);
+    await nowOn(at, "GBP");
+    if (name === "a new version of a contract") await form.ready!(user, at, language);
+    if (order === "amount first") await type(user, at, amount, "100");
+    await choose(user, at, "USD");
+    if (order === "currency first") await type(user, at, amount, "100");
+    await send(user, at, form.save, sent, body);
+  });
+
+  it.each(["billing first", "currency first"])("a vendor sends the currency picked: %s", async (order) => {
+    const user = userEvent.setup();
+    const { sent, handler } = server();
+    const at = await FORMS["a vendor"]!.open(user, language, handler);
+    if (order === "currency first") await choose(user, at, "USD");
+    await user.click(within(at).getByRole("radio", { name: say(language, "Yearly") }));
+    if (order === "billing first") await choose(user, at, "USD");
+    await send(user, at, "Save vendor", sent, { currency: "USD", billing: "yearly" });
+  });
+
+  it.each([
+    ["price", { monthly_price_minor: 70_000, currency: "GBP" }],
+    ["currency", { monthly_price_minor: 500, currency: "USD" }],
+  ] as const)("a plan whose %s this person changed never takes half of someone else's price", async (changed, body) => {
+    const user = userEvent.setup();
+    const theirs = { ...PLAN, monthly_price_minor: 900, currency: "EGP", version: 2 };
+    const { sent, handler } = server((request) => (request.method === "PATCH" ? apiError(409, "stale_version", { version: 2, current: theirs }) : undefined));
+    const at = await FORMS["a plan's price"]!.open(user, language, handler);
+    if (changed === "price") await type(user, at, "Cost / month", "700");
+    else await choose(user, at, "USD");
+    await send(user, at, "Save the plan", sent, { version: 1, ...body });
+    await waitFor(() => expect(save(at, "Save the plan")).toBeEnabled());
+    await send(user, at, "Save the plan", sent, { version: 2, ...body });
+  });
+
+  it.each(["From currency", "To currency"] as const)("an exchange rate is typed again after its \"%s\" changes", async (side) => {
+    const user = userEvent.setup();
+    const { sent, handler } = server();
+    const form = FORMS["an exchange rate"]!;
+    const at = await form.open(user, language, handler);
+    await form.ready!(user, at, language);
+    const rate = within(at).getByRole("textbox", { name: say(language, "Rate · section") });
+    expect(rate).toHaveValue("60");
+    await choose(user, at, "USD", side);
+    expect(rate).toHaveValue("");
+    await user.type(rate, "50");
+    await send(user, at, form.save, sent, { from_currency: side === "From currency" ? "USD" : "GBP", to_currency: side === "From currency" ? "EGP" : "USD", rate: "50" });
+  });
+});

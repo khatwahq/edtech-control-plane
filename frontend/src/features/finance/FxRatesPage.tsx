@@ -83,6 +83,8 @@ function RateForm({ rates, inUse, onDone }: { rates: FxRate[]; inUse: string[]; 
   const fields = fieldErrors(error);
   const problem = (mine?: string, server?: string[]) => (mine ? tx(mine) : server?.map((text) => tx(text)).join(" "));
   const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+  // a typed rate is between the two currencies it was typed for
+  const setSide = (side: "from" | "to", code: string) => set({ [side]: code, ...(draft[side] && draft[side] !== code && { value: "" }) });
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -111,9 +113,9 @@ function RateForm({ rates, inUse, onDone }: { rates: FxRate[]; inUse: string[]; 
         options={[{ value: "", label: tx("Choose a month · control"), disabled: true }, ...recentMonths().map((value) => ({ value, label: monthName(value) }))]} />
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <CurrencyField required={false} label={tx("From currency")} hint={tx("What the cost is in, for example USD.")} error={problem(shown.from, fields.from_currency)}
-          value={draft.from} own={used} onChange={(from) => set({ from })} />
+          value={draft.from} own={used} onChange={(from) => setSide("from", from)} />
         <CurrencyField required={false} label={tx("To currency")} hint={tx("What the client's invoices are in.")} error={problem(shown.to, fields.to_currency)}
-          value={draft.to} own={used} onChange={(to) => set({ to })} />
+          value={draft.to} own={used} onChange={(to) => setSide("to", to)} />
       </div>
       <Field label={tx("Rate · section")} hint={tx("How many of the second currency one of the first buys in that month.")} error={problem(shown.value, fields.rate)}>
         <Input inputMode="decimal" value={draft.value} onChange={(event) => set({ value: event.target.value })} />

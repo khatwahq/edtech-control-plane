@@ -21,6 +21,7 @@ import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
+import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
 import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -267,9 +268,12 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const { language } = useT();
   // money for a client, or back to it, can always be in a currency it already deals in, hidden or not
   const dealtIn = useGetClientCurrenciesQuery(clientId, { skip: !clientId });
-  const { preselect, offered: listed } = useCurrencies();
-  const [typedDraft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency, fx_rate: null, received_on: "", reference: "", note: "" });
-  const draft = { ...typedDraft, currency: typedDraft.currency || preselect };
+  const own = [invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...(dealtIn.currentData?.currencies ?? [])];
+  const list = useCurrencies(...own);
+  const [typedDraft, setDraft] = useState<Omit<Draft, "currency" | "fx_rate">>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", received_on: "", reference: "", note: "" });
+  const unread = [dealtIn, theirs].some((query) => query.isFetching && !query.currentData);
+  const inCurrency = useAmountCurrency({ list, amount: typedDraft.amount, automatic: list.preselect, starts: invoice?.currency || currency, pending: unread });
+  const draft: Draft = { ...typedDraft, currency: inCurrency.currency, fx_rate: inCurrency.rate };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);
@@ -284,7 +288,10 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const extra = Boolean(target?.open_minor && typed && typed > target.open_minor);
 
   const set = (patch: Partial<Draft>) => {
-    setDraft((current) => ({ ...current, ...patch }));
+    const { currency: code, fx_rate: typedRate, ...rest } = patch;
+    if (code !== undefined) inCurrency.choose(code);
+    if (typedRate != null) inCurrency.typeRate(typedRate);
+    setDraft((current) => ({ ...current, ...rest }));
     // what was wrong with a field goes when it changes (the service also follows the kind and the purpose)
     setShown((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !(key.replace("_minor", "") in patch) && !(key === "service" && ("kind" in patch || "purpose" in patch)))));
     if (Object.keys(patch).some((key) => key !== "note")) {
@@ -368,10 +375,10 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   const matches = warning?.payments?.length ?? 0;
   return (
-    <SheetForm onSubmit={submit} busy={recording.isLoading} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
+    <SheetForm onSubmit={submit} busy={recording.isLoading} disabled={inCurrency.blocked} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
       note={tx("After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.")}
       error={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null}>
-      {known === undefined && <ClientPicker value={picked} onChange={(next) => { setPicked(next); setPays(""); if (!listed(typedDraft.currency)) set({ currency: "", fx_rate: null }); setWarning(null); setShown((errors) => ({ ...errors, client: "" })); }} error={errorFor("client")} />}
+      {known === undefined && <ClientPicker value={picked} onChange={(next) => { setPicked(next); setPays(""); setWarning(null); setShown((errors) => ({ ...errors, client: "" })); }} error={errorFor("client")} />}
       {invoice && (
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-xl bg-soft px-3.5 py-3 text-[13px] text-t2">
           <span>{tx("Pays invoice {number}", { number: invoice.number ?? "" })}</span>
@@ -396,10 +403,10 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
       )}
       <FieldPair>
         <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
-          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value, ...(!typedDraft.currency && { currency: draft.currency }) })} />
+          <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
         </Field>
         <div className="flex min-w-0 flex-col gap-1.5">
-          <CurrencyField value={draft.currency} own={[invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...(dealtIn.currentData?.currencies ?? [])]} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
+          <CurrencyField value={draft.currency} own={own} onChange={(next) => set({ currency: next })} error={inCurrency.asks ? tx(ASK_CURRENCY) : errorFor("currency")} />
           {dealtIn.isFetching && !dealtIn.currentData && <p role="status" className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("Loading the client's other currencies")}</p>}
           {!dealtIn.currentData && <CurrenciesUnread title="Could not load the client's other currencies" from={{ error: dealtIn.error, retry: () => void dealtIn.refetch() }} />}
         </div>

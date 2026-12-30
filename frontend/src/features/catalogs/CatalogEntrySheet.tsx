@@ -127,7 +127,9 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
       if (current) {
         const theirs = typedOf(current);
         const mine = Object.entries(typed).filter(([key, value]) => value !== saved[key as keyof Typed]);
-        setTyped({ ...theirs, ...Object.fromEntries(mine) });
+        // a price and its currency stay together: neither is put beside the other person's half
+        const priced = mine.some(([key]) => key === "price" || key === "currency") && { price, currency };
+        setTyped({ ...theirs, ...Object.fromEntries(mine), ...priced });
         setEntry(current);
       }
       return;

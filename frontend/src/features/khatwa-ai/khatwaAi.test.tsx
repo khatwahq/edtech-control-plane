@@ -718,11 +718,12 @@ describe("Khatwa AI: the providers' balances", () => {
   describe.each(["en", "ar"] as const)("a top-up's currency (%s)", (language) => {
     const say = (text: string) => (language === "ar" ? AI_AR[text]! : text);
     const row = (name: string, is_active = true) => ({ id: name, name, order: 1, is_active, is_default: name === "EGP", version: 1 });
-    async function open(currencies: () => Response, refuse?: string, vendors = Response.json({ results: VENDORS })) {
+    async function open(currencies: () => Response, refuse?: string, vendors = Response.json({ results: VENDORS }), sent: Record<string, unknown>[] = []) {
       const user = userEvent.setup();
       const base = serve({ "wallets/": () => Response.json(walletsOf()), "/api/finance/vendors/": () => vendors.clone(), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [] }) });
-      renderApp("/khatwa-ai?tab=providers", { ...meWith(...BUYER), language }, (request, url) => {
+      renderApp("/khatwa-ai?tab=providers", { ...meWith(...BUYER), language }, async (request, url) => {
         if (url.pathname === "/api/catalogs/currencies/") return currencies();
+        if (request.method === "POST" && url.pathname.includes("/wallets/")) sent.push((await request.clone().json()) as Record<string, unknown>);
         if (refuse && request.method === "POST" && url.pathname.includes("/wallets/")) return apiError(400, "currency_not_listed", { fields: { [refuse]: ["Choose a currency from the list in Settings, Catalogs."] } });
         return base.handler(request, url);
       });
@@ -742,8 +743,8 @@ describe("Khatwa AI: the providers' balances", () => {
       const { user, box, field } = await open(() => Response.json({ results: [row("EGP"), row("USD", false)] }));
       await user.type(box.getByLabelText(say("Amount paid")), "25");
       expect(field).toHaveTextContent(say("Choose"));
-      await user.click(box.getByRole("button", { name: say("Record a top-up") }));
-      expect(await box.findByRole("alert")).toHaveTextContent(say("Choose a currency."));
+      expect(await box.findByRole("alert")).toHaveTextContent(say("Choose the currency of the amount you typed."));
+      expect(box.getByRole("button", { name: say("Record a top-up") })).toBeDisabled();
     });
 
     it("keeps dollars for a vendor already billed in them, though the list hides them", async () => {
@@ -751,6 +752,63 @@ describe("Khatwa AI: the providers' balances", () => {
       const { field } = await open(() => Response.json({ results: [row("EGP"), row("USD", false)] }), undefined, billed);
       await waitFor(() => expect(field).toHaveTextContent("USD"));
       expect(field).toHaveTextContent(language === "ar" ? "مخفية" : "Hidden");
+    });
+
+    describe("a typed amount keeps its currency", () => {
+      const LIST = [row("EGP"), row("USD"), row("GBP", false)];
+      const HELD = [{ ...VENDORS[0], billed_in: ["GBP"] }, { ...VENDORS[1], billed_in: [] }];
+      const RATE = (code: string) => (code === "USD" ? say("Pounds for one dollar") : say("Exchange rate ({currency} to EGP)").replace("{currency}", code));
+      async function start() {
+        const sent: Record<string, unknown>[] = [];
+        const { user, box, field } = await open(() => Response.json({ results: LIST }), undefined, Response.json({ results: HELD }), sent);
+        await waitFor(() => expect(field).toHaveTextContent("USD"));
+        const choose = async (label: string, name: RegExp) => { await user.click(box.getByRole("combobox", { name: say(label) })); await user.click(await screen.findByRole("option", { name })); };
+        return { user, box, field, sent, choose, amount: box.getByLabelText(say("Amount paid")), save: box.getByRole("button", { name: say("Record a top-up") }) };
+      }
+
+      it.each(["vendor first", "amount first"])("asks when the next vendor was never billed in it: %s", async (order) => {
+        const { user, box, field, sent, choose, amount, save } = await start();
+        if (order === "amount first") await user.type(amount, "100");
+        await choose("Vendor", /Anthropic/);
+        await choose("Currency", /GBP/);
+        if (order === "vendor first") await user.type(amount, "100");
+        await user.type(box.getByLabelText(RATE("GBP")), "65");
+        await user.type(box.getByLabelText(say("Dollars the provider added")), "130");
+        await choose("Vendor", /Other/);
+        expect(await box.findByText(say("Choose the currency of the amount you typed."))).toBeVisible();
+        expect(amount).toHaveValue("100");
+        expect(field).toHaveTextContent(say("Choose"));
+        expect(save).toBeDisabled();
+        await choose("Currency", /USD/);
+        expect(box.getByLabelText(RATE("USD"))).toHaveValue("");
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v2", amount_minor: 10_000, currency: "USD", credit_micro: 130_000_000 });
+        expect(sent[0]).not.toHaveProperty("fx_rate");
+      });
+
+      it("keeps a currency that is still offered, and its rate", async () => {
+        const { user, box, sent, choose, amount, save } = await start();
+        await user.type(amount, "100");
+        await user.type(box.getByLabelText(RATE("USD")), "50");
+        await choose("Vendor", /Other/);
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v2", amount_minor: 10_000, currency: "USD", fx_rate: "50" });
+      });
+
+      it("drops a typed rate when the currency is changed by hand", async () => {
+        const { user, box, sent, choose, amount, save } = await start();
+        await user.type(amount, "100");
+        await user.type(box.getByLabelText(RATE("USD")), "50");
+        await choose("Currency", /GBP/);
+        expect(box.getByLabelText(RATE("GBP"))).toHaveValue("");
+        await user.type(box.getByLabelText(say("Dollars the provider added")), "130");
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ amount_minor: 10_000, currency: "GBP" });
+        expect(sent[0]).not.toHaveProperty("fx_rate");
+      });
     });
 
     it("says that the list could not be read, and reads it again", async () => {
