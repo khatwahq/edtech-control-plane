@@ -45,7 +45,7 @@ export function LibraryKeyField({ clientId, action, version, busy, onSent, words
         </div>
         <span id={`${id}-note`} className="text-t3">{fill("It goes to the client's server. The panel does not keep it.")}</span>
       </div>
-      {refused && <p role="alert" className="m-0 text-bad">{words(refused, fill)} {fill("The field was emptied. Paste the key again.")}</p>}
+      {refused && <p role="alert" className="m-0 text-bad">{words(refused, fill)}{refused.code !== "owner_required" && ` ${fill("The field was emptied. Paste the key again.")}`}</p>}
     </form>
   );
 }

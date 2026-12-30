@@ -1,4 +1,4 @@
-import { Check, CircleHelp, Clock, Loader2, MoreHorizontal, X } from "lucide-react";
+import { Check, CircleHelp, Clock, Loader2, MoreHorizontal, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useAppDispatch } from "@/app/hooks";
@@ -11,6 +11,7 @@ import { StatusBadge, type BadgeTone } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import type { ClientDetail } from "@/features/fleet/fleetApi";
+import { isOwner } from "@/features/fleet/hostRules";
 import { Card, TextLink } from "@/features/fleet/hub/parts";
 import { SelectableValue } from "@/features/fleet/SelectableValue";
 import { useT } from "@/i18n";
@@ -21,8 +22,8 @@ import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import {
-  ACTION_TEXT, CONTROL_TEXT, LOST_ANSWER, NEEDS_OTHERWISE, NEEDS_TEXT, NO_BUTTON_TEXT, OPTION_TEXT, PROTECTION_NEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, STATE_TEXT, STEP_TEXT, type ShownStep,
-  WAITING_TEXT, WAITS_OTHERWISE, differingOptions, domainProblem, failureText, outcomeOf, protectionOf, stepsOf,
+  ACTION_TEXT, CONTROL_TEXT, LOST_ANSWER, NEEDS_OTHERWISE, NEEDS_TEXT, NO_BUTTON_TEXT, OPTION_TEXT, OWNER_ADDS_KEY, PROTECTION_NEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, SITE_MAY_BE_DOWN, STATE_TEXT, STEP_TEXT, type ShownStep,
+  WAITING_TEXT, WAITS_OTHERWISE, differingOptions, domainProblem, failureText, fixFirst, leavesSiteDown, onlyWaits, outcomeOf, protectionOf, stepsOf, unknownFailure,
 } from "./libraryCodes";
 import { LibraryKeyField } from "./LibraryKeyField";
 import {
@@ -112,13 +113,13 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
   // the setup's own job is told by its steps; a check, "Apply settings" and an older job by the line under them
   const told = job?.steps !== undefined && !["check", "apply"].includes(job.action);
   const stopped = steps.some((step) => step.state === "failed" || step.state === "unknown");
-  const lost = told && !stopped && (job.state === "failed" || job.state === "unknown") ? job : null; // it ended before any step
+  const lost = told && !stopped && !Object.hasOwn(WAITING_TEXT, job.failure_code) && (job.state === "failed" || job.state === "unknown") ? job : null; // it ended before any step
   const found = !linked && job && (job.failure_code === "library_exists" || byName.create.failure_code === "library_exists") ? job : null;
   const outcome = job && !told ? outcomeOf(job) : { said: [], next: [] };
   const protection = protectionOf(newest, data.library_id);
-  const starts = manages && !problem && !working && (automatic ? !allDone : !linked) && !found?.library_id;
+  const starts = manages && !problem && !working && (automatic ? !allDone && !onlyWaits(steps) : !linked) && !found?.library_id;
   const asksKey = job?.needs === "library_key" && manages && !problem && !working;
-  const start = !automatic ? "Create library" : stopped || lost ? "Try again" : steps.some((step) => step.state === "done" || step.state === "waiting") ? "Finish the setup" : "Set up the library";
+  const start = !automatic ? "Create library" : stopped || lost ? (fixFirst(steps, job) ? "It is put right, go on" : "Try again") : steps.some((step) => step.state === "done" || step.state === "waiting") ? "Finish the setup" : "Set up the library";
   // what to press is said only where the button is; anyone else reads who can go on
   const has = manages && !problem && (job?.action === "create" && job.failure_code !== "created_not_set_up" ? !linked : linked);
   const noButton = (outcome.next.length > 0 || found || stopped || lost || data.old_key) && !manages ? NO_BUTTON_TEXT[archived ? "archived" : "permission"] : null;
@@ -133,7 +134,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
       <DropdownMenuContent align="end"><DropdownMenuItem disabled={busy} onSelect={() => setRotating(true)}>{fill("Make a new key")}</DropdownMenuItem></DropdownMenuContent>
     </DropdownMenu>
   );
-  const plain = (step: ShownStep) => { const now = said(step.state, step.failure_code); return <span className={now?.look}>{fill(now?.text ?? STEP_TEXT[step.name][1])}</span>; };
+  const plain = (step: ShownStep) => { const now = said(step.state, step.failure_code); return step.state === "failed" && leavesSiteDown(step.failure_code) ? <SiteDown fill={fill}>{fill(now!.text)}</SiteDown> : <span className={now?.look}>{fill(now?.text ?? STEP_TEXT[step.name][1])}{step.state === "failed" && <Code code={unknownFailure(step.failure_code)} />}</span>; };
 
   return frame(
     <>
@@ -155,8 +156,9 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
         </Step>
       </ol>
       {job?.needs && !working && !asksKey && <Needs what={job.needs} fill={fill} />}
-      {asksKey && <LibraryKeyField clientId={client.id} action={job.action === "rotate" ? "rotate" : "setup"} version={version} busy={busy} words={refusalOf} onSent={() => setAccepted(shown)} />}
-      {lost && <p className={cn("m-0 text-[12.5px] leading-[1.7]", lost.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(lost.state === "unknown" ? LOST_ANSWER : failureText(lost.failure_code))}</p>}
+      {asksKey && !isOwner(me) && <p role="status" className={NOTE}>{fill(OWNER_ADDS_KEY)}</p>}
+      {asksKey && isOwner(me) && <LibraryKeyField clientId={client.id} action={job.action === "rotate" ? "rotate" : "setup"} version={version} busy={busy} words={refusalOf} onSent={() => setAccepted(shown)} />}
+      {lost && <p className={cn("m-0 text-[12.5px] leading-[1.7]", lost.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(lost.state === "unknown" ? LOST_ANSWER : failureText(lost.failure_code))}{lost.state === "failed" && <Code code={unknownFailure(lost.failure_code)} />}</p>}
       {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
       {starts && !asksKey && <div><Button type="button" size="compact" disabled={busy} onClick={() => void ask(automatic ? "setup" : "create")}>{fill(start)}</Button></div>}
       {!automatic && linked && !connected && <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("The panel cannot do the rest by itself yet.")}</p>}
@@ -180,7 +182,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
             )}
             {linked && <span className="ms-auto flex flex-wrap gap-2">{button("check", "Check settings")}{button("apply", "Apply settings")}</span>}
           </div>
-          {outcome.said.length > 0 && job && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{[...outcome.said, ...(has ? outcome.next.filter((text) => starts || !text.includes("{button}")) : [])].map((text) => fill(text, { button: fill(start) })).join(" ")}</p>}
+          {outcome.said.length > 0 && job && <p className={cn("m-0 text-[12.5px] leading-[1.7]", job.state === "unknown" ? "text-warn-text" : "text-bad")}>{[...outcome.said, ...(has ? outcome.next.filter((text) => starts || !text.includes("{button}")) : [])].map((text) => fill(text, { button: fill(start) })).join(" ")}{job.state === "failed" && <Code code={unknownFailure(job.failure_code)} />}</p>}
           {found && (found.library_id ? (
             <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
               <span>{fill("Its number is below.")}{manages && ` ${fill("Check in VStream that it is this client's, then link it.")}`}</span>
@@ -240,10 +242,26 @@ function Step({ n, step, badge, when, fill, children }: { n: number; step: Shown
   );
 }
 
+/** The code of a failure that has no words here, small beside the sentence. */
+function Code({ code }: { code: string }) {
+  return code ? <bdi dir="ltr" className="ms-1.5 break-all font-mono text-[11.5px] text-t3">{code}</bdi> : null;
+}
+
+/** The only end that asks for somebody at once. */
+function SiteDown({ children, fill }: { children: ReactNode; fill: FilledText }) {
+  return (
+    <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-bad bg-bad-tint px-3.5 py-3 text-[13px] leading-[1.7] text-bad">
+      <TriangleAlert aria-hidden="true" strokeWidth={2} className="mt-[3px] size-4 flex-none" />
+      <div className="min-w-0"><p className="m-0 font-semibold">{fill(SITE_MAY_BE_DOWN)}</p>{children}</div>
+    </div>
+  );
+}
+
 /** What a step says now: why it stopped, what it waits for, or what it does. */
 function said(state: ShownStep["state"], code: string): { text: string; look?: string } | null {
-  if (state === "failed") return { text: failureText(code), look: "text-bad" };
-  if (state === "unknown") return { text: LOST_ANSWER, look: "text-warn-text" };
+  // the values were taken back and the site runs: told as a warning, not as a loss
+  if (state === "failed") return { text: failureText(code), look: code === "rolled_back" ? "text-warn-text" : "text-bad" };
+  if (state === "unknown") return { text: code === "lost" ? failureText(code) : LOST_ANSWER, look: "text-warn-text" };
   if (state === "waiting") return { text: waitingFor(code)[1] };
   return null;
 }
@@ -261,7 +279,7 @@ function Servers({ rows, step, when, fill }: { rows: LibraryServer[]; /** The st
             <bdi className="break-all font-mono text-[12px] text-t1">{row.label}</bdi>
             <StepBadge state={state} code={row.failure_code} fill={fill} />
             {row.at && state === "done" && <span className="text-[12px]">{when(row.at)}</span>}
-            {text && state !== "none" && <span className={cn("w-full", text.look)}>{fill(text.text)}</span>}
+            {text && state === "failed" && leavesSiteDown(row.failure_code) ? <div className="w-full"><SiteDown fill={fill}>{fill(text.text)}</SiteDown></div> : text && state !== "none" && <span className={cn("w-full", text.look)}>{fill(text.text)}{state === "failed" && <Code code={unknownFailure(row.failure_code)} />}</span>}
           </li>
         );
       })}
@@ -269,9 +287,10 @@ function Servers({ rows, step, when, fill }: { rows: LibraryServer[]; /** The st
   );
 }
 
+const NOTE = "m-0 rounded-lg bg-soft px-3.5 py-3 text-[12.5px] leading-[1.7] text-t2";
 /** What the job cannot get by itself, in words. */
 function Needs({ what, fill }: { what: string; fill: FilledText }) {
-  return <p role="status" className="m-0 rounded-lg bg-soft px-3.5 py-3 text-[12.5px] leading-[1.7] text-t2">{fill(NEEDS_TEXT[what] ?? NEEDS_OTHERWISE)}</p>;
+  return <p role="status" className={NOTE}>{fill(NEEDS_TEXT[what] ?? NEEDS_OTHERWISE)}</p>;
 }
 
 /** After a new key, until a person says that the old one is deleted: only VStream's dashboard deletes a key. */

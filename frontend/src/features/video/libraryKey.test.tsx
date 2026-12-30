@@ -20,10 +20,10 @@ const asking = (extra: Partial<LibraryJob> = {}): VideoLibrary => ({ library_ver
   steps: [{ name: "create", state: "done", failure_code: "", at: AT }, { name: "settings", state: "done", failure_code: "", at: AT }, { name: "server", state: "waiting", failure_code: "", at: null }, { name: "test", state: "waiting", failure_code: "", at: null }], ...extra,
 } });
 
-function open(library: VideoLibrary, answer: (body: string) => Response | Promise<Response>, language: "en" | "ar" = "en") {
+function open(library: VideoLibrary, answer: (body: string) => Response | Promise<Response>, language: "en" | "ar" = "en", owner = true) {
   const sent: { path: string; body: string }[] = [];
   let proven = false;
-  const app = renderApp("/clients/c1?tab=platform", { ...meWith("clients.view", "servers.view", "video.view", "video.manage"), language }, async (request, url) => {
+  const app = renderApp("/clients/c1?tab=platform", { ...meWith("clients.view", "servers.view", "video.view", "video.manage"), language, roles: [{ id: "r0", name: owner ? "Owner" : "Operations", is_system: owner }] }, async (request, url) => {
     if (url.pathname === "/api/clients/c1/") return Response.json(CLIENT);
     if (url.pathname === "/api/servers/") return Response.json(page([]));
     if (url.pathname === "/api/clients/c1/running/") return Response.json({ results: [] });
@@ -83,6 +83,19 @@ describe("the library's key, pasted once", () => {
     nowhere(app);
   });
 
+  it("a refusal for not being an Owner any more says that, and does not ask to paste again", async () => {
+    const user = userEvent.setup();
+    const app = open(asking(), () => apiError(403, "owner_required"));
+    await user.type(await field(), VALUE);
+    await user.click(screen.getByRole("button", { name: "Send the key" }));
+    const ask = await dialog();
+    await user.type(ask.getByRole("textbox"), "135790");
+    await user.click(ask.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Only an Owner may add the library's key. Nothing was sent.")).toBeVisible();
+    expect(screen.queryByText(/Paste the key again/)).toBeNull();
+    nowhere(app);
+  });
+
   it("after a cancelled code it is nowhere, and nothing was sent", async () => {
     const user = userEvent.setup();
     const app = open(asking(), () => Response.json({}, { status: 202 }));
@@ -130,7 +143,15 @@ describe("the library's key, pasted once", () => {
     expect([...form.querySelectorAll("button")].map((button) => button.textContent)).toEqual([say(language, "Send the key")]); // no "show"
   });
 
-  it.each([["null", { needs: null }], ["absent", { needs: undefined }], ["another thing", { needs: "something_else" }], ["the key, but the job runs", { state: "running" }]] as [string, Partial<LibraryJob>][])("is not there while what is needed is %s", async (_case, extra) => {
+  it.each(["en", "ar"] as const)("(%s) somebody else who manages the library reads that an Owner adds it, and has no field", async (language) => {
+    open(asking(), () => Response.json({}, { status: 202 }), language, false);
+    expect(await screen.findByText(say(language, "An Owner adds the library's key here."))).toBeVisible();
+    expect(document.querySelector("input[type=password]")).toBeNull();
+    expect(screen.queryByRole("button", { name: say(language, "Send the key") })).toBeNull();
+    expect(screen.queryByRole("button", { name: say(language, "Finish the setup") })).toBeNull(); // it would only ask for the key again
+  });
+
+  it.each([["null", { needs: null }], ["absent", { needs: undefined }], ["another thing", { needs: "something_else" }], ["the key, but the job runs", { state: "running" }]] as [string, Partial<LibraryJob>][])("is not there for an Owner either while what is needed is %s", async (_case, extra) => {
     open(asking(extra), () => Response.json({}, { status: 202 }));
     expect(await screen.findByRole("heading", { name: "Connect the server" })).toBeVisible();
     expect(screen.queryByLabelText("The library's key")).toBeNull();

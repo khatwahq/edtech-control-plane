@@ -38,7 +38,28 @@ export const FAILURE_TEXT: Record<string, string> = {
   client_archived: "The client was archived before it started. Nothing was sent.",
   client_changed: "The client's domain changed before it started. Nothing was sent.",
   link_changed: "The client's library changed before it started. Nothing was sent.",
+  // the client's server (Platform's `video-install set`, v1.1): each says what became of the client's site
+  library_differs: "The server is set to another library, so the panel left it. Nothing changed, and the client's site works as before. Check first which library is this client's.",
+  other_domain: "The client's sites do not belong to this server's domain. Nothing changed, and the client's site works as before. Check the client's domain in the panel.",
+  new_secrets_needed: "The server still has values of the old library, and the panel did not have all the new ones. Nothing changed, and the client's site works as before. Tell a technical person.",
+  wrong_client: "This server says that it belongs to another client. Nothing changed, and the client's site works as before. Check the server's client and address in the panel.",
+  deploy_running: "A deploy is running on the server. Nothing changed, and the client's site works as before. Try again when it ends.",
+  config: "The server's settings file is missing something. Nothing changed, and the client's site stays as it was. Tell a technical person.",
+  unfinished_deploy: "An earlier deploy on this server did not finish. Nothing changed, and the client's site stays as it was. Finish that deploy first.",
+  not_healthy_before: "The client's site already had a problem, so the panel did not touch it. Nothing changed. Look at the server's status first.",
+  write_failed: "The server could not save the new values. Nothing changed, and the client's site works as before. Try again. If it happens again, tell a technical person.",
+  rolled_back: "The site did not start well with the new values, so the server put the old ones back. The client's site works as before. Try again. If it happens again, tell a technical person.",
+  rollback_failed: "The new values did not work, and the server could not put the old ones back.",
+  lost: "The server's answer was lost. It finishes by itself, or puts the old values back. Try again: the panel asks the server first what it has.",
 };
+/** The one end that may leave the client's site down: said first, and as strongly as the panel can. */
+export const SITE_MAY_BE_DOWN = "The client's site may be down. Call a technical person now.";
+export const leavesSiteDown = (code: string) => code === "rollback_failed";
+/** Asking again changes nothing until a person put something right. */
+const FIX_FIRST = [
+  "library_differs", "other_domain", "new_secrets_needed", "wrong_client", "config", "unfinished_deploy", "not_healthy_before", "rollback_failed",
+  "library_of_another", "created_not_linked", "test_refused", "unauthorized", "not_configured",
+];
 /** Only "Apply settings" puts the settings right after such a connect, and only the setup asks for a test message. */
 const CONNECT_AFTER = "Once the settings are right, press {button}: only that asks for a test message.";
 /**
@@ -97,6 +118,7 @@ export const REFUSAL_TEXT: Record<string, string> = {
   library_taken: "This library is linked to another client.",
   stale_version: "Someone else changed this meanwhile. Look at it again, then try.",
   client_archived: "The client is archived. Nothing was sent.",
+  owner_required: "Only an Owner may add the library's key. Nothing was sent.",
 };
 
 /** The four steps: what each is called and what it does. */
@@ -111,15 +133,21 @@ export const WAITING_TEXT: Record<string, [badge: string, text: string]> = {
   not_deployed: ["Waiting for the first deploy", "It goes on after the client's platform is deployed for the first time."],
   no_server: ["Waiting for the client's server", "The client has no server in service yet."],
   no_domain: ["Waiting for the client's domain", "Record the client's main domain first."],
-  server_scripts_too_old: ["Waiting for a newer release", "The release on the server cannot do this yet. Deploy a newer one first."],
+  server_scripts_too_old: ["Waiting for the server's update", "The files on the server are older than this step needs. A technical person updates them once. The client's site works as before."],
 };
 export const WAITS_OTHERWISE: [badge: string, text: string] = ["Waiting · state", "It waits for something outside this step."];
 /** A lost answer: the setup looks for what was done before it does it again. */
 export const LOST_ANSWER = "The answer was lost, so this may have been done. The panel looks first, before it repeats anything.";
 export const NEEDS_TEXT: Record<string, string> = { library_key: "The library's own key is not ready yet. The panel connects the server once it is." };
+/** In place of the key's field, for somebody who may do the rest. */
+export const OWNER_ADDS_KEY = "An Owner adds the library's key here.";
 export const NEEDS_OTHERWISE = "Something is not ready yet, so the panel cannot go on.";
 
 export type ShownStep = Omit<LibraryStep, "state"> & { state: LibraryStep["state"] | "none" };
+
+const waits = (code: string) => Object.hasOwn(WAITING_TEXT, code);
+/** A wait is never shown as a failure, whatever the state beside its code; one for its turn alone has not started. */
+const shownState = ({ state, failure_code }: LibraryStep | ShownStep): ShownStep["state"] => (state === "failed" && waits(failure_code) ? "waiting" : state === "waiting" && !failure_code ? "none" : state);
 
 /**
  * The four steps as the newest job tells them. A job without steps (an older API, or only a check) leaves what the rest
@@ -131,7 +159,7 @@ export function stepsOf(library: VideoLibrary): ShownStep[] {
   if (job?.steps) return names.map((name): ShownStep => job.steps!.find((step) => step.name === name) ?? { name, state: "none", failure_code: "", at: null })
     // a library linked by hand after a failed create is there, whatever the old job says
     .map((step): ShownStep => (step.name === "create" && library_id !== null && (step.state === "failed" || step.state === "unknown") ? { ...step, state: "done", failure_code: "", at: null }
-      : step.state === "waiting" && !step.failure_code ? { ...step, state: "none" } : step));
+      : { ...step, state: shownState(step), servers: step.servers?.map((row) => (row.state === "failed" && waits(row.failure_code) ? { ...row, state: "waiting" } : row)) }));
   const connected = connectedAt(library);
   const read = job && library_id && job.library_id === library_id ? job.settings : [];
   const done: Record<LibraryStepName, [boolean, string | null]> = {
@@ -145,6 +173,21 @@ export function stepsOf(library: VideoLibrary): ShownStep[] {
 
 /** What went wrong in a step, in words. */
 export const failureText = (code: string): string => FAILURE_TEXT[code] ?? OTHER_FAILURE;
+/** A code without words here: shown as it is beside "It did not work.", to be told to a technician. */
+export const unknownFailure = (code: string): string => (Object.hasOwn(FAILURE_TEXT, code) ? "" : code);
+
+/** Every reason that stopped the setup, the servers' own included. */
+const stoppedBy = (steps: ShownStep[], job: LibraryJob | null): string[] => [
+  ...steps.flatMap((step) => [step, ...(step.servers ?? [])]).filter((one) => one.state === "failed").map((one) => one.failure_code), ...(job?.state === "failed" ? [job.failure_code] : []),
+];
+/** Whether a person has to put something right before asking again can help. */
+export const fixFirst = (steps: ShownStep[], job: LibraryJob | null): boolean => stoppedBy(steps, job).some((code) => FIX_FIRST.includes(code));
+
+/** Everything that is left waits for a deploy or a server: asking again can do nothing until then. */
+export const onlyWaits = (steps: ShownStep[]): boolean => {
+  const left = steps.filter((step) => step.state !== "done");
+  return left.length > 0 && left.every((step) => step.state === "waiting" && ["not_deployed", "no_server"].includes(step.failure_code));
+};
 
 export const SETTING_TEXT: Record<string, string> = {
   require_signed_urls: "Signed links only",
@@ -195,7 +238,7 @@ export function protectionOf(job: LibraryJob | null, libraryId: string | null): 
 }
 
 export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT, NEXT_TEXT, NO_BUTTON_TEXT, NEEDS_TEXT].flatMap((texts) => Object.values(texts))
-  .concat(...Object.values(STEP_TEXT), ...Object.values(WAITING_TEXT), WAITS_OTHERWISE, LOST_ANSWER, NEEDS_OTHERWISE, OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
+  .concat(...Object.values(STEP_TEXT), ...Object.values(WAITING_TEXT), WAITS_OTHERWISE, LOST_ANSWER, SITE_MAY_BE_DOWN, NEEDS_OTHERWISE, OWNER_ADDS_KEY, OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>

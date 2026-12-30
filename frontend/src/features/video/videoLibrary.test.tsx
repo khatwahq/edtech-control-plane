@@ -6,7 +6,7 @@ import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { readSources } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
-import { ALL_TEXTS, CONTROL_TEXT, FAILURE_TEXT, OPTION_TEXT, differingOptions, domainProblem } from "./libraryCodes";
+import { ALL_TEXTS, CONTROL_TEXT, FAILURE_TEXT, OPTION_TEXT, SITE_MAY_BE_DOWN, WAITING_TEXT, differingOptions, domainProblem } from "./libraryCodes";
 import type { LibraryJob, LibrarySetting, LibraryStep, LibraryStepName, LibraryStepState, VideoLibrary } from "./videoApi";
 
 // the first render of a file pays the module transform: give the waits room on a busy machine
@@ -451,7 +451,8 @@ describe("The client's video library: how a request ended", () => {
 
   it("a code this page does not know is still a failure", async () => {
     open(serve([{ ...NONE, job: job({ state: "failed", failure_code: "something_new" }) }]));
-    expect((await card()).getByText("It did not work.")).toBeVisible();
+    expect((await card()).getByText(/^It did not work\./)).toBeVisible();
+    expect(screen.getByText("something_new")).toBeVisible();
   });
 
   it("a refusal at once is said in words, and the page reads again", async () => {
@@ -504,7 +505,7 @@ describe.each(["en", "ar"] as const)("The client's video library: the four steps
     ["done", { ...CONNECTED, job: setup(STEPS("done", "done", "done", "done"), { state: "done", finished_at: AT }) }, null, ["Linked · state", "Done · state", "Done · state", "Test message asked for"], {}],
     ["failed", { ...LINKED, job: setup(STEPS("done", "failed", "waiting", "waiting", { settings: { failure_code: "network" } }), { state: "failed", failure_code: "network" }) }, "Try again", ["Linked · state", "Failed"], { 1: "The panel could not reach VStream." }],
     ["a lost answer", { ...LINKED, job: setup(STEPS("done", "done", "unknown", "waiting"), { state: "unknown" }) }, "Try again", ["Linked · state", "Done · state", "Not sure"], { 2: "The answer was lost, so this may have been done. The panel looks first, before it repeats anything." }],
-    ["before the first deploy", { ...LINKED, job: setup(STEPS("done", "done", "waiting", "waiting", { server: { failure_code: "not_deployed" }, test: { failure_code: "not_deployed" } }), { state: "done" }) }, "Finish the setup",
+    ["before the first deploy", { ...LINKED, job: setup(STEPS("done", "done", "waiting", "waiting", { server: { failure_code: "not_deployed" }, test: { failure_code: "not_deployed" } }), { state: "done" }) }, null,
       ["Linked · state", "Done · state", "Waiting for the first deploy", "Waiting for the first deploy"], { 2: "It goes on after the client's platform is deployed for the first time." }],
   ] as [string, VideoLibrary, string | null, string[], Record<number, string>][])("%s: each step's state and reason, and the one button", async (_case, library, button, badges, reasons) => {
     show(library);
@@ -519,8 +520,8 @@ describe.each(["en", "ar"] as const)("The client's video library: the four steps
 
   it.each([
     ["not_deployed", "Waiting for the first deploy"], ["no_server", "Waiting for the client's server"], ["no_domain", "Waiting for the client's domain"],
-    ["server_scripts_too_old", "Waiting for a newer release"], ["something_new", "Waiting · state"],
-  ])("a wait for %s is said without looking like a fault, and can be gone on from", async (failure_code, badge) => {
+    ["server_scripts_too_old", "Waiting for the server's update"], ["something_new", "Waiting · state"],
+  ])("a wait for %s is said without looking like a fault; a deploy or a server is only waited for, the rest can be gone on from", async (failure_code, badge) => {
     show({ ...LINKED, job: setup(STEPS("done", "done", "waiting", "waiting", { server: { failure_code }, test: { failure_code } }), { state: "done" }) });
     const at = await box();
     expect(at.getAllByText(say(badge))).toHaveLength(2);
@@ -528,16 +529,82 @@ describe.each(["en", "ar"] as const)("The client's video library: the four steps
     const section = at.getByRole("heading", { level: 2 }).closest("section")!;
     expect(section.querySelector("[class*=text-bad], [class*=bg-bad], [class*=warn]")).toBeNull();
     expect(text(section)).not.toContain(say("Failed"));
-    expect(await start()).toEqual(["Finish the setup"]);
+    expect(await start()).toEqual(["not_deployed", "no_server"].includes(failure_code) ? [] : ["Finish the setup"]);
   });
 
   it.each([["failed", "Try again"], ["unknown", "Try again"], ["waiting", "Finish the setup"]] as const)("after %s, the button asks for the same setup again, with a code", async (state, name) => {
     const user = userEvent.setup();
-    const served = show({ ...LINKED, library_version: 6, job: setup(STEPS("done", "done", state, "waiting", { server: { failure_code: state === "waiting" ? "not_deployed" : "network" } }), { state: state === "waiting" ? "done" : state }) });
+    const served = show({ ...LINKED, library_version: 6, job: setup(STEPS("done", "done", state, "waiting", { server: { failure_code: state === "waiting" ? "server_scripts_too_old" : "network" } }), { state: state === "waiting" ? "done" : state }) });
     await user.click((await box()).getByRole("button", { name: say(name) }));
     await user.type(within(await screen.findByRole("dialog")).getByRole("textbox"), "135790");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: language === "ar" ? "تأكيد" : "Confirm" }));
     await waitFor(() => expect(served.sent).toEqual([{ method: "POST", path: "setup/", body: { version: 6 } }]));
+  });
+
+  it.each([
+    ["both wait", ["waiting", "not_deployed"], ["waiting", "no_server"], []],
+    ["one waits for something else", ["waiting", "not_deployed"], ["waiting", "no_domain"], ["Finish the setup"]],
+    ["one failed", ["waiting", "not_deployed"], ["failed", "network"], ["Try again"]],
+    ["one is unknown", ["unknown", ""], ["waiting", "not_deployed"], ["Try again"]],
+    ["one has no reason", ["waiting", "not_deployed"], ["waiting", ""], ["Finish the setup"]],
+  ] as [string, [LibraryStepState, string], [LibraryStepState, string], string[]][])("the button is there only when pressing it can do something: %s", async (_case, server, test, buttons) => {
+    show({ ...LINKED, job: setup(STEPS("done", "done", server[0], test[0], { server: { failure_code: server[1] }, test: { failure_code: test[1] } }), { state: "done" }) });
+    await items();
+    expect(await start()).toEqual(buttons);
+  });
+
+  it("a failure without words here shows its code beside the sentence; a known one does not", async () => {
+    show({ ...LINKED, job: setup(STEPS("done", "done", "failed", "waiting", { server: { failure_code: "install_exit_7" } }), { state: "failed", failure_code: "install_exit_7" }) });
+    const code = (await box()).getByText("install_exit_7");
+    expect(code).toHaveClass("font-mono");
+    expect(code).toHaveAttribute("dir", "ltr");
+    expect(text(code.parentElement)).toBe(`${say("It did not work.")}install_exit_7`);
+    cleanup();
+    show({ ...LINKED, job: setup(STEPS("done", "failed", "waiting", "waiting", { settings: { failure_code: "network" } }), { state: "failed", failure_code: "network" }) });
+    await items();
+    expect(screen.queryByText("network")).toBeNull();
+    cleanup();
+    show({ ...LINKED, job: setup(STEPS("waiting", "waiting", "waiting", "waiting"), { state: "failed", failure_code: "queue_gone" }) });
+    expect((await box()).getByText("queue_gone")).toBeVisible();
+  });
+
+  /** The server step's codes (wt/VIDEO_KEYS_CONTRACT.md v1.1, and the panel's own): the button after each, and whether the site is said to be as it was. */
+  const SERVER_CODES: [code: string, button: string | null, site: RegExp | null][] = [
+    ["library_differs", "fix", /works as before/], ["other_domain", "fix", /works as before/], ["new_secrets_needed", "fix", /works as before/], ["wrong_client", "fix", /works as before/],
+    ["deploy_running", "again", /works as before/], ["config", "fix", /stays as it was/], ["unfinished_deploy", "fix", /stays as it was/], ["not_healthy_before", "fix", /already had a problem/],
+    ["write_failed", "again", /works as before/], ["rolled_back", "again", /old ones back\. The client's site works as before/], ["rollback_failed", "fix", /could not put the old ones back/], ["lost", "again", /puts the old values back/],
+    ["server_scripts_too_old", "finish", /works as before/], ["not_deployed", null, null], ["no_server", null, null], ["no_domain", "finish", null],
+  ];
+  const BUTTON: Record<string, string> = { fix: "It is put right, go on", again: "Try again", finish: "Finish the setup" };
+  it.each(SERVER_CODES)("the server's %s has words of its own, says what became of the site, and offers what can help", async (failure_code, button, site) => {
+    const words = FAILURE_TEXT[failure_code] ?? WAITING_TEXT[failure_code]![1];
+    if (site) expect(words).toMatch(site);
+    expect(/try again/i.test(words)).toBe(button === "again");
+    show({ ...LINKED, job: setup(STEPS("done", "done", "failed", "waiting", { server: { failure_code }, test: { failure_code: failure_code in WAITING_TEXT ? failure_code : "" } }), { state: "failed", failure_code }) });
+    const steps = await items();
+    expect(steps[2]).toContain(say(words));
+    expect(steps[2]).not.toContain(say("It did not work."));
+    if (failure_code in WAITING_TEXT) expect(steps[2]).not.toContain(say("Failed")); // a wait, whatever its state
+    const at = await box();
+    expect(at.queryByText(say("It did not work."))).toBeNull();
+    expect(Object.values(BUTTON).filter((name) => at.queryByRole("button", { name: say(name) }))).toEqual(button ? [BUTTON[button]] : []);
+    // the strongest tone is for one code alone
+    expect(at.queryAllByRole("alert").map(text)).toEqual(failure_code === "rollback_failed" ? [say(SITE_MAY_BE_DOWN) + say(words)] : []);
+  });
+
+  it("every code of the server's step has its own sentence, in this language", () => {
+    const sentences = SERVER_CODES.map(([code]) => say(FAILURE_TEXT[code] ?? WAITING_TEXT[code]![1]));
+    expect(sentences.every(Boolean)).toBe(true);
+    expect(new Set(sentences).size).toBe(16);
+    if (language === "ar") for (const sentence of sentences) expect(sentence).toMatch(/^[\u0600-\u06ff]/);
+  });
+
+  it("one of several servers that may be down is said as strongly, beside its name", async () => {
+    show({ ...LINKED, job: setup(STEPS("done", "done", "failed", "waiting", { server: { failure_code: "network", servers: [
+      { server: "s1", label: "web-1", state: "done", failure_code: "", at: AT }, { server: "s2", label: "web-2", state: "failed", failure_code: "rollback_failed", at: AT },
+    ] } }), { state: "failed", failure_code: "network" }) });
+    expect(text((await box()).getByRole("alert").closest("li"))).toContain("web-2");
+    expect((await box()).getByRole("button", { name: say("It is put right, go on") })).toBeVisible();
   });
 
   it("a job that ended before any step says why, and can be started again", async () => {
@@ -554,7 +621,7 @@ describe.each(["en", "ar"] as const)("The client's video library: the four steps
     expect(rows).toHaveLength(4);
     expect(rows[3]).toBe(`web-4${say("Failed")}`); // the step above says why
     expect(rows[0]).toMatch(new RegExp(`^web-1${say("Done · state")}30 `));
-    expect(rows[1]).toBe(`web-2${say("Failed")}${say("It did not work.")}`);
+    expect(rows[1]).toBe(`web-2${say("Failed")}${say("It did not work.")}something_new`);
     expect(rows[2]).toBe("web-3");
   });
 

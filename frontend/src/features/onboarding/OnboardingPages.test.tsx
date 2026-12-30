@@ -228,7 +228,7 @@ describe("the onboarding wizard (W-1)", () => {
     });
     expect(await screen.findAllByText(waits)).toHaveLength(2);
     expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(expect.arrayContaining([...names]));
-    expect(screen.getByRole("button", { name: button })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: button })).toBeNull(); // nothing to press beside the page's own Continue
     expect(screen.queryByRole("textbox")).toBeNull();
     await user.click(screen.getByRole("button", { name: language === "ar" ? "كمّل" : "Continue" }));
     expect(screen.queryByText(waits)).toBeNull();
