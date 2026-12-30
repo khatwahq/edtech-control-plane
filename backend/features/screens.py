@@ -9,8 +9,8 @@ has is never refused here; a file that failed on every server, expired undeliver
 that left service does not count. A renewal and a key rotation re-sign what the client has and never ask: a missing
 report must never let a file expire. The callers:
 ``features.services`` (choosing and re-applying a package, a custom set), ``features.signing`` (asking for a file; the
-move from the Mac key, whose file turns on every released module), ``features.signer`` just before it signs, since the
-choice and the request may be old.
+move from the Mac key, whose file never turns one on by itself: ``signer.every_module``), ``features.signer`` just
+before it signs, since the choice and the request may be old.
 
 **A suspension is never refused or delayed by this rule.** A suspend or un-suspend signs the client's latest intent (its
 newest file, else its chosen package) without the features that need screens, that no server may hold and that its

@@ -35,7 +35,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "features.renewal_not_confirmed": { en: "Features file renewal not confirmed", ar: "تجديد ملف المميزات متأكدش" },
   "features.expired": { en: "Features file expired", ar: "ملف المميزات انتهى" },
   "features.mac_key_expiring": { en: "Old signing key is expiring on a server", ar: "مفتاح التوقيع القديم قرب ينتهي على سيرفر" },
-  "clients.golive_partial": { en: "Go-live stopped half way", ar: "الانتقال للايف وقف في النص" },
+  "clients.golive_partial": { en: "Some servers are Live, the client is not", ar: "فيه سيرفرات بقت لايف والعميل لسه لأ" },
   "clients.suspension_pending": { en: "Suspension change is not finished", ar: "تغيير إيقاف العميل لسه مخلصش" },
   "release.client_rebuild_pending": { en: "Client rebuild is waiting for an Owner", ar: "نسخة العميل المعاد بناؤها مستنية موافقة مالك" },
   // the panel itself
