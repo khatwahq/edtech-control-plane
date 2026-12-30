@@ -116,7 +116,9 @@ describe("the language-aware day and relative text", () => {
     expect(formatInstantDayIn("2026-12-02T10:00:00Z", "ar")).toBe("2 ديسمبر 2026");
     expect(formatRelativeIn("2026-12-23T08:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من 14 ساعة");
     expect(formatRelativeIn("2026-12-23T21:59:50Z", "2026-12-23T22:00:00Z", "ar")).toBe("دلوقتي");
-    expect(formatRelativeIn("2026-12-26T22:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("بعد 3 يوم");
+    expect(formatRelativeIn("2026-12-26T22:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("بعد 3 أيام");
+    expect(formatRelativeIn("2026-12-23T18:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من 4 ساعات");
+    expect(formatRelativeIn("2026-12-23T21:58:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من دقيقتين");
     expect(formatDayIn(null, "ar")).toBe("—");
   });
 

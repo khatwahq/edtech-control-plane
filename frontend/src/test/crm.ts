@@ -1,5 +1,5 @@
 import type { Me } from "@/lib/api/api";
-import type { ActivitySummary, CrmOptions, Feed, FollowUp, Prospect, ProspectDetail, Activity } from "@/features/crm/crmApi";
+import type { ActivitySummary, CrmOptions, Feed, SalesToday, FollowUp, Prospect, ProspectDetail, Activity } from "@/features/crm/crmApi";
 import type { FollowUpCounts, FollowUpReminders } from "@/features/crm/followUpsApi";
 
 /** Invented CRM test data: "Sample Prospect" names and +20 100 000 xxxx numbers, never a real person's. */
@@ -115,6 +115,17 @@ export const SUMMARY: ActivitySummary = {
   sellers: [{ ...FIGURES, id: "u1", name: "Op Erator", calls_today: 8, calls_week: 31, leads_contacted_week: 11, followups_done_week: 9, followups_overdue: 1 }, { ...FIGURES, id: "u2", name: "Sample Seller", calls_today: 0, calls_week: 2, leads_contacted_week: 2, followups_done_week: 0, followups_overdue: 0 }],
 };
 
+/** Two leads overdue, one due today at 5:30 PM, one never contacted; one of the five is done. */
+export const SALES_TODAY: SalesToday = {
+  date: "2026-12-08", done: 1, to_go: 4,
+  groups: {
+    overdue: { count: 2, results: [PROSPECT, { ...PROSPECT, id: "p2", name: "Sample Prospect 2", next_follow_up: { ...PROSPECT.next_follow_up!, id: "f2", title: "Send the price list", due_on: "2026-12-05" } }] },
+    today: { count: 1, results: [{ ...PROSPECT, id: "p3", name: "Sample Prospect 3", has_whatsapp: true, next_follow_up: { ...PROSPECT.next_follow_up!, id: "f3", title: "Demo with his partner", due_on: "2026-12-08", due_time: "17:30:00", status: "due" } }] },
+    never_contacted: { count: 1, results: [{ ...PROSPECT, id: "p4", name: "Sample Prospect 4", next_follow_up: null, last_action: null, never_contacted: true }] },
+  },
+  tomorrow: { count: 7, results: [{ id: "f9", prospect: "p9", prospect_name: "Sample Prospect 9", kind: "call", title: "First call", due_on: "2026-12-09", due_time: "10:00:00", status: "upcoming", assignee: "u1", assignee_name: "Op Erator", done_at: null, cancelled_at: null, version: 1 }] },
+};
+
 /** Every response the CRM screens ask for, for one prospect; `override` answers first. */
 export function crmServer(override: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
   return async (request: Request, url: URL) => {
@@ -125,6 +136,7 @@ export function crmServer(override: (request: Request, url: URL) => Response | u
     if (get && url.pathname === "/api/crm/assignees/") return Response.json(PEOPLE);
     if (get && url.pathname === "/api/crm/prospects/counts/") return Response.json(COUNTS);
     if (get && url.pathname === "/api/crm/prospects/") return Response.json({ count: 1, next: null, previous: null, results: [PROSPECT] });
+    if (get && url.pathname === "/api/crm/today/") return Response.json(SALES_TODAY);
     if (get && url.pathname === "/api/crm/activity/") return Response.json(FEED);
     if (get && url.pathname === "/api/crm/activity/summary/") return Response.json(SUMMARY);
     if (get && url.pathname === "/api/crm/prospects/p1/") return Response.json(DETAIL);

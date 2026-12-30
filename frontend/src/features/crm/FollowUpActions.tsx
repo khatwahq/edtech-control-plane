@@ -21,7 +21,7 @@ import { shortTime } from "./format";
 import { LogSheet } from "./leads/LogSheet";
 
 /** Reschedule a follow-up: a new day and an optional time (Cairo), on the version shown. */
-export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" | "version" | "title" | "due_on" | "due_time"> }) {
+export function RescheduleDialog({ followUp, quiet }: { followUp: Pick<FollowUp, "id" | "version" | "title" | "due_on" | "due_time">; /** Without a frame, beside buttons that have one. */ quiet?: boolean }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
   const { language } = useT();
@@ -43,13 +43,13 @@ export function RescheduleDialog({ followUp }: { followUp: Pick<FollowUp, "id" |
 
   return (
     <Dialog open={open} onOpenChange={(next) => { setError(null); setDay(followUp.due_on); setTime(shortTime(followUp.due_time)); setOpen(next); }}>
-      <DialogTrigger asChild><Button variant="secondary" size="sm">{tx("Snooze")}</Button></DialogTrigger>
+      <DialogTrigger asChild><Button variant={quiet ? "ghost" : "secondary"} size={quiet ? "compact" : "sm"} className={quiet ? "h-7 px-3 max-sm:px-2" : undefined}>{tx("Snooze")}</Button></DialogTrigger>
       {open && (
         <DialogContent size="form">
           <DialogHeader><DialogTitle>{fill("Snooze “{title}”", { title: followUp.title })}</DialogTitle></DialogHeader>
           <DialogDescription>{fill("Now due {day}.", { day: `${formatDayIn(followUp.due_on, language)}${followUp.due_time ? `${language === "ar" ? "،" : ","} ${formatDayTimeIn(followUp.due_time, language)}` : ""}` })}</DialogDescription>
           <form className="grid gap-4" onSubmit={submit}>
-            <Field label={tx("Due day")}><DatePicker value={day} onChange={setDay} /></Field>
+            <Field label={tx("Due day · control")}><DatePicker value={day} onChange={setDay} /></Field>
             <FormError message={fields.due_on?.map(tx).join(" ")} />
             <Field label={tx("Due time")} hint={tx("Optional, Cairo time.")}><Input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></Field>
             <FormError message={fields.due_time?.map(tx).join(" ")} />
