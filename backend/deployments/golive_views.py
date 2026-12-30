@@ -4,6 +4,8 @@
 | --- | --- | --- |
 | ``/api/clients/<id>/go-live/`` | the checklist, and the record once live (a client reader) | asks to go live (202):
 ``clients.go_live`` + client and server readers, step-up ``clients.go_live``, the slug typed, the UAT sign-off |
+| ``/api/clients/<id>/go-live/check/`` | | asks every server whether it can be marked Live (202; read only there):
+``clients.go_live`` + client and server readers, no step-up; the answers are in ``server_checks`` of the first route |
 """
 
 from __future__ import annotations
@@ -66,6 +68,7 @@ class GoLiveView(APIView):
                 "went_live_at": client.went_live_at,
                 "offsite_backup_waived": client.offsite_backup_waived,
                 "checklist": [] if client.went_live_at else golive.checklist(client),
+                "server_checks": [] if client.went_live_at else purge.checks_data(client, golive.servers_of(client)),
                 "record": data,
                 "demo_purge": purge.data(run),
             }
@@ -84,6 +87,17 @@ class GoLiveView(APIView):
             signoff_note=data["signoff_note"], override_reason=data.get("override_reason", ""),
             request=request._request,
         )  # fmt: skip
+        response = self._answer(self._client(request, pk))
+        response.status_code = 202
+        return response
+
+
+class GoLiveCheckView(GoLiveView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request, pk):
+        ClosedSerializer(data=request.data).is_valid(raise_exception=True)
+        golive.check_servers(request.user, self._client(request, pk), request=request._request)
         response = self._answer(self._client(request, pk))
         response.status_code = 202
         return response

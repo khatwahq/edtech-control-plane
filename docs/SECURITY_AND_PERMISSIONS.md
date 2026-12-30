@@ -427,8 +427,12 @@ deployment of it is unfinished, `unknown` or `needs_human`; it has a server in s
 last run is `verified`, of the installed release, with a panel-verified signed `release.json`, and the server itself
 said it checked it (the gate); every such server has an ok off-site backup of the last 26 hours. The backup is a
 checklist item, not a hard block (owner, 2026-12-22): an Owner may override it with a written reason, which is kept on
-the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays. It
-writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
+the go-live record (never in the audit log) and marks the client `offsite_backup_waived`, a warning that stays.
+**No demo data is deleted before every server proved it can finish**: each server in service must have answered the
+read-only `set-stage check` with `ready` in the last 24 hours (asked by `POST .../go-live/check/`, `clients.go_live`, no
+step-up), and the go-live job asks every server again before the first deletion on any of them. No answer, an old one or
+any other answer counts as no (`golive_scripts_too_old`), and nobody can override it. When the answer to a deletion is
+lost, the server's row says `may_have_removed` and the audit log has `client.demo_purge_unconfirmed`. It writes `GoLive`, `stage`, `went_live_at`, audits `client.went_live` and emails every Owner. The `GoLive` row is
 append-only in the database too (`UPDATE`, `DELETE` and `TRUNCATE` raise; deployments migration 0014). A guard test
 fails on any other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 

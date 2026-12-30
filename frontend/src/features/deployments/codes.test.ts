@@ -215,7 +215,7 @@ describe("the demo purge's failure codes", () => {
     ...["_gates", "finish"].flatMap((name) => all(body(golive, name), /_refuse\("([a-z_]+)"\)/g)),
     ...all(body(golive, "finish"), /code = "([a-z_]+)"/g),
     ...all(body(prechecks, "_check_server"), /refuse\("([a-z_]+)"\)/g),
-    ...["_purge", "set_stage_live", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
+    ...["_purge", "_set_stage", "_require_ssh_worker", "_private_key", "_connect_and_run"].flatMap((name) => all(body(remote, name), /RemoteRefused\("([a-z_]+)"\)/g)),
     // the bootstrap key's expiry is never checked for the purge's edtech-ops key
     ...all(body(remote, "_target"), /RemoteRefused\("([a-z_]+)"\)/g).filter((code) => code !== "bootstrap_key_expired"),
     ...all(transport, /ConnectFailed\("([a-z_]+)"\)/g),

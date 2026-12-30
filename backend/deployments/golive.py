@@ -12,6 +12,8 @@ for in UAT never runs on a live client |
 | ``golive_no_server`` | at least one server in service |
 | ``golive_server_unproven`` | **the gate**, on every server in service: its last run is ``verified``, of the release it
 has installed, whose signed ``release.json`` the panel verified, and the server itself said it checked it (P10) |
+| ``golive_scripts_too_old`` | every server in service said, in the last 24 hours, that its scripts can mark it Live
+(``check_servers``): the demo purge comes before that step, so an unknown answer counts as no |
 | ``offsite_backup_missing`` | every server in service has an ok off-site backup of the last 26 hours. Not a hard block:
 an Owner may go live without it with a written reason (``owner_required`` for anybody else) |
 
@@ -53,6 +55,8 @@ _MESSAGES = {
     "golive_no_server": "The client has no server in service.",
     "golive_server_unproven": "A server has no verified deployment of its installed release with a signed "
     "release.json that the server itself checked: deploy a signed release to it in UAT first.",
+    "golive_scripts_too_old": "A server has not confirmed in the last 24 hours that it can be marked Live. Check the "
+    "servers first; if one is too old, update its server scripts. No demo data was removed.",
     "offsite_backup_missing": "A server has no ok off-site backup in the last 26 hours. An Owner may go live anyway "
     "with a written reason.",
 }
@@ -91,12 +95,17 @@ def _offsite_ok(server: Server) -> bool:
     return recent.exists()
 
 
-def server_states(client: Client, *, lock: bool = False) -> list[ServerState]:
+def servers_of(client: Client, *, lock: bool = False) -> list[Server]:
     # guard: unscoped-ok: the servers in service of a client the view found through for_user
     servers = Server.objects.filter(client=client, archived_at__isnull=True, status__in=prechecks.IN_SERVICE)
     if lock:
         servers = servers.select_for_update(no_key=True)
-    return [ServerState(server, _proof(client, server), _offsite_ok(server)) for server in servers.order_by("pk")]
+    return list(servers.order_by("pk"))
+
+
+def server_states(client: Client, *, lock: bool = False) -> list[ServerState]:
+    servers = servers_of(client, lock=lock)
+    return [ServerState(server, _proof(client, server), _offsite_ok(server)) for server in servers]
 
 
 def _busy(client: Client) -> bool:
@@ -112,6 +121,7 @@ def checklist(client: Client) -> list[dict]:
         {"code": "client_busy", "ok": not _busy(client)},
         {"code": "golive_no_server", "ok": bool(states)},
         {"code": "golive_server_unproven", "ok": bool(states) and all(s.deployment for s in states)},
+        {"code": "golive_scripts_too_old", "ok": purge.can_be_marked_live(client, [s.server for s in states])},
         {"code": "offsite_backup_missing", "ok": bool(states) and all(s.offsite_backup for s in states),
          "owner_may_override": True},
     ]  # fmt: skip
@@ -175,6 +185,8 @@ def go_live(
         if _running(client):
             _refuse("golive_running")
         states, waived = _gates(client)
+        if not purge.can_be_marked_live(client, [state.server for state in states]):
+            _refuse("golive_scripts_too_old")
         if waived:
             if not override_reason:
                 _refuse("offsite_backup_missing")
@@ -203,6 +215,30 @@ def go_live(
     return run
 
 
+@_audited("client.golive_servers_checked")
+def check_servers(actor, client: Client, *, request=None) -> None:
+    """Ask every server in service whether it can be marked Live. Read only on the servers; the answers come later."""
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        if PERMISSION not in permissions:
+            raise Forbidden(f"You need the {PERMISSION} permission.", "permission_denied")
+        _require_readers(permissions)
+        client = _lock_client(client.pk)
+        if client.went_live_at is not None:
+            _refuse("already_live")
+        if _running(client):
+            _refuse("golive_running")
+        servers = servers_of(client)
+        if not servers:
+            _refuse("golive_no_server")
+        rbac.require_session(actor, request)
+        purge.ask_servers(actor, client, servers)
+        audit.record(
+            "client.golive_servers_checked", actor=actor, target_type="client", target_id=client.pk, request=request,
+            details={"server_ids": [str(server.pk) for server in servers]},
+        )  # fmt: skip
+
+
 def _counted(counts: dict) -> list[str]:
     return [f"{label}={n}" for label, n in sorted(counts.items())]  # the audit log holds no mappings
 
@@ -220,6 +256,12 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
             audit.record(
                 "client.demo_purge_applied", actor=run.actor, target_type="client", target_id=run.client_id,
                 details={**base, "counts": _counted(row.deleted), "kept": row.kept, "backup_id": row.backup_id},
+            )  # fmt: skip
+        if row.may_have_removed:
+            audit.record(
+                "client.demo_purge_unconfirmed", actor=run.actor, target_type="client", target_id=run.client_id,
+                details={**base, "counts": _counted(row.planned), "reason": row.failure_code,
+                         "backup_id": row.backup_id},
             )  # fmt: skip
         if row.stage_live:
             audit.record(
@@ -276,6 +318,8 @@ def finish(purge_id) -> str | None:
             where = f" on server {failed.server.label}" if failed is not None else ""
             subject = f"{client.name} did not go live"
             body = f"Go-live failed{where} ({code}). The client is still in UAT; ask for go-live again."
+            if any(row.applied or row.may_have_removed for row in rows):
+                body += " Demo data was or may have been removed already; the go-live screen says from which server."
             transaction.on_commit(lambda: accounts.notify_owners(subject, body))
             return run.state
         offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK

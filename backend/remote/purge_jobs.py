@@ -1,7 +1,8 @@
 """The ssh-worker's demo purge task (deployments.purge), on the ``ssh`` queue only.
 
-The argument is the id of one server's row, nothing else; no result. ``run``: a dry run, then the apply with its
-digest. ``set_live``, sent once every server is purged: ``set-stage live``.
+The argument is the id of one server's row, nothing else; no result. ``ready``: ``set-stage check``, before anything is
+deleted on any server; ``check``: the same, asked for by a person before go-live. ``run``, sent once every server is
+ready: a dry run, then the apply with its digest. ``set_live``, sent once every server is purged: ``set-stage live``.
 ``deployments.purge`` claims the row, reads each result line and keeps what happened; this module only calls
 ``remote.services``. Nothing here retries: the Owner asks for go-live again."""
 
@@ -30,6 +31,29 @@ def _call(claim, session):
     except Exception as exc:  # the soft time limit or a worker error: never assumed done
         logger.error("demo purge row %s stopped in the worker (%s)", claim.row_id, type(exc).__name__)
         return None, "worker_error"
+
+
+CHECK_LIMIT = services.TIMEOUTS[RemoteAction.SET_STAGE_CHECK] + 60
+
+
+@shared_task(ignore_result=True, soft_time_limit=CHECK_LIMIT, time_limit=CHECK_LIMIT + 60)
+def check(row_id: str) -> None:
+    purge = deployments.purge
+    claim = purge.claim_check(row_id)
+    if claim is None:
+        return
+    outcome, refusal = _call(claim, services.set_stage_check)
+    purge.record_check(claim.row_id, outcome, refusal=refusal)
+
+
+@shared_task(ignore_result=True, soft_time_limit=CHECK_LIMIT, time_limit=CHECK_LIMIT + 60)
+def ready(row_id: str) -> None:
+    purge = deployments.purge
+    claim = purge.claim(row_id, ready=False)
+    if claim is None:
+        return
+    outcome, refusal = _call(claim, services.set_stage_check)
+    purge.record_ready(claim.row_id, outcome, refusal=refusal)
 
 
 @shared_task(ignore_result=True, soft_time_limit=SOFT_LIMIT, time_limit=SOFT_LIMIT + 60)
