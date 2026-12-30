@@ -25,13 +25,16 @@ export function AiReportPage() {
   const fill = useFilledBoardText();
   const { language } = useT();
   const filters = useReportFilters();
-  const { clients } = useClientOptions();
+  const { clients, loaded } = useClientOptions();
   const query = useGetAiReportQuery(filters.params);
   const data = query.isError ? undefined : query.currentData;
   const chosen = data?.client && !clients.some((client) => client.id === data.client!.id) ? [data.client] : [];
-  // the answer does not say that a client is archived; the list of clients does, for a reader of it
-  const listed = clients.find((client) => client.id === data?.client?.id);
-  const archived = data?.client?.counted === false && clients.length > 0 && clients.length < 200 && (!listed || listed.status === "archived");
+  // the answer does not say that a client is archived; the list of clients leaves out only those, for a reader of it and when it is whole
+  const missing = data?.client?.counted === false && chosen.length > 0;
+  const archived = missing && loaded && clients.length < 200;
+  const whyEmpty = archived ? "It is archived, and there is nothing of its Khatwa AI in this period."
+    : missing ? "There is nothing of its Khatwa AI in this period."
+      : data?.client ? "It shows here after Khatwa AI is turned on for it and its students record." : "A live client shows here after Khatwa AI is turned on for it and its students record.";
 
   return (
     <ReportShell current="khatwa-ai" filters={filters} clients={[...clients, ...chosen]} period={data?.period} before={data?.compared_with} partial={data && data.measured < data.subscribed}
@@ -40,7 +43,7 @@ export function AiReportPage() {
         : fill("{clients} on Khatwa AI, {n} sent its numbers this week.", { clients: counted(data.subscribed, language, CLIENTS), n: data.measured }))}>
       <ReportBody query={query} filters={filters}>
         {(report) => isEmpty(report) ? (
-          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No live client uses Khatwa AI yet")} text={archived ? fill("It is archived, and there is nothing of its Khatwa AI in this period.") : report.client ? fill("It shows here after Khatwa AI is turned on for it and its students record.") : fill("The first live client you turn it on for shows here after its first recordings.")} />
+          <ReportEmpty icon={SparkleIcon} title={report.client ? fill("{name} does not use Khatwa AI", { name: report.client.name }) : fill("No live client uses Khatwa AI")} text={fill(whyEmpty)} />
         ) : (
           <>
             <AiKpis report={report} compare={filters.compare} />

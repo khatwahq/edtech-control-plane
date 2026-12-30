@@ -143,16 +143,22 @@ describe("Reports, Khatwa AI", () => {
     expect(screen.getByText("It shows here after Khatwa AI is turned on for it and its students record.")).toBeVisible();
   });
 
+  const NOT_USED = { en: "Sample Client 05 does not use Khatwa AI", ar: "Sample Client 05 مش بيستخدم Khatwa AI" };
+  const ARCHIVED = { en: "It is archived, and there is nothing of its Khatwa AI in this period.", ar: "العميل ده متأرشف، ومفيش له حاجة على Khatwa AI في الفترة دي." };
+  const NOTHING = { en: "There is nothing of its Khatwa AI in this period.", ar: "مفيش له حاجة على Khatwa AI في الفترة دي." };
+  const TURN_ON = { en: "It shows here after Khatwa AI is turned on for it and its students record.", ar: "هيظهر هنا لما تشغّل له Khatwa AI وطلابه يسجّلوا." };
   it.each([
-    ["en", "archived", "Sample Client 05 does not use Khatwa AI", "It is archived, and there is nothing of its Khatwa AI in this period."],
-    ["ar", "archived", "Sample Client 05 مش بيستخدم Khatwa AI", "العميل ده متأرشف، ومفيش له حاجة على Khatwa AI في الفترة دي."],
-    ["en", "active", "Sample Client 05 does not use Khatwa AI", "It shows here after Khatwa AI is turned on for it and its students record."],
-  ] as const)("does not tell an archived client's reader to turn it on (%s, %s)", async (language, status, title, text) => {
+    ["archived, among others", ["c1"], true, ARCHIVED], ["archived, and the only one", [], true, ARCHIVED],
+    ["a reader who may not list the clients", [], false, NOTHING], ["a trial", ["c5"], true, TURN_ON],
+  ] as const)("says only what it knows of a client without Khatwa AI: %s", async (_case, listed, mayList, text) => {
     const empty = { ...AI_REPORT, client: { id: "c5", name: "Sample Client 05", counted: false, counted_from: null }, subscribed: 0, measured: 0, by_client: [] };
-    renderApp("/reports/khatwa-ai?client=c5", { ...meWith(...MAY, "clients.view"), language }, (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
-      : url.pathname === "/api/clients/" ? { results: [{ id: "c5", name: "Sample Client 05", status }], count: 1, next: null, previous: null } : { results: [], count: 0, next: null, previous: null }));
-    await waitFor(() => expect(plain()).toContain(`${title}${text}`));
-    expect(screen.getByRole("note")).toBeVisible();
+    for (const language of ["en", "ar"] as const) { // the list of clients never holds an archived one
+      renderApp("/reports/khatwa-ai?client=c5", { ...meWith(...MAY, ...(mayList ? ["clients.view"] : [])), language }, (_request, url) => Response.json(url.pathname === "/api/reports/khatwa-ai/" ? empty
+        : { results: url.pathname === "/api/clients/" ? listed.map((id) => ({ id, name: `Sample Client 0${id.slice(1)}`, status: "active" })) : [], count: 0, next: null, previous: null }));
+      await waitFor(() => expect(plain()).toContain(`${NOT_USED[language]}${text[language]}`));
+      expect(screen.getByRole("note")).toBeVisible();
+      cleanup();
+    }
   });
 
   it("answers whether a minute gets cheaper from the months that are known", async () => {
@@ -168,7 +174,8 @@ describe("Reports, Khatwa AI", () => {
 
   it("is empty when no client uses it", async () => {
     open({ subscribed: 0, measured: 0, by_client: [] });
-    expect(await screen.findByText("No live client uses Khatwa AI yet")).toBeVisible();
+    expect(await screen.findByText("No live client uses Khatwa AI")).toBeVisible();
+    expect(screen.getByText("A live client shows here after Khatwa AI is turned on for it and its students record.")).toBeVisible();
   });
 
   it.each(MAY)("is refused without %s", async (missing) => {
