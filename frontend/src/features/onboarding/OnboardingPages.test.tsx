@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { apiError, meWith, requestsOf } from "@/test/api";
+import { readFrontendFile } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
 import { FIELD_NAMES } from "./brandFields";
@@ -216,10 +217,18 @@ describe("the onboarding wizard (W-1)", () => {
       ] }, SAVED);
       const rows = (await step.findAllByRole("listitem")).map((row) => row.textContent!.replace(/[\u2066-\u2069]/g, ""));
       expect(rows).toEqual(language === "ar"
-        ? ["مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "التجهيز بيضيف المفتاح للسيرفر ده لوحدهexample-co-new"]
-        : ["Company recovery key: added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "Company recovery key: added to this serverexample-co-media22 Dec 2026", "Prepare adds the key to this server by itselfexample-co-new"]);
+        ? ["مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-prod20 ديسمبر 2026نسخته المقفولة محفوظة في اللوحة من 21 ديسمبر 2026", "مفتاح طوارئ الشركة: اتضاف للسيرفر دهexample-co-media22 ديسمبر 2026", "لسه مش على السيرفر دهexample-co-new"]
+        : ["Company recovery key: added to this serverexample-co-prod20 Dec 2026Its locked copy is in the panel since 21 Dec 2026", "Company recovery key: added to this serverexample-co-media22 Dec 2026", "Not on this server yetexample-co-new"]);
       expect(step.getAllByText(KEY.fingerprint)).toHaveLength(1);
       expect(step.queryByText(SET[language])).toBeNull();
+    });
+
+    it("for someone who may not see servers the list is empty: the key is set, and nothing is said of any server", async () => {
+      const step = await open({ recovery_key: KEY, recovery_servers: [] }, SAVED);
+      expect(await step.findByText(SET[language])).toBeVisible();
+      expect(step.getByText(KEY.fingerprint)).toBeVisible();
+      expect(step.queryByRole("list")).toBeNull();
+      expect(step.queryByText(say("Not on this server yet"))).toBeNull();
     });
 
     it("not set: who sets it, once for the company, and nothing to press", async () => {
@@ -235,6 +244,13 @@ describe("the onboarding wizard (W-1)", () => {
       expect(step.queryByText(say("The key's fingerprint"))).toBeNull();
       expect(step.queryByRole("list")).toBeNull();
     });
+  });
+
+  it("reads the names the backend sends", () => {
+    const view = readFrontendFile("../backend/onboarding/readiness.py"), servers = readFrontendFile("../backend/deployments/sealed_servers.py");
+    for (const name of ["recovery_key", "recovery_servers"]) expect(view).toContain(`"${name}": `);
+    for (const name of Object.keys(SERVER("a", null))) expect(servers).toContain(`"${name}": `);
+    expect(readFrontendFile("../backend/envbackup/services.py")).toContain('{"fingerprint": ');
   });
 
   it("offers a step's own action only to who may do it, and says who else can", async () => {
