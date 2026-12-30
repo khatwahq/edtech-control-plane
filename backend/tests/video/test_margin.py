@@ -225,18 +225,17 @@ def test_a_package_is_judged_by_what_its_limits_cost(owner, manager, clock, tier
     for more in ({}, {"reason": "other"}):
         assert answer(plan(owner, clock, client, **values, **more)) == (409, "no_cost_list")
     rates(owner, clock)
-    assert (
-        plan(manager, clock, make_client(), **{**values, "package_price_micro": AT_COST[tier] + 1}).status_code == 201
-    )
+    above = {**values, "package_price_micro": AT_COST[tier] + 1}
+    assert plan(manager, clock, make_client(), **above).status_code == 201
+    # the answer tells on which side of the cost a price is: never without a step-up, and never unrecorded
+    guess = manager.send("post", path(client, "plan/"), {**values, "package_price_micro": 1, "version": 0})
+    assert answer(guess) == (403, "step_up_required")
     for price in (AT_COST[tier], 1):
         low = {**values, "package_price_micro": price}
         assert answer(plan(manager, clock, client, **low)) == (403, "owner_required")
         assert answer(plan(owner, clock, client, **low)) == (400, "reason_required")
     kept = plan(owner, clock, client, **low, reason="agreement")
     assert (kept.status_code, kept.json()["plan"]["reason"]) == (201, "agreement")
-    # the answer tells on which side of the cost a price is: it is never given without a step-up, nor unrecorded
-    guess = manager.send("post", path(client, "plan/"), {**low, "version": 1})
-    assert answer(guess) == (403, "step_up_required")
     assert refusals("video.plan_recorded").count({"refusal": "owner_required"}) == 2
 
 

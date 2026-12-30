@@ -162,7 +162,8 @@ def test_an_unknown_client_is_404(manager, clock):
 # --- the plan -------------------------------------------------------------------------------------------------------
 
 
-def test_the_plan_in_force_and_its_history(manager, clock):
+def test_the_plan_in_force_and_its_history(owner, manager, clock):
+    rates(owner, clock)
     client, today = make_client(), timezone.localdate()
     later = (today + timedelta(days=30)).isoformat()
     assert plan(manager, clock, client, **MARKUP).status_code == 201
@@ -202,7 +203,8 @@ def test_the_list_has_the_same_plan_in_force_as_the_page(manager, clock):
 
 
 @pytest.mark.parametrize("values", [MARKUP, PACKAGE])
-def test_a_price_is_hidden_from_a_reader_without_costs(manager, viewer, clock, values):
+def test_a_price_is_hidden_from_a_reader_without_costs(owner, manager, viewer, clock, values):
+    rates(owner, clock)
     client = make_client()
     shown = plan(manager, clock, client, **values).json()
     both = sign_in(clock, "video.both@example.test", {"video.view": "all", "video.costs": "all"})
