@@ -120,17 +120,46 @@ def signs() -> list[str]:
 
 
 @pytest.mark.parametrize("around", ["{}", " {} ", "  {}  ", "{0}{0}"])
-@pytest.mark.parametrize("number", ["010 1234 5678", "0100 555 0123", "+20 100 555 0123", "20 100 555 0123"])
+@pytest.mark.parametrize(
+    "number", ["010 1234 5678", "+20 100 555 0123", "20 10 1234 5678", "0020 10 1234 5678", "03 123 4567"]
+)
 def test_no_sign_between_the_groups_of_a_phone_number_shows_it(number, around):
     """A list of the signs people type always misses one, so this tries them all."""
     shown = [sign for sign in signs() if hide_in_text(number.replace(" ", around.format(sign))).count(MASK) != 3]
     assert [f"{ord(sign):04x}" for sign in shown] == []
 
 
+def cuts(digits: str) -> list[str]:
+    """Every way to cut ``digits`` into groups, with a space between them."""
+    found = [digits[0]]
+    for digit in digits[1:]:
+        found = [f"{start}{space}{digit}" for start in found for space in ("", " ")]
+    return found
+
+
+@pytest.mark.parametrize("digits", ["01012345678", "201012345678", "0212345678", "031234567", "0401234567"])
+def test_a_phone_number_is_hidden_however_it_is_cut(digits):
+    left = [
+        text
+        for cut in cuts(digits)
+        for sign in (", ", " | ", ":", "*", " - ")
+        if hide_in_text(text := cut.replace(" ", sign)) != "•••"
+    ]
+    assert left == []
+
+
 @pytest.mark.parametrize(
     ("typed", "shown"),
     [
         ("5678 010*1234*5678", "•••"),
+        ("20, 10, 1234, 5678".translate(ARABIC), "•••"),
+        ("(20), 10, 1234, 5678", "(•••"),
+        ("010\u06401234\u06405678", "•••"),
+        ("03, 123, 4567 or 040 | 331 | 1234", "••• or •••"),
+        ("Ask user (at) example.com", "Ask •••"),
+        ("Look (at) this. Now", "Look (at) this. Now"),
+        ("20 | 10 | 300 | 450", "20 | 10 | 300 | 450"),
+        ("Ages 12, 13, 14, 15, 16", "Ages 12, 13, 14, 15, 16"),
         ("5678 010, 1234, 5678", "•••"),
         ("0, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8", "•••"),
         ("0\ufe0f\u20e31\ufe0f\u20e30\ufe0f\u20e3 1234 5678", "•••"),
