@@ -298,7 +298,7 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "no app depends on reports: it reads them, never the reverse"
 type = "forbidden"
-source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports", "clientlist", "catalogs"]
+source_modules = ["core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports", "clientlist", "catalogs", "learning", "video"]
 forbidden_modules = ["reports"]
 
 [[tool.importlinter.contracts]]

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import itertools
+from datetime import date, datetime, time
 
 import pytest
+from django.utils import timezone
 
 from fleet.models import Client, ClientContact, Server
 from releases.models import Release
@@ -20,6 +22,25 @@ def make_client(**fields) -> Client:
     n = next(_n)
     defaults = {"name": f"Client {chr(64 + n % 26 or 26)}{n}", "slug": f"client-{n}"}
     return Client.objects.create(**{**defaults, **fields})
+
+
+def live_at(day: date, at: time = time(12)) -> dict:
+    """The fields of a client that went live that Cairo day."""
+    return {"stage": Client.Stage.LIVE, "went_live_at": timezone.make_aware(datetime.combine(day, at))}
+
+
+def live_client(since: date = date(2026, 1, 1), **fields) -> Client:
+    """One that counts in the company's totals from ``since``."""
+    return make_client(**{**live_at(since), **fields})
+
+
+def uncounted_clients() -> list[Client]:
+    """One of each kind that is in no total: a trial, our own, and one marked live without the audited transition."""
+    return [
+        make_client(name="Trial"),
+        live_client(name="Ours", kind=Client.Kind.INTERNAL),
+        make_client(name="Unrecorded", stage=Client.Stage.LIVE),
+    ]
 
 
 def make_contact(client: Client, **fields) -> ClientContact:

@@ -36,7 +36,7 @@ from django.db.models.functions import Cast, TruncMonth
 from django.utils import timezone
 
 from core.periods import MAX_MONTHS, Period, months_between
-from fleet.models import Client, Server
+from fleet.models import Client, Server, counted_days, in_totals
 
 from .models import ACTIVITY_COUNTERS as COUNTERS
 from .models import ACTIVITY_FIELDS as FIELDS
@@ -328,14 +328,14 @@ MEASURED_DAYS = 7  # a client whose newest number is older than this is not meas
 
 def students_near(user, day: date, client=None) -> tuple[dict, int, int]:
     """``({client id: students}, clients measured, clients there are)`` at the end of ``day``: each client's newest
-    known total of the week that ends with it. Archived clients are not counted among those there are."""
+    known total of the week that ends with it, over the clients that count that day (``fleet.models.in_totals``).
+    ``client``: that one alone, counted or not. Archived clients are not counted among those there are."""
     # guard: unscoped-ok: the number of clients, for a reader of every client's business numbers
     clients = Client.objects.exclude(status=Client.Status.ARCHIVED)
-    rows = BusinessDay.objects.for_user(user, "clients.business_metrics").filter(
+    clients = in_totals(clients, day) if client is None else clients.filter(pk=client.pk)
+    rows = counted_days(BusinessDay.objects.for_user(user, "clients.business_metrics")).filter(
         day__gt=day - timedelta(days=MEASURED_DAYS), day__lte=day, students_total__isnull=False
     )
-    if client is not None:
-        clients, rows = clients.filter(pk=client.pk), rows.filter(client=client)
     rows = rows.filter(client__in=clients).order_by("client_id", "-day").distinct("client_id")
     found = dict(rows.values_list("client_id", "students_total"))
     return found, len(found), clients.count()
