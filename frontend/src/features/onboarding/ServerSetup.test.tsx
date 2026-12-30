@@ -110,6 +110,7 @@ describe("the wizard's server steps", () => {
     await user.click(await screen.findByRole("button", { name: "Go to Prepare" }));
     const form = within(await screen.findByRole("form", { name: "Prepare the server" }));
     expect(form.getByText("The one-hour wait is running. Prepare can start at 7 Jan 2030, 15:55.")).toBeVisible();
+    for (const last of [PIN, "v1.4.0", "/opt/edtech/example-co"]) expect(form.getByText(last)).toBeVisible(); // seen before anything runs as root
     await user.type(form.getByRole("textbox"), "box-1");
     expect(form.getByRole("button", { name: "Start preparing" })).toBeDisabled();
     expect(state.sent).toEqual([]);
@@ -130,8 +131,8 @@ describe("the wizard's server steps", () => {
     expect(rows.findIndex((row) => row.getAttribute("aria-current") === "step")).toBe(at);
   });
 
-  it("an older release has no later stages: they are not said to be done", async () => {
-    open("prepare", { ...VIEW, prepare: run({ state: "ok", root_line_removed: true }) });
+  it.each(["baseline", "ok"] as const)("an older release never shows the later stages (%s)", async (state) => {
+    open("prepare", { ...VIEW, prepare: run({ state, root_line_removed: true, steps_after_setup: false }) });
     expect(within(await screen.findByRole("list", { name: "Stages" })).getAllByRole("listitem")).toHaveLength(4);
   });
 

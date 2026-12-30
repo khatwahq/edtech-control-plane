@@ -50,6 +50,8 @@ export interface PrepareRun {
   baseline_log: string;
   /** The steps after the setup that have started, in order (backend `STAGES`); `summary` is null until one answered. */
   stages: PrepareStage[];
+  /** Whether the release goes on after the setup; false for one before v1.3.1. Absent: a panel server that does not say it yet. */
+  steps_after_setup?: boolean;
   root_line_removed: boolean;
   app_dir: string;
   version: number;

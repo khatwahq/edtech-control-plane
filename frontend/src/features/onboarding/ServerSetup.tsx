@@ -190,6 +190,12 @@ function Run({ view, run }: { view: PrepareView; run: PrepareRun }) {
   const submit = (event: FormEvent) => { event.preventDefault(); if (!held && !starting.isLoading && typed.trim() === label) void send(() => start({ serverId: view.server.id, prepareId: run.id, confirm: typed.trim() })); };
   return (
     <form onSubmit={submit} aria-label={tx("Prepare the server")} className="flex flex-col gap-4">
+      {/* the last look before something runs as root: which server, which release, where */}
+      <dl className="m-0 flex flex-col gap-2 text-[13px]">
+        {([["Confirmed fingerprint", run.confirmed_fingerprint], ["Release", run.release.tag], ["App folder", run.app_dir]] as const).map(([name, value]) => value && (
+          <div key={name} className="flex flex-wrap gap-x-4 gap-y-0.5"><dt className="w-32 flex-none text-t3">{tx(name)}</dt><dd className="m-0 min-w-0"><Mono className="select-all whitespace-normal break-all text-[12.5px] text-t1">{value}</Mono></dd></div>
+        ))}
+      </dl>
       {held ? <Note tone="warn" title={fill("The one-hour wait is running. Prepare can start at {time}.", { time: formatExactIn(held, language) })}>{tx("Any Owner can take the fingerprint back until then.")}</Note>
         : <p className="m-0 text-[13px] text-t2">{fill("Release {tag} sets the server up. It can take several minutes.", { tag: run.release.tag })}</p>}
       <Typed label={label} value={typed} onChange={setTyped} />
@@ -217,7 +223,7 @@ function Stages({ run }: { run: PrepareRun }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   // an older release has nothing for the later stages: its prepare goes from the setup straight to the end
-  const short = ["closing", "ok"].includes(run.state) && !run.stages.length;
+  const short = run.steps_after_setup === undefined ? ["closing", "ok"].includes(run.state) && !run.stages.length : !run.steps_after_setup;
   const stages = STAGES.filter(([state]) => !short || !LATER.includes(state));
   const at = run.state === "ok" ? stages.length : stages.findIndex(([state]) => state === run.state);
   return (
