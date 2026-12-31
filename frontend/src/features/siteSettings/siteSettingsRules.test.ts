@@ -1,11 +1,11 @@
 import type { SiteServer } from "./siteSettingsApi";
-import { changeOf, clean, hintsOf, linesOf, openExams, problemOf, reasonOf, secondAgrees, valuesOn } from "./siteSettingsRules";
+import { FIELDS, type FieldKey, changeOf, clean, hintsOf, inOrder, isPastAlarm, latinDigits, linesOf, openExams, problemOf, reasonOf, secondAgrees, valuesOn } from "./siteSettingsRules";
 
 const ALL = { contact: true, payment: true };
 const server = (id: string, over: Partial<SiteServer> = {}): SiteServer => ({
   server: id, name: `sample-${id}`, stage: "live", state: "known", contact_supported: true, read_at: "2026-12-31T10:00:00Z",
   contact: { phone: null, whatsapp: "+20 000 000 0000", email: "", address: null, address_en: null },
-  payment: { instapay: "sample@example", wallet: null, instructions: "" }, open_timed_exams: 0, changed_at: null, changed_by: null, job: null, ...over,
+  payment: { instapay: "sample@example", wallet: null, instructions: "" }, open_timed_exams: 0, changed_at: null, changed_by: null, job: null, last_change: null, ...over,
 });
 
 describe("what is sent", () => {
@@ -73,36 +73,72 @@ describe("the contract's rules", () => {
   ] as const)("%s does not take %j", (key, value) => expect(problemOf(key, value)).toBeTruthy());
 });
 
+const field = (key: FieldKey) => FIELDS.find((item) => item.key === key)!;
+const REVERSED = "Students may see this number in reverse order. Save it again in 0-9 digits.";
+
 describe("a money number that looks wrong: a hint, never a stop", () => {
-  const MOBILE = "This does not look like an Egyptian mobile number. Check it before you go on.", DIGITS = "Write it in 0-9 digits, so that students can copy it.";
+  const MOBILE = "This does not look like an Egyptian mobile number. Check it before you go on.";
   it.each(["010 0000 0000", "01100000000", "012 0000 0000", "015 0000 0000", "+20 100 000 0000", "0020 100 000 0000", " 010 0000 0000 ", "", "sample@example", "Sample 000", "010-0000"])("says nothing about %j", (value) => {
-    expect(hintsOf("payment.wallet", value)).toEqual([]);
-    expect(hintsOf("payment.instapay", value)).toEqual([]);
+    expect(hintsOf(field("payment.wallet"), value)).toEqual([]);
+    expect(hintsOf(field("payment.instapay"), value)).toEqual([]);
   });
   it.each(["010 0000 000", "010 0000 00000", "013 0000 0000", "0000", "100 000 0000", "+00 000 000 0000", "+20 010 0000 0000", "+20 200 000 0000"])("asks to check %j", (value) => {
-    expect(hintsOf("payment.wallet", value)).toEqual([MOBILE]);
-    expect(hintsOf("payment.instapay", value)).toEqual([MOBILE]);
+    expect(hintsOf(field("payment.wallet"), value)).toEqual([MOBILE]);
+    expect(hintsOf(field("payment.instapay"), value)).toEqual([MOBILE]);
     expect(problemOf("payment.wallet", value)).toBeUndefined();
   });
-  it("Arabic digits count as digits, are pointed out, and are not converted", () => {
-    expect(hintsOf("payment.wallet", "٠١٠ ٠٠٠٠ ٠٠٠٠")).toEqual([DIGITS]);
-    expect(hintsOf("payment.wallet", "٠١٠ ٠٠٠٠")).toEqual([MOBILE, DIGITS]);
-    expect(hintsOf("payment.instapay", "sample٠@example")).toEqual([DIGITS]);
-    expect(problemOf("payment.wallet", "٠١٠ ٠٠٠٠ ٠٠٠٠")).toBeUndefined();
-    expect(clean("٠١٠ ٠٠٠٠ ٠٠٠٠")).toBe("٠١٠ ٠٠٠٠ ٠٠٠٠");
+  it("a contact number is not asked to be an Egyptian mobile, and nothing or null has no hint", () => {
+    expect(hintsOf(field("contact.phone"), "0000 0000")).toEqual([]);
+    expect(hintsOf(field("payment.wallet"), null)).toEqual([]);
   });
-  it("only the two money numbers have hints, and nothing or null has none", () => {
-    expect(hintsOf("contact.phone", "0000")).toEqual([]);
-    expect(hintsOf("payment.instructions", "0000")).toEqual([]);
-    expect(hintsOf("payment.wallet", null)).toEqual([]);
+});
+
+describe("Arabic digits", () => {
+  it("both kinds become 0-9, one for one, and the rest stays as typed", () => {
+    expect(latinDigits("٠١٢٣٤٥٦٧٨٩ ۰۱۲۳۴۵۶۷۸۹")).toBe("0123456789 0123456789");
+    expect(latinDigits("Sample٠١@example عينة")).toBe("Sample01@example عينة");
+  });
+  it.each(["contact.phone", "contact.whatsapp", "payment.instapay", "payment.wallet"] as const)("%s: a value on a server is pointed out, a typed one is sent in 0-9", (key) => {
+    expect(hintsOf(field(key), "٠١٠ ٠٠٠٠ ٠٠٠٠")).toEqual([REVERSED]);
+    expect(hintsOf(field(key), "۰۱۰ ۰۰۰۰ ۰۰۰۰")).toEqual([REVERSED]);
+    expect(linesOf({ [key]: "+٠٠ ۰۰۰" }, [server("1")], { contact: true, payment: true })[0]!.value).toBe("+00 000");
+  });
+  it("the second typing agrees in either kind, and what is sent is 0-9", () => {
+    const lines = linesOf({ "payment.wallet": "٠١٠ ٠٠٠٠ ٠٠٠٠" }, [server("1")], { contact: true, payment: true });
+    for (const wallet of ["010 0000 0000", "٠١٠ ٠٠٠٠ ٠٠٠٠", "۰۱۰ ۰۰۰۰ ۰۰۰۰"]) {
+      expect(secondAgrees(lines[0]!, { wallet })).toBe(true);
+      expect(changeOf(lines, [server("1")], 1, { wallet }, false)).toMatchObject({ payment: { wallet: "010 0000 0000" }, confirm_payment: { wallet: "010 0000 0000" } });
+    }
+    expect(secondAgrees(lines[0]!, { wallet: "٠١٠ ٠٠٠٠ ٠٠٠١" })).toBe(false);
+  });
+  it("stand in the order they were typed", () => {
+    for (const value of ["٠١٠ ٠٠٠", "۰۱۰ ۰۰۰", "+00 000"]) expect(inOrder(value)?.unicodeBidi).toBe("isolate-override");
+    expect(inOrder("sample@example")).toBeUndefined();
+  });
+  it("the free text is sent as typed; numbers with spaces in it are pointed out", () => {
+    const text = "حوّل على ٠١٠ ٠٠٠";
+    expect(linesOf({ "payment.instructions": text }, [server("1")], { contact: true, payment: true })[0]!.value).toBe(text);
+    for (const value of [text, "Send to 010 0000", "۰۱۰ ۰۰۰"]) expect(hintsOf(field("payment.instructions"), value)).toEqual(["Numbers with spaces can appear in reverse order in Arabic text. Write them without spaces."]);
+    for (const value of ["Send to 0100000", "Order ٠١٠ then pay", "1\n2"]) expect(hintsOf(field("payment.instructions"), value)).toEqual([]);
+    expect(problemOf("payment.instructions", text)).toBeUndefined();
   });
 });
 
 describe("what is said", () => {
   const job = { id: "j", action: "set" as const, state: "failed" as const, result: null, field: null, at: "2026-12-31T10:00:00Z" };
   it("only a failed way back sounds like the site may be down", () => {
-    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "contact_unsupported", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "internal", "something_new", null];
+    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "contact_unsupported", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal", "something_new", null];
     expect(reasons.filter((reason) => reasonOf({ ...job, reason }).site === "down")).toEqual(["rollback_failed"]);
+  });
+  it("a failed way back speaks of the past after an hour, or once the server was read after it", () => {
+    const now = Date.parse("2026-12-31T10:30:00Z"), change = { ...job, reason: "rollback_failed" }, read = { ...job, id: "r", action: "show" as const, state: "done" as const, reason: null };
+    expect(isPastAlarm(change, server("1", { job: change, read_at: "2026-12-31T09:00:00Z" }), now)).toBe(false);
+    expect(isPastAlarm(change, server("1", { job: change, read_at: "2026-12-31T10:00:01Z" }), now)).toBe(false); // its own end, no later read
+    expect(isPastAlarm(change, server("1", { job: read, read_at: "2026-12-31T09:00:00Z" }), now)).toBe(false); // a read that brought nothing
+    expect(isPastAlarm(change, server("1", { job: read, read_at: "2026-12-31T10:10:00Z" }), now)).toBe(true);
+    expect(isPastAlarm(change, server("1", { job: change, read_at: null }), now + 1_800_000)).toBe(false);
+    expect(isPastAlarm(change, server("1", { job: change, read_at: null }), now + 1_800_001)).toBe(true);
+    expect(isPastAlarm({ ...change, reason: "rolled_back" }, server("1"), now + 9_999_999)).toBe(false);
   });
   it("students in an exam: not known without a fresh read, or when a change stopped because of them", () => {
     expect(openExams(server("1"), true)).toBe(0);

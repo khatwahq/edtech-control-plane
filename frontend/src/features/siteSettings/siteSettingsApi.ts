@@ -10,7 +10,7 @@ export interface SiteContact { phone: string | null; whatsapp: string | null; em
 export interface SitePayment { instapay: string | null; wallet: string | null; instructions: string | null }
 
 export type SiteJobReason = "changed_meanwhile" | "open_timed_exams" | "bad_value" | "contact_unsupported" | "not_offered" | "deploy_running" | "unfinished_deploy"
-  | "not_healthy_before" | "unreachable" | "rolled_back" | "rollback_failed" | "no_answer" | "internal";
+  | "not_healthy_before" | "unreachable" | "rolled_back" | "rollback_failed" | "no_answer" | "not_applied" | "internal";
 
 export interface SiteJob {
   id: string;
@@ -41,7 +41,10 @@ export interface SiteServer {
   open_timed_exams: number | null;
   changed_at: string | null;
   changed_by: string | null;
+  /** What ran last, a read or a change. */
   job: SiteJob | null;
+  /** The last change (`set`), also after a later read. The API settles an unclear one itself; it is shown as it stands. */
+  last_change: SiteJob | null;
 }
 
 export interface SiteSettings {

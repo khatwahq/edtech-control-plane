@@ -1,4 +1,4 @@
-import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Lock, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { Hints, JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
 import {
-  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, changeOf, clean, hintsOf, inOrder, isWorking, linesOf, openExams, problemOf,
+  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, changeOf, clean, hasArabicDigits, hintsOf, inOrder, latinDigits, isWorking, linesOf, openExams, problemOf,
   reasonOf, sameValue, secondAgrees, valueOf, valuesOn,
 } from "./siteSettingsRules";
 import { namesOf } from "./text";
@@ -44,6 +44,20 @@ function Tick({ checked, onChange, children }: { checked: boolean; onChange: (on
   );
 }
 
+/** Turns Arabic digits into 0-9 in the field itself, with the cursor where it was, so that what the eye sees is what is sent. */
+function turnDigits(input: HTMLInputElement | HTMLTextAreaElement): boolean {
+  const turned = latinDigits(input.value);
+  if (turned === input.value) return false;
+  const { selectionStart, selectionEnd } = input;
+  input.value = turned; // one digit for one digit: the places stay
+  input.setSelectionRange(selectionStart, selectionEnd);
+  return true;
+}
+function Turned() {
+  const fill = useFilledBoardText();
+  return <span role="status" className="text-[12px] leading-[1.6] text-t3">{fill("Arabic digits were turned into 0-9.")}</span>;
+}
+
 /** One field of the edit step: what stands on the servers, what was typed, and in words what an empty field means. */
 function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   field: SiteField; servers: SiteServer[]; typed: string | undefined; error?: string; pressed: boolean; onType: (value: string | undefined) => void; onUndo: () => void;
@@ -56,6 +70,7 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   const problem = typed === undefined ? undefined : problemOf(field.key, typed);
   const emptied = typed !== undefined && clean(typed) === "" && !servers.every((server) => sameValue(field.key, valueOf(server, field.key), ""));
   const builtIn = typed === undefined && contact && base === null;
+  const [turned, setTurned] = useState(false);
   const change = (value: string) => {
     // back to what stands there, or a null typed in and wiped again: not a change
     if (value === (base ?? "")) onType(undefined);
@@ -63,23 +78,28 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   };
   const help = problem ? <span className="text-warn-text">{fill(problem)}</span>
     : emptied ? <span className="text-warn-text">{fill("Nothing will be shown to students here.")}</span>
-    : hintsOf(field.key, typed ?? base).length > 0 ? <Hints field={field} value={typed ?? base} />
+    : hintsOf(field, typed ?? base).length > 0 ? <Hints field={field} value={typed ?? base} />
     : typed === undefined && base === undefined ? fill("What stands there now is not known.")
     : builtIn ? fill("Not set here: the site shows what was built into it. It stays so if you leave this field.")
     : typed === undefined && base === "" ? fill("Nothing is shown")
     : field.help && fill(field.help);
   const props = {
     ...PRIVATE, value: typed ?? base ?? "", dir: field.mono || field.ltr ? "ltr" : "auto",
-    onChange: (event: { target: { value: string } }) => change(event.target.value),
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (field.digits && turnDigits(event.target)) setTurned(true);
+      change(event.target.value);
+    },
   } as const;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <FormField label={fill(field.label)} help={help} error={error ?? (pressed && problem ? fill(problem) : undefined)}>
         {field.key === "payment.instructions" ? <TextAreaControl {...props} rows={4} /> : <TextControl {...props} mono={field.mono} style={field.mono ? inOrder(props.value) : undefined} inputMode={field.key === "contact.phone" || field.key === "contact.whatsapp" ? "tel" : undefined} />}
       </FormField>
-      {(typed !== undefined || builtIn) && (
+      {turned && typed !== undefined && <Turned />}
+      {(typed !== undefined || builtIn || hasArabicDigits(field, base)) && (
         <span className="flex flex-wrap gap-2">
-          {typed !== undefined ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={onUndo}>{fill("Undo this change")}</Button>
+          {typed !== undefined ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => { setTurned(false); onUndo(); }}>{fill("Undo this change")}</Button>
+            : !builtIn ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => onType(latinDigits(base!))}>{fill("Write it in 0-9 digits")}</Button>
             : <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => onType("")}>{fill("Show nothing instead")}</Button>}
         </span>
       )}
@@ -91,7 +111,7 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
               <Mono className="text-[12px] text-t2">{namesOf(group.servers, language)}</Mono>
               <span className="flex min-w-0 flex-1 basis-[160px]"><SiteValue field={field} value={group.value} /></span>
               {typeof group.value === "string" && group.value !== "" && (
-                <Button type="button" variant="secondary" size="compact" onClick={() => onType(group.value!)}
+                <Button type="button" variant="secondary" size="compact" onClick={() => onType(field.digits ? latinDigits(group.value!) : group.value!)}
                   aria-label={fill("{field}: use the value of {servers} on all", { field: fill(field.label), servers: namesOf(group.servers, language) })}>{fill("Use it on all")}</Button>
               )}
             </div>
@@ -129,6 +149,7 @@ function ChangeLine({ line, children }: { line: Line; children?: ReactNode }) {
 function SecondStep({ line, second, error, pressed, onGive }: { line: Line; second: Second; error?: string; pressed: boolean; onGive: (value: string | true | undefined) => void }) {
   const fill = useFilledBoardText();
   const [pasted, setPasted] = useState(false);
+  const [turned, setTurned] = useState(false);
   const money = line.field.money!;
   const given = second[money];
   if (line.value === "") return <><Tick checked={given === true} onChange={(on) => onGive(on || undefined)}>{fill(line.field.emptying!)}</Tick><FormError message={error} /></>;
@@ -137,16 +158,19 @@ function SecondStep({ line, second, error, pressed, onGive }: { line: Line; seco
   const agrees = secondAgrees(line, second);
   const differs = typed !== "" && !agrees && (pressed || !line.value.startsWith(clean(typed)));
   return (
-    <FormField label={fill("Type it again: {field}", { field: fill(line.field.label) })}
-      error={error ?? (differs ? fill("It is not the same as the new value above. Check both.") : pressed && !agrees ? fill("Type the new value a second time.") : undefined)}
-      help={pasted && !agrees ? <span className="text-warn-text">{fill("Paste is off here: a copied mistake would pass this check. Type it by hand.")}</span>
-        : agrees ? fill("The two are the same.") : fill("By hand, not pasted: students send their money to this.")}>
-      <TextControl {...PRIVATE} mono style={inOrder(typed)} value={typed} onPaste={refuse} onDrop={refuse} onChange={(event) => onGive(event.target.value)} />
-    </FormField>
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <FormField label={fill("Type it again: {field}", { field: fill(line.field.label) })}
+        error={error ?? (differs ? fill("It is not the same as the new value above. Check both.") : pressed && !agrees ? fill("Type the new value a second time.") : undefined)}
+        help={pasted && !agrees ? <span className="text-warn-text">{fill("Paste is off here: a copied mistake would pass this check. Type it by hand.")}</span>
+          : agrees ? fill("The two are the same.") : fill("By hand, not pasted: students send their money to this.")}>
+        <TextControl {...PRIVATE} mono style={inOrder(typed)} value={typed} onPaste={refuse} onDrop={refuse} onChange={(event) => { if (turnDigits(event.target)) setTurned(true); onGive(event.target.value); }} />
+      </FormField>
+      {turned && typed !== "" && <Turned />}
+    </div>
   );
 }
 
-interface Sent { servers: string[]; jobs: Record<string, string | undefined>; draft: Draft }
+interface Sent { servers: string[]; jobs: Record<string, string | undefined> }
 
 /**
  * The one sheet that changes them: the fields, then old and new line by line with the second typing of money values, then
@@ -247,8 +271,8 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
       }
       return;
     }
-    const jobs = Object.fromEntries((result.data?.servers ?? []).map((server) => [server.server, server.job?.id]));
-    setSent({ servers: targets.map((server) => server.server), jobs, draft });
+    const jobs = Object.fromEntries((result.data?.servers ?? []).map((server) => [server.server, server.last_change?.id]));
+    setSent({ servers: targets.map((server) => server.server), jobs });
     setPressed(false);
     setStep("sent");
   }
@@ -267,14 +291,12 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
 
   if (shown === "sent" && sent) {
     const rows = sent.servers.flatMap((id) => data.servers.find((server) => server.server === id) ?? []);
-    /** How a server stands after the request: its own job, or, when it was read again since, what it has now. */
+    /** How a server stands after the request: its own job, which the API keeps as `last_change` also after a later read. */
     const stateOf = (server: SiteServer): { working: boolean; again: "edit" | "confirm" | null; body: ReactNode } => {
-      const { job } = server;
-      const own = job?.action === "set" && job.id === sent.jobs[server.server];
-      if (!job || (!own && isWorking(job))) return { working: true, again: null, body: job ? <JobLine job={job} /> : <span className="text-[12.5px] text-t3">…</span> };
-      if (own) return { working: isWorking(job), again: job.state === "failed" ? reasonOf(job).again : null, body: <JobLine job={job} /> };
-      const still = linesOf(sent.draft, [server], { contact: true, payment: true });
-      return { working: false, again: still.length > 0 ? "edit" : null, body: <span className="text-[12.5px] text-t2">{fill(still.length > 0 ? "Read again: it does not have the new values." : "Read again: it has the new values.")}</span> };
+      const change = server.last_change;
+      if (!change) return { working: true, again: null, body: <span className="text-[12.5px] text-t3">…</span> };
+      if (change.id !== sent.jobs[server.server]) return { working: false, again: null, body: <span className="text-[12.5px] text-t2">{fill("Another change came after yours. The card shows how it stands.")}</span> };
+      return { working: isWorking(change), again: change.state === "failed" ? reasonOf(change).again : null, body: <JobLine job={change} server={server} /> };
     };
     const states = rows.map((server) => ({ server, ...stateOf(server) }));
     const settled = states.every((row) => !row.working);

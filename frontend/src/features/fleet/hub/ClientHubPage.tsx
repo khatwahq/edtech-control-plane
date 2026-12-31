@@ -150,7 +150,7 @@ export function ClientHubPage() {
         {tab === "platform" ? (
           <div className={BOARD_LEADING}><PlatformTab client={client} readsServers={readsServers} readsRelease={readsRelease} /></div>
         ) : tab === "features" ? <div className={BOARD_LEADING}><FeaturesTab client={client} /></div>
-          : tab === "brand" ? <div className={`${BOARD_LEADING} flex flex-col gap-6`}><div><BrandTab client={client} /></div><SiteSettingsCard client={client} /></div>
+          : tab === "brand" ? <div className={`${BOARD_LEADING} flex flex-col gap-6`}><div><BrandTab client={client} /></div><SiteSettingsCard client={client} seesState={readsServers} /></div>
           : tab === "money" ? <MoneyTab client={client} />
           : tab === "people" ? <PeopleTab client={client} />
           : tab === "activity" ? <ActivityTab key={client.id} client={client} />

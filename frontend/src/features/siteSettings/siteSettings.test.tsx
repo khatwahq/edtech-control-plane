@@ -1,15 +1,15 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { BOARD_AR } from "@/i18n/designBoards";
-import type { Me } from "@/lib/api/api";
+import { type Me, api } from "@/lib/api/api";
 import { NOT_SUSPENDED, apiError, meWith, requestsOf } from "@/test/api";
 import { readSources } from "@/test/files";
 import { renderApp } from "@/test/renderApp";
 
 import type { SiteChange, SiteJob, SiteServer, SiteSettings } from "./siteSettingsApi";
-import { FIELDS, REFUSED, SITE_TEXT, reasonOf } from "./siteSettingsRules";
+import { DIGITS_HINT, FIELDS, REFUSED, SITE_TEXT, hintsOf, reasonOf } from "./siteSettingsRules";
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -23,7 +23,7 @@ const CLIENT = {
 const server = (id: string, over: Partial<SiteServer> = {}): SiteServer => ({
   server: id, name: `sample-${id}`, stage: "live", state: "known", contact_supported: true, read_at: "2026-12-31T10:00:00Z",
   contact: { phone: null, whatsapp: "+00 000 000 0000", email: "", address: "1 Sample street", address_en: null },
-  payment: { instapay: OLD_PAY, wallet: WALLET, instructions: "" }, open_timed_exams: 0, changed_at: "2026-12-30T09:00:00Z", changed_by: "Sample Owner", job: null, ...over,
+  payment: { instapay: OLD_PAY, wallet: WALLET, instructions: "" }, open_timed_exams: 0, changed_at: "2026-12-30T09:00:00Z", changed_by: "Sample Owner", job: null, last_change: over.job?.action === "set" ? over.job : null, ...over,
 });
 const job = (over: Partial<SiteJob> = {}): SiteJob => ({ id: "j1", action: "set", state: "done", result: "updated", reason: null, field: null, at: "2026-12-31T10:05:00Z", ...over });
 const settings = (servers: SiteServer[], over: Partial<SiteSettings> = {}): SiteSettings => ({ version: 7, can_edit: { contact: true, payment: true }, servers, ...over });
@@ -42,7 +42,7 @@ function world(first: SiteSettings, more: { afterRefresh?: SiteSettings; onSend?
     if (request.method === "GET") return Response.json(state.now);
     const change = await request.json() as SiteChange;
     state.sent.push(change);
-    const answer = more.onSend?.(change) ?? settings(state.now.servers.map((row) => (change.servers.includes(row.server) ? { ...row, job: job({ state: "queued", result: null }) } : row)));
+    const answer = more.onSend?.(change) ?? settings(state.now.servers.map((row) => (change.servers.includes(row.server) ? { ...row, job: job({ state: "queued", result: null }), last_change: job({ state: "queued", result: null }) } : row)));
     if (answer instanceof Response) return answer;
     state.now = answer;
     return Response.json(answer, { status: 202 });
@@ -119,7 +119,7 @@ describe("the card", () => {
   });
 
   it("only a failed way back is an alarm; another failure says that the old values stay", async () => {
-    open(world(settings([server("1", { job: job({ state: "failed", reason: "rollback_failed" }) }), server("2", { job: job({ state: "failed", reason: "bad_value", field: "payment.wallet" }) })])));
+    open(world(settings([server("1", { job: job({ state: "failed", reason: "rollback_failed", at: new Date().toISOString() }) }), server("2", { job: job({ state: "failed", reason: "bad_value", field: "payment.wallet" }) })])));
     const box = await card();
     expect(within(box.getByRole("alert")).getByText("The site may be down")).toBeVisible();
     expect(within(box.getByRole("region", { name: "sample-2" })).getByText("Mobile wallet: The server did not accept the value. This server keeps its old values.")).toBeVisible();
@@ -132,6 +132,43 @@ describe("the card", () => {
     await waitFor(() => expect(requestsOf(fetch)).toContain("POST /api/clients/c1/site-settings/refresh/"));
   });
 
+  const READ = job({ id: "r1", action: "show", result: null, at: "2026-12-31T11:00:00Z" });
+  it.each([
+    [{ state: "failed", result: null, reason: "rolled_back" }, "Not changed", /^The site did not start with the new values\. The old values are back/],
+    [{ state: "failed", result: null, reason: "not_applied" }, "Not changed", /the change is not there\. This server keeps its old values\.$/],
+    [{ state: "failed", result: null, reason: "bad_value", field: "payment.wallet" }, "Not changed", /^Mobile wallet: The server did not accept the value\./],
+    [{ state: "unclear", result: null, reason: "no_answer" }, "Not clear", /it is not known whether it is there/],
+  ] as const)("a last change %j is still said after a later read", async (over, badge, words) => {
+    open(world(settings([server("1", { job: READ, last_change: job(over) })])));
+    const box = await card();
+    expect(box.getByText(badge)).toBeVisible();
+    expect(box.getByText(words)).toBeVisible();
+  });
+
+  it("a last change that went well is not said again after a later read, and a failed read stands beside a failed change", async () => {
+    open(world(settings([server("1", { job: READ, last_change: job() }), server("2", { job: { ...READ, state: "failed", reason: "unreachable" }, last_change: job({ state: "failed", result: null, reason: "rolled_back" }) })])));
+    const box = await card();
+    expect(box.queryByText("Confirmed by the server")).toBeNull();
+    expect(box.getByText("Not changed")).toBeVisible();
+    expect(box.getByText("Could not be read")).toBeVisible();
+  });
+
+  it.each([true, false])("an old alarm speaks of the past, does not say that the site is up, and leads to Overview only for who sees servers: %s", async (sees) => {
+    const user = userEvent.setup();
+    const me = sees ? meWith("clients.view", "clients.contact_edit", "clients.payment_edit", "servers.view") : EDITOR;
+    const { router } = open(world(settings([server("1", { job: { ...READ, at: new Date().toISOString() }, read_at: new Date().toISOString(), last_change: job({ state: "failed", result: null, reason: "rollback_failed", at: new Date(Date.now() - 60_000).toISOString() }) })])), me);
+    const box = await card();
+    expect(box.getByText(/^On .* the change failed and the old values did not come back: the site may have been down then\./)).toHaveClass("text-warn-text");
+    expect(box.queryByRole("alert")).toBeNull();
+    expect(box.queryByText("The site may be down")).toBeNull();
+    const link = box.queryByRole("link", { name: "Open Overview" });
+    expect(link !== null).toBe(sees);
+    expect(box.queryByText(/Its state now is on Overview\./) !== null).toBe(sees);
+    if (!link) return;
+    await user.click(link);
+    expect(router.state.location.pathname + router.state.location.search).toBe("/clients/c1");
+  });
+
   it("no card when the API does not know the address", async () => {
     const { fetch } = renderApp("/clients/c1?tab=brand", EDITOR, (_request, url) => (url.pathname === "/api/clients/c1/" ? Response.json(CLIENT) : undefined));
     await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/c1/site-settings/"));
@@ -141,24 +178,77 @@ describe("the card", () => {
 });
 
 describe("the sheet", () => {
-  it("a wallet that is no Egyptian mobile, in Arabic digits: said while typing and beside the new value, and sent as typed", async () => {
+  it("Arabic digits become 0-9 in the field, typed or pasted, in both typings, and that is what is sent", async () => {
     const user = userEvent.setup();
     const it_ = world(settings([server("1")]));
     open(it_);
     const sheet = await openSheet(user);
-    const typed = "٠٠٠ ٠٠٠", hints = ["This does not look like an Egyptian mobile number. Check it before you go on.", "Write it in 0-9 digits, so that students can copy it."];
-    await retype(user, sheet.getByLabelText("Mobile wallet"), typed);
-    for (const hint of hints) expect(sheet.getByText(hint)).toHaveClass("text-warn-text");
+    const wallet = sheet.getByLabelText("Mobile wallet"), TURNED = "Arabic digits were turned into 0-9.";
+    await retype(user, wallet, "000");
+    expect(sheet.queryByText(TURNED)).toBeNull();
+    await user.type(wallet, " ٠١");
+    expect(wallet).toHaveValue("000 01");
+    expect(sheet.getByText(TURNED)).toBeVisible();
+    const phone = sheet.getByLabelText("Phone");
+    await user.click(phone);
+    await user.paste("۰۰۰۰ ٠٠٠١");
+    expect(phone).toHaveValue("0000 0001");
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    const line = within(sheet.getAllByRole("listitem")[1]!);
+    expect(line.getByText("000 01")).toHaveStyle({ unicodeBidi: "isolate-override" });
+    expect(line.getByText("This does not look like an Egyptian mobile number. Check it before you go on.")).toHaveClass("text-warn-text");
+    const again = sheet.getByLabelText("Type it again: Mobile wallet");
+    await user.type(again, "٠٠٠ ۰۱");
+    expect(again).toHaveValue("000 01");
+    expect(sheet.getByText("The two are the same.")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    await waitFor(() => expect(it_.state.sent[0]).toMatchObject({ contact: { phone: "0000 0001" }, payment: { wallet: "000 01" }, confirm_payment: { wallet: "000 01" } }));
+  });
+
+  it("an Arabic digit in the middle leaves the cursor where it is", async () => {
+    const user = userEvent.setup();
+    open(world(settings([server("1")])));
+    const wallet = (await openSheet(user)).getByLabelText<HTMLInputElement>("Mobile wallet");
+    await retype(user, wallet, "0004");
+    await user.type(wallet, "٢٣", { initialSelectionStart: 3, initialSelectionEnd: 3 });
+    expect(wallet).toHaveValue("000234");
+    expect(wallet.selectionStart).toBe(5);
+  });
+
+  it("a number that stands on the server in Arabic digits is shown as it is and is no change by itself; a button writes it in 0-9", async () => {
+    const user = userEvent.setup();
+    const old = "٠١٠ ٠٠٠٠ ٠٠٠٠", HINT = "Students may see this number in reverse order. Save it again in 0-9 digits.";
+    const it_ = world(settings([server("1", { payment: { instapay: OLD_PAY, wallet: old, instructions: "" } })]));
+    open(it_);
+    const box = await card();
+    expect(box.getByText(old)).toHaveStyle({ unicodeBidi: "isolate-override" });
+    expect(box.getByText(HINT)).toBeVisible();
+    const sheet = await openSheet(user);
+    expect(sheet.getByLabelText("Mobile wallet")).toHaveValue(old);
+    expect(sheet.getByText(HINT)).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    expect(sheet.getByText("Nothing was changed.")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Write it in 0-9 digits" }));
+    expect(sheet.getByLabelText("Mobile wallet")).toHaveValue("010 0000 0000");
     await user.click(sheet.getByRole("button", { name: "Continue" }));
     const line = within(sheet.getByRole("listitem"));
-    for (const hint of hints) expect(line.getByText(hint)).toBeVisible();
-    await user.type(sheet.getByLabelText("Type it again: Mobile wallet"), typed);
-    // shown in the order it was typed: a browser would swap the two groups
-    expect(line.getByText(typed)).toHaveStyle({ unicodeBidi: "isolate-override" });
-    expect(sheet.getByLabelText("Type it again: Mobile wallet")).toHaveStyle({ unicodeBidi: "isolate-override" });
+    expect(line.getByText(old)).toBeVisible();
+    expect(line.getByText("010 0000 0000")).toBeVisible();
+    await user.type(sheet.getByLabelText("Type it again: Mobile wallet"), old);
     await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
-    await waitFor(() => expect(it_.state.sent[0]?.payment).toEqual({ wallet: typed }));
-    expect(it_.state.sent[0]?.confirm_payment).toEqual({ wallet: typed });
+    await waitFor(() => expect(it_.state.sent[0]?.payment).toEqual({ wallet: "010 0000 0000" }));
+  });
+
+  it("the instructions keep their digits; a number with spaces is pointed out and does not stop", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([server("1")]));
+    open(it_);
+    const sheet = await openSheet(user);
+    await user.type(sheet.getByLabelText("Payment instructions"), "على ٠٠٠ ٠٠٠");
+    expect(sheet.getByText(/^Numbers with spaces can appear in reverse order/)).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    await waitFor(() => expect(it_.state.sent[0]?.payment).toEqual({ instructions: "على ٠٠٠ ٠٠٠" }));
   });
 
   it("sends only the changed key, after the number was typed a second time by hand", async () => {
@@ -343,6 +433,27 @@ describe("the sheet", () => {
     expect(it_.state.sent[1]).toMatchObject({ version: 9, servers: ["2"], payment: { instapay: NEW_PAY }, confirm_payment: { instapay: NEW_PAY } });
   });
 
+  it.each([
+    [{ state: "done" }, "Confirmed by the server", false],
+    [{ state: "failed", result: null, reason: "not_applied" }, "Not changed", true],
+    [{ state: "unclear", result: null, reason: "no_answer" }, "Not clear", false],
+    [{ id: "other" }, "Another change came after yours. The card shows how it stands.", false],
+  ] as const)("read again after sending: the result is the API's last change, %j", async (over, words, again) => {
+    const user = userEvent.setup();
+    // the values still look old: that alone says nothing here
+    const it_ = world(settings([server("1")]));
+    const { store } = open(it_);
+    const sheet = await openSheet(user);
+    await retype(user, sheet.getByLabelText("Email"), "new@example.test");
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    expect(await sheet.findByText("Waiting")).toBeVisible();
+    it_.state.now = settings([server("1", { job: job({ id: "r1", action: "show", result: null }), last_change: job(over) })]);
+    act(() => { store.dispatch(api.util.invalidateTags(["SiteSettings"])); });
+    expect(await sheet.findByText(words)).toBeVisible();
+    expect(sheet.queryByRole("button", { name: "Try again: sample-1" }) !== null).toBe(again);
+  });
+
   it("the values are in no address, storage or console, and the code window says what the code is for", async () => {
     const user = userEvent.setup();
     const said = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name));
@@ -369,10 +480,10 @@ describe("in Arabic", () => {
       .filter((text) => /^[A-Z{a].*[a-z]/.test(text) && !/^(ar|a|address|again|live|edit|confirm)$/.test(text));
     expect(called.length).toBeGreaterThan(60);
     const base = { id: "j", action: "set", state: "failed", result: null, field: null, at: "" } as const;
-    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "contact_unsupported", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "internal"]
+    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "contact_unsupported", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal"]
       .map((reason) => reasonOf({ ...base, reason }).text);
     const fields = FIELDS.flatMap((field) => [field.label, field.help, field.emptying]);
-    const all = [...called, ...reasons, ...fields, ...Object.values(SITE_TEXT), ...Object.values(REFUSED)].filter((text): text is string => Boolean(text));
+    const all = [...called, ...reasons, ...fields, DIGITS_HINT, ...["payment.wallet", "payment.instructions"].flatMap((key) => hintsOf(FIELDS.find((field) => field.key === key)!, "0 0")), ...Object.values(SITE_TEXT), ...Object.values(REFUSED)].filter((text): text is string => Boolean(text));
     expect(all.filter((text) => !Object.hasOwn(BOARD_AR, text))).toEqual([]);
   });
 

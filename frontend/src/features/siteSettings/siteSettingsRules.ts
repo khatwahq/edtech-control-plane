@@ -13,6 +13,8 @@ export interface SiteField {
   mono?: boolean;
   /** Written left to right, in the text font. */
   ltr?: boolean;
+  /** The server takes only 0-9 here: Arabic digits are turned into them in the field itself. */
+  digits?: boolean;
   /** Students send money to it: a change is typed a second time. */
   money?: "instapay" | "wallet";
   /** For `money`: what the person ticks to empty it. */
@@ -20,15 +22,15 @@ export interface SiteField {
 }
 
 export const CONTACT_FIELDS: SiteField[] = [
-  { key: "contact.phone", label: "Phone", mono: true },
-  { key: "contact.whatsapp", label: "WhatsApp", help: "The international form, with + and the country code.", mono: true },
+  { key: "contact.phone", label: "Phone", mono: true, digits: true },
+  { key: "contact.whatsapp", label: "WhatsApp", help: "The international form, with + and the country code.", mono: true, digits: true },
   { key: "contact.email", label: "Email", mono: true },
   { key: "contact.address", label: "Address" },
   { key: "contact.address_en", label: "Address in English", ltr: true },
 ];
 export const PAYMENT_FIELDS: SiteField[] = [
-  { key: "payment.instapay", label: "InstaPay", mono: true, money: "instapay", emptying: "Yes, students will see no InstaPay number." },
-  { key: "payment.wallet", label: "Mobile wallet", mono: true, money: "wallet", emptying: "Yes, students will see no wallet number." },
+  { key: "payment.instapay", label: "InstaPay", mono: true, digits: true, money: "instapay", emptying: "Yes, students will see no InstaPay number." },
+  { key: "payment.wallet", label: "Mobile wallet", mono: true, digits: true, money: "wallet", emptying: "Yes, students will see no wallet number." },
   { key: "payment.instructions", label: "Payment instructions", help: "Shown beside the numbers, on the page of an order that is not paid yet." },
 ];
 export const FIELDS = [...CONTACT_FIELDS, ...PAYMENT_FIELDS];
@@ -47,6 +49,9 @@ export const sameValue = (key: FieldKey, a: string | null | undefined, b: string
 /** Marks that a paste may bring along and nobody can see: writing direction, zero width, byte order. */
 const HIDDEN = /[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 export const clean = (value: string) => value.replace(HIDDEN, "").replace(/\r\n?/g, "\n").trim();
+
+/** ٠-٩ and ۰-۹ as 0-9, one for one; everything else stays as typed. */
+export const latinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf));
 
 /** What the contract does not accept in this field (CLIENT_CONFIG_CONTRACT.md, "Fields"). An empty field is always good. */
 export function problemOf(key: FieldKey, raw: string): string | undefined {
@@ -78,19 +83,20 @@ export function problemOf(key: FieldKey, raw: string): string | undefined {
  * (first group last), and the person compares another number than the one that is sent.
  */
 export const inOrder = (value: string): { direction: "ltr"; unicodeBidi: "isolate-override" } | undefined =>
-  /^[0-9٠-٩+ ]+$/.test(clean(value)) ? { direction: "ltr", unicodeBidi: "isolate-override" } : undefined;
+  /^[0-9٠-٩۰-۹+ ]+$/.test(clean(value)) ? { direction: "ltr", unicodeBidi: "isolate-override" } : undefined;
 
-/**
- * What to look at again in a number that students send money to. Only a hint, it never stops anyone: the contract takes
- * free text and other countries. The second typing catches a slip; this catches a number that was wrong on the paper.
- */
-export function hintsOf(key: FieldKey, raw: string | null | undefined): string[] {
+export const DIGITS_HINT = "Students may see this number in reverse order. Save it again in 0-9 digits.";
+export const hasArabicDigits = (field: SiteField, value: string | null | undefined) => Boolean(field.digits && value && /[٠-٩۰-۹]/.test(value));
+
+/** What to look at again in a value that the contract takes. Only a hint, it never stops anyone. */
+export function hintsOf(field: SiteField, raw: string | null | undefined): string[] {
   const value = clean(raw ?? "");
-  if (key !== "payment.wallet" && key !== "payment.instapay") return [];
-  const digits = value.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660));
+  if (field.key === "payment.instructions") return /[0-9٠-٩۰-۹][ \u00a0]+[0-9٠-٩۰-۹]/.test(value) ? ["Numbers with spaces can appear in reverse order in Arabic text. Write them without spaces."] : [];
+  const digits = latinDigits(value);
   const hints: string[] = [];
-  if (/^\+?[0-9 ]*[0-9][0-9 ]*$/.test(digits) && !/^(?:0|\+20|0020)1[0125][0-9]{8}$/.test(digits.replace(/ /g, ""))) hints.push("This does not look like an Egyptian mobile number. Check it before you go on.");
-  if (digits !== value) hints.push("Write it in 0-9 digits, so that students can copy it.");
+  // the second typing catches a slip, this a number that was wrong on the paper; free text and other countries are allowed
+  if (field.money && /^\+?[0-9 ]*[0-9][0-9 ]*$/.test(digits) && !/^(?:0|\+20|0020)1[0125][0-9]{8}$/.test(digits.replace(/ /g, ""))) hints.push("This does not look like an Egyptian mobile number. Check it before you go on.");
+  if (hasArabicDigits(field, value)) hints.push(DIGITS_HINT);
   return hints;
 }
 
@@ -113,7 +119,7 @@ export function linesOf(draft: Draft, servers: SiteServer[], allowed: Record<Blo
   return FIELDS.flatMap((field) => {
     const raw = draft[field.key];
     if (raw === undefined || !allowed[blockOf(field.key)]) return [];
-    const value = clean(raw);
+    const value = clean(field.digits ? latinDigits(raw) : raw);
     if (servers.every((server) => sameValue(field.key, valueOf(server, field.key), value))) return [];
     return [{ field, value, from: valuesOn(servers, field.key) }];
   });
@@ -126,7 +132,7 @@ export const secondAgrees = (line: Line, second: Second) => {
   const { money } = line.field;
   if (!money) return true;
   const given = second[money];
-  return line.value === "" ? given === true : typeof given === "string" && clean(given) === line.value;
+  return line.value === "" ? given === true : typeof given === "string" && clean(latinDigits(given)) === line.value;
 };
 
 /** The request: the changed keys and nothing else, so each server keeps its own value of every other field, null included. */
@@ -137,7 +143,7 @@ export function changeOf(lines: Line[], servers: SiteServer[], version: number, 
     (change[block] as Record<string, string>)[name] = value;
     if (field.money) {
       const given = second[field.money];
-      change.confirm_payment[field.money] = typeof given === "string" ? clean(given) : "";
+      change.confirm_payment[field.money] = typeof given === "string" ? clean(latinDigits(given)) : "";
     }
   }
   return change;
@@ -175,6 +181,7 @@ const REASONS: Record<string, ReasonText> = {
   rolled_back: { site: "old", again: "confirm", text: "The site did not start with the new values." },
   rollback_failed: { site: "down", again: null, text: "The site did not start with the new values, and the old ones did not come back either. The site may be down." },
   no_answer: { site: "unknown", again: null, text: "The connection broke during the change, so it is not known whether it is there. The panel reads the server again by itself." },
+  not_applied: { site: "unchanged", again: "confirm", text: "The connection broke during the change. The server was read again since, and the change is not there." },
 };
 export const SITE_TEXT: Record<ReasonText["site"], string | null> = {
   unchanged: "This server keeps its old values.",
@@ -187,6 +194,15 @@ export function reasonOf(job: SiteJob): ReasonText {
   if (job.reason && Object.hasOwn(REASONS, job.reason)) return REASONS[job.reason]!;
   return job.state === "unclear" ? REASONS.no_answer! : { site: "unchanged", again: "confirm", text: "It stopped before the change." };
 }
+
+const HOUR = 3_600_000;
+/**
+ * Whether a failed way back speaks of the past: it is over an hour old, or the server was read after it. Nobody knows then
+ * whether the site is still down: a read alone does not prove that it is up. (A server's own change may also move
+ * `read_at`, so only a later read counts, one that `job` holds.)
+ */
+export const isPastAlarm = (change: SiteJob, server: SiteServer, now: number) => reasonOf(change).site === "down"
+  && (now - Date.parse(change.at) > HOUR || (server.job?.id !== change.id && server.read_at !== null && Date.parse(server.read_at) > Date.parse(change.at)));
 
 /** The refusals of this API that need words of their own; the others have the panel's. */
 export const REFUSED: Record<string, string> = {

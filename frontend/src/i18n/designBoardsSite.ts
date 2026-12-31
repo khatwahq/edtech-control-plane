@@ -11,7 +11,10 @@ export const SITE_AR: Record<string, string> = {
   "The international form, with + and the country code.": "بالشكل الدولي: علامة + وكود الدولة الأول.",
   "Shown beside the numbers, on the page of an order that is not paid yet.": "بتظهر جنب الأرقام في صفحة الأوردر اللي لسه ما اتدفعش.",
   "This does not look like an Egyptian mobile number. Check it before you go on.": "ده مش شكل رقم موبايل مصري. راجعه قبل ما تكمّل.",
-  "Write it in 0-9 digits, so that students can copy it.": "اكتبه بأرقام 0-9 عشان الطلاب يعرفوا ينسخوه.",
+  "Students may see this number in reverse order. Save it again in 0-9 digits.": "ممكن الطلاب يشوفوا الرقم ده معكوس. احفظه تاني بأرقام 0-9.",
+  "Write it in 0-9 digits": "اكتبه بأرقام 0-9",
+  "Arabic digits were turned into 0-9.": "الأرقام العربي اتحوّلت لـ 0-9.",
+  "Numbers with spaces can appear in reverse order in Arabic text. Write them without spaces.": "الأرقام اللي بينها مسافات ممكن تظهر معكوسة وسط الكلام العربي. اكتبها من غير مسافات.",
   "Yes, students will see no InstaPay number.": "أيوه، الطلاب مش هيشوفوا رقم إنستاباي.",
   "Yes, students will see no wallet number.": "أيوه، الطلاب مش هيشوفوا رقم محفظة.",
   // the values
@@ -121,6 +124,10 @@ export const SITE_AR: Record<string, string> = {
   "Change the contact details or payment numbers that a client's students see": "تغيير بيانات التواصل أو أرقام الدفع اللي طلاب العميل بيشوفوها",
   // the sheet: what each server did
   "Each server changes by itself. You may close this: the card shows the same.": "كل سيرفر بيتغيّر لوحده. ممكن تقفل دي: الكارت بيعرض نفس الكلام.",
-  "Read again: it has the new values.": "اتقرا تاني: عليه القيم الجديدة.",
-  "Read again: it does not have the new values.": "اتقرا تاني: القيم الجديدة مش عليه.",
+  "The change failed": "التغيير فشل",
+  "On {when} the change failed and the old values did not come back: the site may have been down then.": "يوم {when} التغيير فشل والقيم القديمة ما رجعتش: الموقع ممكن يكون كان واقع وقتها.",
+  "Its state now is on Overview.": "حالته دلوقتي في «نظرة عامة».",
+  "Open Overview": "افتح «نظرة عامة»",
+  "Another change came after yours. The card shows how it stands.": "حصل تغيير تاني بعد تغييرك. الكارت بيعرض وصل لفين.",
+  "The connection broke during the change. The server was read again since, and the change is not there.": "الاتصال قطع وقت التغيير. السيرفر اتقرا تاني بعدها، والتغيير مش عليه.",
 };

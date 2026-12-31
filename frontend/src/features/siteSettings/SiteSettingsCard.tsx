@@ -15,7 +15,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useGetSiteSettingsQuery, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
-import { CONTACT_FIELDS, PAYMENT_FIELDS, type SiteField, isWorking, valueOf, valuesOn } from "./siteSettingsRules";
+import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, hasArabicDigits, isWorking, valueOf, valuesOn } from "./siteSettingsRules";
 import { SiteSettingsSheet } from "./SiteSettingsSheet";
 import { namesOf, useWhen } from "./text";
 
@@ -30,7 +30,10 @@ function Fields({ title, fields, server }: { title: string; fields: SiteField[];
         {fields.map((field, index) => (
           <div key={field.key} className={cn("flex min-h-[38px] items-center gap-3 py-2", index > 0 && "border-t border-line")}>
             <dt className="w-[112px] flex-none text-[12.5px] text-t3">{fill(field.label)}</dt>
-            <dd className="m-0 flex min-w-0 flex-1"><SiteValue field={field} value={valueOf(server, field.key)} /></dd>
+            <dd className="m-0 flex min-w-0 flex-1 flex-col items-start">
+              <SiteValue field={field} value={valueOf(server, field.key)} />
+              {hasArabicDigits(field, valueOf(server, field.key)) && <span className="text-[12px] leading-[1.6] text-warn-text">{fill(DIGITS_HINT)}</span>}
+            </dd>
           </div>
         ))}
       </dl>
@@ -39,9 +42,11 @@ function Fields({ title, fields, server }: { title: string; fields: SiteField[];
 }
 
 /** One server: where its values stand, then the values it had when it was last read. */
-function ServerPart({ server, seesPayment, first }: { server: SiteServer; seesPayment: boolean; first: boolean }) {
+function ServerPart({ server, seesPayment, seesState, first }: { server: SiteServer; seesPayment: boolean; seesState: boolean; first: boolean }) {
   const fill = useFilledBoardText();
   const when = useWhen();
+  // a change that went well is said until the next read: from then on the values and "Last changed" say it
+  const change = server.last_change && (server.last_change.state !== "done" || server.job?.id === server.last_change.id) ? server.last_change : null;
   const hasValues = server.contact !== null || server.payment !== null;
   return (
     <section aria-label={server.name} className={cn("flex min-w-0 flex-col gap-3", !first && "border-t border-line pt-4")}>
@@ -56,7 +61,8 @@ function ServerPart({ server, seesPayment, first }: { server: SiteServer; seesPa
           ? fill("Last changed from here: {when}, {name}", { when: when(server.changed_at), name: server.changed_by })
           : fill("Last changed from here: {when}", { when: when(server.changed_at) })}</span>}
       </div>
-      {server.job && <JobLine job={server.job} />}
+      {change && <JobLine job={change} server={server} seesState={seesState} />}
+      {server.job?.action === "show" && <JobLine job={server.job} server={server} />}
       {server.state === "never_read" && !isWorking(server.job) && <NotAvailable>{fill("Nobody has read this server yet, so what students see is not known here. Press Read again.")}</NotAvailable>}
       {server.state === "not_offered" && <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("It needs a newer release, and its server scripts refreshed once after it. Until then these values are changed on the server itself.")}</p>}
       {server.state === "unreachable" && hasValues && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill("These are the values of the last read. They may have changed since.")}</p>}
@@ -100,7 +106,7 @@ function Differences({ data, seesPayment }: { data: SiteSettings; seesPayment: b
  * What the client's students see of its contact details and payment numbers, as each server has it, and the sheet that
  * changes it. A panel whose API does not have it yet (404) shows no card.
  */
-export function SiteSettingsCard({ client }: { client: ClientDetail }) {
+export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; /** Whether the person sees the servers' state on Overview. */ seesState: boolean }) {
   const fill = useFilledBoardText();
   const [poll, setPoll] = useState(0);
   const settings = useGetSiteSettingsQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
@@ -108,8 +114,8 @@ export function SiteSettingsCard({ client }: { client: ClientDetail }) {
   const [refused, setRefused] = useState<unknown>(null);
   const [editing, setEditing] = useState(false);
   const data = settings.currentData;
-  // an unclear change is read again by the panel itself: the card follows that too
-  const follows = !settings.isError && (data?.servers.some((server) => isWorking(server.job) || server.job?.state === "unclear") ?? false);
+  // an unclear change is read again by the panel itself: the card follows until that read came
+  const follows = !settings.isError && (data?.servers.some((server) => isWorking(server.job) || (server.last_change?.state === "unclear" && server.job?.action !== "show")) ?? false);
   useEffect(() => setPoll(follows ? POLL_MS : 0), [follows]);
 
   const title = fill("Contact and payment: what students see");
@@ -136,7 +142,7 @@ export function SiteSettingsCard({ client }: { client: ClientDetail }) {
       <FormError message={refused ? describeApiError(refused) : settings.isError ? describeApiError(settings.error) : null} />
       {data.servers.length === 0 && <NotAvailable>{fill("This client has no server yet.")}</NotAvailable>}
       <Differences data={data} seesPayment={seesPayment} />
-      {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} first={index === 0} />)}
+      {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} seesState={seesState} first={index === 0} />)}
       {editing && <SiteSettingsSheet clientId={client.id} clientName={client.name} data={data} close={() => setEditing(false)} />}
     </Card>
   );

@@ -1,9 +1,11 @@
+import { Link } from "react-router";
+
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import type { SiteJob } from "./siteSettingsApi";
-import { FIELDS, SITE_TEXT, type SiteField, hintsOf, inOrder, isWorking, reasonOf } from "./siteSettingsRules";
+import type { SiteJob, SiteServer } from "./siteSettingsApi";
+import { FIELDS, SITE_TEXT, type SiteField, hintsOf, inOrder, isPastAlarm, isWorking, reasonOf } from "./siteSettingsRules";
 import { useWhen } from "./text";
 
 /** A value as students see it, or in words what stands in its place: never an empty space, never a built-in value as if it were typed here. */
@@ -18,10 +20,10 @@ export function SiteValue({ field, value, className }: { field: SiteField; value
   );
 }
 
-/** The hints of a money number, in the warning tone; nothing when there is none. */
+/** The hints of a value, in the warning tone; nothing when there is none. */
 export function Hints({ field, value }: { field: SiteField; value: string | null | undefined }) {
   const fill = useFilledBoardText();
-  return hintsOf(field.key, value).map((hint) => <span key={hint} className="block text-[12px] leading-[1.6] text-warn-text">{fill(hint)}</span>);
+  return hintsOf(field, value).map((hint) => <span key={hint} className="block text-[12px] leading-[1.6] text-warn-text">{fill(hint)}</span>);
 }
 
 const reasonText = (job: SiteJob, fill: FilledText) => {
@@ -32,7 +34,7 @@ const reasonText = (job: SiteJob, fill: FilledText) => {
 };
 
 /** Where a server's last job stands, in one badge and one sentence. A read that went well says nothing. */
-export function JobLine({ job }: { job: SiteJob }) {
+export function JobLine({ job, server, seesState = false }: { job: SiteJob; server: SiteServer; /** Whether the person sees the servers' state on Overview. */ seesState?: boolean }) {
   const fill = useFilledBoardText();
   const when = useWhen();
   if (isWorking(job)) {
@@ -46,6 +48,17 @@ export function JobLine({ job }: { job: SiteJob }) {
         <StatusBadge tone="ok" dot>{fill(job.result === "unchanged" ? "It already had these values" : "Confirmed by the server")}</StatusBadge>
         <span className="text-[12px] text-t3">{when(job.at)}</span>
       </span>
+    );
+  }
+  if (isPastAlarm(job, server, Date.now())) {
+    return (
+      <div className="flex flex-col items-start gap-1.5">
+        <StatusBadge tone="warn" dot>{fill("The change failed")}</StatusBadge>
+        <span className="text-[12.5px] leading-[1.7] text-warn-text">
+          {fill("On {when} the change failed and the old values did not come back: the site may have been down then.", { when: when(job.at) })}
+          {seesState && <>{" "}{fill("Its state now is on Overview.")}{" "}<Link to="?" className="font-medium text-primary-text hover:underline">{fill("Open Overview")}</Link></>}
+        </span>
+      </div>
     );
   }
   const reason = reasonOf(job);
