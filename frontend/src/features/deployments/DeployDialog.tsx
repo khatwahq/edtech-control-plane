@@ -171,7 +171,7 @@ function DeployForm({ client, release: first, releases, warnings, onDone }: {
 /** What a deployment goes through, before anything is chosen. */
 export function DeploySteps() {
   const fill = useFilledBoardText();
-  return <DialogDescription>{fill("The pre-checks run first, then a trial run that changes nothing. You then confirm and start it yourself within 30 minutes. Asking for it and confirming it each need a new code from your authenticator app.")}</DialogDescription>;
+  return <DialogDescription>{fill("The pre-checks run first, then a dry-run that changes nothing. You then confirm and start it yourself within 30 minutes. Asking for it and confirming it each need a new code from your authenticator app.")}</DialogDescription>;
 }
 
 /** The form for this client, or why there is none. `onDone` closes the dialog; one deployment then opens its page. */

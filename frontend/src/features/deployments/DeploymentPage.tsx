@@ -78,7 +78,7 @@ function Summary({ row, approves }: { row: Deployment; approves: boolean }) {
 function Countdown({ until, now }: { until: string | null; now: Date }) {
   const fill = useFilledBoardText();
   const left = timeLeft(until, now);
-  if (!left) return <p role="alert" className="m-0 text-[13px] leading-[1.65] text-bad">{fill("The 30 minutes after the trial run have passed. Ask for the deployment again.")}</p>;
+  if (!left) return <p role="alert" className="m-0 text-[13px] leading-[1.65] text-bad">{fill("The 30 minutes after the dry-run have passed. Ask for the deployment again.")}</p>;
   return (
     <p className="m-0 flex items-center gap-2 text-[13px] text-t2">
       <Clock aria-hidden="true" strokeWidth={1.75} className="size-3.5 flex-none text-t3" />
@@ -179,7 +179,7 @@ function Asking({ row, mayAct, approves }: { row: Deployment; mayAct: boolean; a
       <Summary row={row} approves={approves} />
       {row.backup_unverified_no_agent && <Note icon={TriangleAlert}>{warningIn("backup_unverified_no_agent", language, row.kind === "first")}</Note>}
       {live && SESSION_MATTERS.has(row.state) && <LiveSiteNote>{fill("The run changes what {client}'s users see.", { client: row.client_name })}</LiveSiteNote>}
-      {row.state === "dry_running" && <Note icon={Info} tone="plain">{fill("A trial run is on the server now. It changes nothing. When it passes, you confirm here.")}</Note>}
+      {row.state === "dry_running" && <Note icon={Info} tone="plain">{fill("A dry-run is on the server now. It changes nothing. When it passes, you confirm here.")}</Note>}
       {SESSION_MATTERS.has(row.state) && <SessionNote />}
       {SESSION_MATTERS.has(row.state) && row.approval_rule === "second_person" && <ApproverSessionNote />}
       {waits ? <SecondPerson row={row} now={now} approves={approves} countdown={countdown} cancel={cancel} />
@@ -305,14 +305,14 @@ function Reconcile({ row }: { row: Deployment }) {
   const navigate = useNavigate();
   return (
     <div className="grid justify-items-start gap-3">
-      <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("The panel can ask the server again: a trial run of {tag} first, and a real one only to finish what was left half done. It asks for a new code.", { tag: row.tag })}</p>
+      <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("The panel can ask the server again: a dry-run of {tag} first, and a real one only to finish what was left half done. It asks for a new code.", { tag: row.tag })}</p>
       <FormError message={error ? errorText(error) : null} />
       <Button type="button" disabled={reconciling.isLoading} onClick={async () => {
         setError(null);
         const result = await reconcile(row.id);
         if (result.error) setError(result.error);
         else {
-          toast.success(fill("Asked. The trial run is starting."));
+          toast.success(fill("Asked. The dry-run is starting."));
           navigate(`/deployments/${encodeURIComponent(result.data.id)}`);
         }
       }}>{fill("Ask the server again")}</Button>

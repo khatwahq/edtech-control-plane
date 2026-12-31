@@ -35,7 +35,7 @@ export const LIVE_DEPLOY_AR: Record<string, string> = {
   "What you approve": "اللي هتوافق عليه",
   "Asked by · section": "اللي طلبه",
   "Live client · section": "العميل اللايف",
-  "Read the trial run under Technical details first: you approve that plan and this version only.": "اقرا التجربة في «تفاصيل تقنية» الأول: موافقتك على الخطة دي والإصدار ده بس.",
+  "Read the dry-run under Technical details first: you approve that plan and this version only.": "اقرا التجربة في «تفاصيل تقنية» الأول: موافقتك على الخطة دي والإصدار ده بس.",
   "Type {slug} to approve": "اكتب {slug} للموافقة",
   "Approve this deployment": "وافق على النشر ده",
   "Approved. The person who asked can start the run now.": "تمت الموافقة. اللي طلبه يقدر يبدأ النشر دلوقتي.",

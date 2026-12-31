@@ -105,7 +105,7 @@ export function FirstGatedDialog({ client, offer, reason, open, onOpenChange, on
           <Row term={fill("Modules")}>{offer.modules.length ? offer.modules.map((key) => fill(featureLabel(catalog, key))).join(language === "ar" ? "، " : ", ") : fill("None")}</Row>
           <Row term={fill("Expires")}>{formatInstantDayIn(offer.expires_at, language)}</Row>
         </dl>
-        <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{fill("Owners only. One code covers the deploy and the file; the trial run, the confirmation and the run follow as usual.")}</p>
+        <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{fill("Owners only. One code covers the deploy and the file; the dry-run, the confirmation and the run follow as usual.")}</p>
         <form onSubmit={submit} className="grid gap-4">
           <Field label={fill("Type {slug} to confirm", { slug: client.slug })} hint={fill("The client's short name, exactly. It then asks for a new code.")}>
             <Input dir="ltr" className="font-mono rtl:text-end" value={typed} autoComplete="off" spellCheck={false} onChange={(event) => setTyped(event.target.value)} />

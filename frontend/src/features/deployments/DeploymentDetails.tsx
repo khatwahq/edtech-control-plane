@@ -135,11 +135,11 @@ export function DeploymentDetails({ row, open: first = false }: { row: Deploymen
           <div className="grid gap-6 min-[1000px]:grid-cols-2">
             <Checklist row={row} />
             <div className="flex min-w-0 flex-col gap-6">
-              <Part title={fill("Trial run")}>
+              <Part title={fill("Dry-run · section")}>
                 <p data-dry-run={row.dry_run_result ? (passed ? "passed" : "stopped") : undefined} className={cn("m-0 text-[12.5px] leading-[1.65]", !row.dry_run_result ? "text-t3" : passed ? "text-ok-text" : "text-bad")}>
-                  {row.dry_run_result ? describeCodeIn(row.dry_run_result, language) : fill(row.state === "dry_running" ? "It is running on the server now. It changes nothing." : "There was no trial run.")}
+                  {row.dry_run_result ? describeCodeIn(row.dry_run_result, language) : fill(row.state === "dry_running" ? "It is running on the server now. It changes nothing." : "There was no dry-run.")}
                 </p>
-                <StepList steps={steps.filter((step) => step.phase === "dry_run")} label={fill("Trial run steps")} />
+                <StepList steps={steps.filter((step) => step.phase === "dry_run")} label={fill("Dry-run steps")} />
               </Part>
               {steps.some((step) => step.phase === "run") && <Part title={fill("The run")}><StepList steps={steps.filter((step) => step.phase === "run")} label={fill("Run steps")} /></Part>}
             </div>

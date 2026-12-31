@@ -181,7 +181,7 @@ describe("Deploy on a client", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/deployments/d1"));
     expect(proofs).toEqual([{ purpose: "deploy.request", code: "123456" }]);
     expect(bodies).toEqual([{ release: "r2", servers: ["s1"], reason: "monthly update" }]);
-    expect(await screen.findByText("A trial run is on the server now. It changes nothing. When it passes, you confirm here.")).toBeInTheDocument();
+    expect(await screen.findByText("A dry-run is on the server now. It changes nothing. When it passes, you confirm here.")).toBeInTheDocument();
   });
 
   it("shows a pre-check refusal in plain words", async () => {
@@ -371,7 +371,7 @@ describe("The deployment page", () => {
   };
 
   it.each([
-    ["dry_running", { state: "dry_running", dry_run_result: "", steps: [] }, "Deploy v1.2.0 to Client A?", ["Running now", "A trial run is on the server now.", "It is running on the server now."]],
+    ["dry_running", { state: "dry_running", dry_run_result: "", steps: [] }, "Deploy v1.2.0 to Client A?", ["Running now", "A dry-run is on the server now.", "It is running on the server now."]],
     ["dry-run ok", { state: "awaiting_confirmation" }, "Deploy v1.2.0 to Client A?", ["Passed automatically", "The app goes back to v1.0.0 by itself.", "The dry-run passed: deploy.sh's plan is below.", "Preflight"]],
     ["dry_run_failed", { state: "dry_run_failed", dry_run_result: "lock_busy", confirm_until: null, steps: [step("dry_run", 0, "lock", "failed", 3)] },
       "Dry-run failed", ["Another run held the server's deploy lock (exit 3). Nothing changed.", "exit 3"]],
@@ -481,7 +481,7 @@ describe("The deployment page", () => {
   it("a passed dry-run reads as success, never as a refusal", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "verifying", dry_run_result: "dry_run_ok" })).handler);
     await openDetails();
-    const card = within(await screen.findByRole("region", { name: "Trial run" }));
+    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
     const result = card.getByText("The dry-run passed: deploy.sh's plan is below.").closest("p")!;
     expect(result).toHaveAttribute("data-dry-run", "passed");
     expect(result).toHaveClass("text-ok-text");
@@ -491,7 +491,7 @@ describe("The deployment page", () => {
   it("a failed dry-run reads as a stop", async () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ state: "dry_run_failed", dry_run_result: "preflight", confirm_until: null })).handler);
     await openDetails();
-    const card = within(await screen.findByRole("region", { name: "Trial run" }));
+    const card = within(await screen.findByRole("region", { name: "Dry-run" }));
     const result = card.getByText("deploy.sh's preflight failed (exit 4). Nothing changed.").closest("p")!;
     expect(result).toHaveAttribute("data-dry-run", "stopped");
     expect(result).toHaveClass("text-bad");
@@ -574,7 +574,7 @@ describe("The deployment page", () => {
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(deployment({ confirm_until: new Date(NOW + 3000).toISOString() })).handler);
     expect(await screen.findByLabelText(/^0:0[23] left$/)).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-    expect(await screen.findByText(/The 30 minutes after the trial run have passed/)).toBeInTheDocument();
+    expect(await screen.findByText(/The 30 minutes after the dry-run have passed/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirm deployment" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Type client-a to confirm" })).toBeDisabled();
   });
@@ -686,7 +686,7 @@ describe("The deployment page", () => {
     const row = deployment({ steps: [{ ...step("dry_run", 0, "preflight"), output: "app=/opt/edtech/x" } as DeploymentStep] });
     renderApp("/deployments/d1", meWith(...DEPLOYER), servePage(row).handler);
     await openDetails();
-    expect(await screen.findByRole("list", { name: "Trial run steps" })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Dry-run steps" })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain("/opt/edtech");
   });
 

@@ -136,7 +136,7 @@ function ApproveForm({ row, now, countdown, cancel }: { row: Deployment; now: Da
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <p className="m-0 text-[13px] leading-[1.65] text-t2">{tx("Read the trial run under Technical details first: you approve that plan and this version only.")}</p>
+      <p className="m-0 text-[13px] leading-[1.65] text-t2">{tx("Read the dry-run under Technical details first: you approve that plan and this version only.")}</p>
       <Field label={tx("Type {slug} to approve", { slug: row.client_slug })} hint={tx("The client's short name, exactly. It then asks for a new code.")}>
         <Input dir="ltr" className="font-mono rtl:text-end" value={typed} autoComplete="off" spellCheck={false} disabled={expired} onChange={(event) => setTyped(event.target.value)} />
       </Field>

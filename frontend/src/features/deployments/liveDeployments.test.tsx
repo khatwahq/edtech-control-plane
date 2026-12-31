@@ -260,7 +260,7 @@ describe("Confirming a live deployment", () => {
   it("after the 30 minutes nothing can be confirmed", async () => {
     start();
     open(OWNER_ME, live({ confirm_until: "2026-12-31T09:59:00Z" }));
-    expect(await screen.findByText(/The 30 minutes after the trial run have passed/)).toBeVisible();
+    expect(await screen.findByText(/The 30 minutes after the dry-run have passed/)).toBeVisible();
     expect(await slug()).toBeDisabled();
   });
 });
@@ -278,7 +278,7 @@ describe("The second person", () => {
     const facts = await screen.findByLabelText("What you approve");
     for (const text of ["Op (op@example.test)", "Client A (client-a)"]) expect(within(facts).getByText(text)).toHaveClass("font-sans"); // a bare <bdi> reads as code
     for (const text of ["v1.0.0", "v1.2.0", "server-one", "monthly update"]) expect(within(facts).getByText(text)).toBeVisible();
-    expect(screen.getByRole("region", { name: "Trial run" })).toHaveTextContent("The dry-run passed"); // the plan they approve is open for them
+    expect(screen.getByRole("region", { name: "Dry-run" })).toHaveTextContent("The dry-run passed"); // the plan they approve is open for them
     expect(screen.getByText(/must stay signed in too, until the run starts/)).toBeVisible();
     const button = screen.getByRole("button", { name: "Approve this deployment" });
     await user.type(screen.getByRole("textbox", { name: "Type client-a to approve" }), "client-");
