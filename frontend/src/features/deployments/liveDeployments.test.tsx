@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
@@ -8,11 +8,12 @@ import { LIVE_DEPLOY_AR } from "@/i18n/designBoardsLiveDeploy";
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { openClientHub } from "@/test/clientHub";
 import { readSources } from "@/test/files";
-import { renderApp } from "@/test/renderApp";
+import { renderApp, renderPart } from "@/test/renderApp";
 
 import { describeCodeIn, REFUSAL_TEXT } from "./codes";
 import type { Deployment } from "./deploymentsApi";
 import { ENDED_ASK_AGAIN, LIVE_ERROR_SENTENCES, raisedAlert } from "./logic";
+import { DeploymentStateBadge } from "./parts";
 
 const NOW = Date.parse("2026-12-31T10:00:00Z");
 const DIGEST = "ab".repeat(32);
@@ -266,9 +267,25 @@ describe("Confirming a live deployment", () => {
 });
 
 describe("The second person", () => {
+  it.each([
+    ["waits for the second person", waiting(), "Waiting for approval"],
+    ["is approved", waiting({ approved_by: "second@example.test" }), "Confirmed"],
+    ["needs nobody else", live({ state: "approved", approval_rule: "single_holder" }), "Confirmed"],
+  ])("the badge of a deployment that %s", async (_name, row, says) => {
+    renderPart(<DeploymentStateBadge row={row} />, DEPLOYER);
+    expect(await screen.findByText(says)).toBeVisible();
+  });
+
   it("opens the list of deployments with deploy.approve and a client reader only, and is offered no deploy", async () => {
     renderApp("/deployments", APPROVER, (_request, url) => (url.pathname === "/api/deployments/" ? Response.json({ ...page([waiting()]), summary: { failed_30_days: 0 } }) : undefined));
-    expect(within(await screen.findByRole("table", { name: "Deployment history" })).getByText("server-one")).toBeVisible();
+    const table = within(await screen.findByRole("table", { name: "Deployment history" }));
+    expect(table.getByText("server-one")).toBeVisible();
+    expect(table.getAllByText("Waiting for approval")[0]).toBeInTheDocument();
+    expect(table.queryByText("Confirmed")).toBeNull();
+    cleanup();
+    renderApp("/deployments", { ...APPROVER, language: "ar" }, (_request, url) => (url.pathname === "/api/deployments/" ? Response.json({ ...page([waiting()]), summary: { failed_30_days: 0 } }) : undefined));
+    expect((await screen.findAllByText("مستني الموافقة"))[0]).toBeInTheDocument();
+    expect(screen.queryByText("متأكّد")).toBeNull();
     expect(screen.queryByRole("button", { name: "New deployment" })).toBeNull();
   });
 
@@ -353,6 +370,33 @@ describe("The run of a live deployment", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(within(note).getByRole("link", { name: "Open Client A's deployments" })).toHaveAttribute("href", "/clients/c1?tab=platform");
     expect(screen.getByRole("button", { name: "Cancel deployment" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start the run" })).toBeNull(); // hidden, not grey: it can only be refused again
+    expect(screen.queryByText("Confirmed. Nothing runs until you start it.")).toBeNull();
+  });
+
+  it("another refusal of the run keeps the button: it can be tried again", async () => {
+    const user = start();
+    const { sent } = open(OWNER_ME, waiting({ approved_by: "second@example.test" }), { run: () => apiError(409, "server_busy") });
+    for (const times of [1, 2]) {
+      await user.click(await screen.findByRole("button", { name: "Start the run" }));
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(sent).toHaveLength(times);
+    }
+  });
+
+  it("a double press sends one request, and none after it was accepted while the page still shows the old step", async () => {
+    start();
+    // the server's answer to a read stays "approved" for a moment after the 202
+    const { sent } = open(OWNER_ME, waiting({ approved_by: "second@example.test" }), { run: () => waiting({ approved_by: "second@example.test" }) });
+    const button = await screen.findByRole("button", { name: "Start the run" });
+    const form = button.closest("form")!;
+    act(() => { form.requestSubmit(); form.requestSubmit(); }); // both before React draws the first
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await act(() => vi.advanceTimersByTimeAsync(200)); // accepted by now
+    fireEvent.submit(form);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(sent).toEqual([["run", {}]]);
+    expect(screen.getByRole("button", { name: "Start the run" })).toBeDisabled();
   });
 
   it("the same found by the worker: nothing ran, ask again, and no alert is announced that was never raised", async () => {

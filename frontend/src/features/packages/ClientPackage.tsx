@@ -67,7 +67,7 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
+    <form onSubmit={submit} className="flex flex-col gap-4">
       <Field label={fill("Package")} manage={<ManageListLink list="packages" />}>
         <SelectField
           value={choice}
@@ -80,11 +80,16 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
           ]}
         />
       </Field>
+      {/* above the modules, and in view while a long list scrolls under it (sticky needs a column, not a grid row); the strip over it hides the list too */}
+      {choice && (
+        <div className="sticky -top-2 z-10 -mb-2 flex flex-col gap-2 bg-raised pb-2 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-raised empty:hidden">
+          <TakesAway now={now} catalog={catalog} features={choice === CUSTOM ? features : packages.find((item) => item.id === choice)?.features} />
+        </div>
+      )}
       {choice === CUSTOM && <FeaturePicker catalog={catalog} value={features} onChange={setFeatures} legend={fill("Modules")} />}
       {choice && choice !== CUSTOM && (
         <FeatureBadges catalog={catalog} features={packages.find((item) => item.id === choice)?.features ?? []} />
       )}
-      {choice && <TakesAway now={now} catalog={catalog} features={choice === CUSTOM ? features : packages.find((item) => item.id === choice)?.features} />}
       <Field label={fill("Reason")} hint={fill("Why this client gets this set. It is kept with the choice.")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>

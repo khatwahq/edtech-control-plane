@@ -8,14 +8,16 @@ import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { STATE_INFO, type StateTone, stepIn, stepStatusIn } from "./codes";
-import type { DeploymentStep } from "./deploymentsApi";
+import type { Deployment, DeploymentStep } from "./deploymentsApi";
+import { awaitsApproval } from "./logic";
 
 const TONE: Record<StateTone, BadgeTone> = { good: "ok", warning: "warn", bad: "bad", waiting: "warn", running: "blue", neutral: "neutral" };
 
-export function DeploymentStateBadge({ state, className }: { state: string; className?: string }) {
+export function DeploymentStateBadge({ row, className }: { row: Deployment; className?: string }) {
   const fill = useFilledBoardText();
+  const { state } = row;
   const info = STATE_INFO[state];
-  return <StatusBadge dot tone={info ? TONE[info.tone] : "neutral"} className={className}>{info ? fill(info.label) : state.replaceAll("_", " ")}</StatusBadge>;
+  return <StatusBadge dot tone={info ? TONE[info.tone] : "neutral"} className={className}>{awaitsApproval(row) ? fill("Waiting for approval") : info ? fill(info.label) : state.replaceAll("_", " ")}</StatusBadge>;
 }
 
 const STATUS_TONE: Record<string, string> = { ok: "text-ok-text", failed: "text-bad", rejected: "text-bad", warning: "text-warn-text" };

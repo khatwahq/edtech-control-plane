@@ -185,7 +185,7 @@ function History({ data, page, setPage }: { data: DeploymentList; page: number; 
         ) : undefined}>
         {rows.map((row, index) => {
           const props = keys.rowProps(index);
-          const badge = <DeploymentStateBadge state={row.state} />;
+          const badge = <DeploymentStateBadge row={row} />;
           return (
             <ListRow key={row.id} cols={HISTORY_COLS} active={props.selected} rowRef={props.rowRef} onOpen={() => open(row)}>
               <span role="cell" className={cn("text-[12.5px] text-t3", MID)}><DateText>{whenText(row.created_at, now, language)}</DateText></span>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Severity } from "@/components/ui/severity";
 import { useT } from "@/i18n";
@@ -30,6 +30,27 @@ export function deployErrorText(error: unknown): string {
 /** Whether a confirmed deployment still waits for its second person: nobody can start its run before. */
 export function awaitsApproval(row: Deployment): boolean {
   return row.state === "approved" && row.approval_rule === "second_person" && !row.approved_by;
+}
+
+/**
+ * One request for each press: a second press before the page has drawn the first one sends nothing. After an accepted
+ * one it stays shut until the deployment moves on (the form is drawn anew then), and a refused one can be sent again.
+ */
+export function useSendOnce(): [busy: boolean, send: <T extends { error?: unknown }>(request: () => PromiseLike<T>) => Promise<T | null>] {
+  const sent = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const send = useCallback(async <T extends { error?: unknown }>(request: () => PromiseLike<T>) => {
+    if (sent.current) return null;
+    sent.current = true;
+    setBusy(true);
+    const result = await request();
+    if (result.error) {
+      sent.current = false;
+      setBusy(false);
+    }
+    return result;
+  }, []);
+  return [busy, send];
 }
 
 /** The step of a live deployment that was refused: one code can mean another thing at another step. */

@@ -23,7 +23,7 @@ import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, STATE_INFO, desc
 import { DeploymentDetails } from "./DeploymentDetails";
 import { type Deployment, useCancelDeploymentMutation, useConfirmDeploymentMutation, useGetDeploymentQuery, useReconcileDeploymentMutation, useRunDeploymentMutation } from "./deploymentsApi";
 import { ApproverSessionNote, AskAgain, LiveConfirmForm, LiveSiteNote, SecondPerson } from "./LiveApproval";
-import { ENDED_ASK_AGAIN, POLL_MS, UNCLEAR_POLL_MS, asksAgain, awaitsApproval, permissionFor, raisedAlert, timeLeft, useDeployErrorText, useLiveErrorText, useNow } from "./logic";
+import { ENDED_ASK_AGAIN, POLL_MS, UNCLEAR_POLL_MS, asksAgain, awaitsApproval, permissionFor, raisedAlert, timeLeft, useDeployErrorText, useLiveErrorText, useNow, useSendOnce } from "./logic";
 import { NewDeployment } from "./NewDeployment";
 import { DeploymentStateBadge, Note } from "./parts";
 import { plainSteps, tookText } from "./progress";
@@ -122,20 +122,22 @@ function Act({ row, now, cancel }: { row: Deployment; now: Date; cancel: ReactNo
   const errorText = useDeployErrorText();
   const liveErrorText = useLiveErrorText(row.approval_rule === "single_holder" ? "run_alone" : "run");
   const [typed, setTyped] = useState("");
-  const [confirm, confirming] = useConfirmDeploymentMutation();
-  const [run, starting] = useRunDeploymentMutation();
+  const [confirm] = useConfirmDeploymentMutation();
+  const [run] = useRunDeploymentMutation();
+  const [busy, send] = useSendOnce();
   const [error, setError] = useState<unknown>(null);
   const expired = !timeLeft(row.confirm_until, now);
   const confirmed = row.state === "approved";
   const liveRun = confirmed && row.stage === "live";
   const again = liveRun && asksAgain((error as { code?: string } | null)?.code);
-  const ready = !expired && !confirming.isLoading && !starting.isLoading && (confirmed || typed.trim() === row.client_slug);
+  const ready = !expired && !again && (confirmed || typed.trim() === row.client_slug);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready) return;
+    if (!ready || busy) return;
     setError(null);
-    const result = confirmed ? await run(row.id) : await confirm({ id: row.id, confirm: typed.trim() });
+    const result = await send(() => (confirmed ? run(row.id) : confirm({ id: row.id, confirm: typed.trim() })));
+    if (!result) return;
     if (result.error) setError(result.error);
     else toast.success(fill(confirmed ? "The run is queued." : "Confirmed. Start the run when you are ready."));
   }
@@ -148,10 +150,10 @@ function Act({ row, now, cancel }: { row: Deployment; now: Date; cancel: ReactNo
         </Field>
       )}
       {row.approved_by && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Approved by {name}.", { name: row.approved_by })}</p>}
-      {confirmed && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Confirmed. Nothing runs until you start it.")}</p>}
-      <Countdown until={row.confirm_until} now={now} />
+      {confirmed && !again && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Confirmed. Nothing runs until you start it.")}</p>}
+      {!again && <Countdown until={row.confirm_until} now={now} />}
       {again ? <AskAgain row={row} text={liveErrorText(error)} /> : <FormError message={!error ? null : liveRun ? liveErrorText(error) : errorText(error)} />}
-      <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}<Button type="submit" variant="dangerConfirm" disabled={!ready}>{fill(confirmed ? "Start the run" : "Confirm deployment")}</Button></div>
+      <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}{!again && <Button type="submit" variant="dangerConfirm" loading={busy} disabled={!ready}>{fill(confirmed ? "Start the run" : "Confirm deployment")}</Button>}</div>
     </form>
   );
 }
@@ -216,7 +218,7 @@ function Running({ row, cancel }: { row: Deployment; cancel: ReactNode }) {
     <>
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="m-0 text-[15px] font-semibold text-t1">{fill("Deploying {tag} to {client}", { tag: row.tag, client: row.client_name })}</h2>
-        <DeploymentStateBadge state={row.state} />
+        <DeploymentStateBadge row={row} />
       </div>
       <ol aria-label={fill("Steps of the deployment")} className="m-0 flex list-none flex-col gap-3.5 p-0">
         {plainSteps(row).map((step) => (

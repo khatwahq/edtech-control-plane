@@ -52,7 +52,7 @@ export function DeploymentsTable({ rows, loading, fetching, error }: {
         header: tx("State"),
         cell: ({ row: { original: row } }) => (
           <div className="flex flex-col items-start gap-1">
-            <DeploymentStateBadge state={row.state} />
+            <DeploymentStateBadge row={row} />
             <span className="text-xs text-t3">{tx("requested")} <RelativeTime value={row.created_at} now={new Date()} /></span>
           </div>
         ),

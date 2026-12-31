@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { type Deployment, useApproveDeploymentMutation, useConfirmDeploymentMutation } from "./deploymentsApi";
-import { timeLeft, useLiveErrorText } from "./logic";
+import { timeLeft, useLiveErrorText, useSendOnce } from "./logic";
 import { Note } from "./parts";
 
 /** Said wherever a live site is about to change. */
@@ -61,17 +61,19 @@ export function LiveConfirmForm({ row, now, countdown, cancel }: { row: Deployme
   const [alone, setAlone] = useState(false);
   const [nobody, setNobody] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [confirm, confirming] = useConfirmDeploymentMutation();
+  const [confirm] = useConfirmDeploymentMutation();
+  const [busy, send] = useSendOnce();
   const expired = !timeLeft(row.confirm_until, now);
   const ready = typed.trim() === row.client_slug && !expired && (!alone || Boolean(reason.trim()));
   const wrongReason = alone ? fieldErrors(error).reason?.join(" ") : undefined;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || confirming.isLoading) return;
+    if (!ready || busy) return;
     setError(null);
-    const result = await confirm({ id: row.id, confirm: typed.trim(), ...(alone && { reason: reason.trim() }) });
-    if (!result.error) {
+    const result = await send(() => confirm({ id: row.id, confirm: typed.trim(), ...(alone && { reason: reason.trim() }) }));
+    if (!result) return;
+    if (result.data) {
       toast.success(tx(result.data.approval_rule === "second_person"
         ? "Confirmed. Another person must approve it before you can start the run."
         : "Confirmed. Start the run when you are ready."));
@@ -108,7 +110,7 @@ export function LiveConfirmForm({ row, now, countdown, cancel }: { row: Deployme
       {countdown}
       <FormError message={wrongReason || !error ? null : errorText(error)} />
       <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}
-        <Button type="submit" variant="dangerConfirm" disabled={!ready || confirming.isLoading}>
+        <Button type="submit" variant="dangerConfirm" loading={busy} disabled={!ready}>
           {tx(alone ? "Confirm without a second person" : "Confirm and wait for approval")}
         </Button>
       </div>
@@ -122,14 +124,16 @@ function ApproveForm({ row, now, countdown, cancel }: { row: Deployment; now: Da
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [seen] = useState(row.dry_run_digest ?? ""); // the plan shown when the form opened, never a later one
-  const [approve, approving] = useApproveDeploymentMutation();
+  const [approve] = useApproveDeploymentMutation();
+  const [busy, send] = useSendOnce();
   const expired = !timeLeft(row.confirm_until, now);
   const ready = typed.trim() === row.client_slug && !expired;
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || approving.isLoading) return;
+    if (!ready || busy) return;
     setError(null);
-    const result = await approve({ id: row.id, confirm: typed.trim(), dry_run_digest: seen });
+    const result = await send(() => approve({ id: row.id, confirm: typed.trim(), dry_run_digest: seen }));
+    if (!result) return;
     if (result.error) setError(result.error);
     else toast.success(tx("Approved. The person who asked can start the run now."));
   }
@@ -142,7 +146,7 @@ function ApproveForm({ row, now, countdown, cancel }: { row: Deployment; now: Da
       </Field>
       {countdown}
       <FormError message={error ? errorText(error) : null} />
-      <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}<Button type="submit" variant="dangerConfirm" disabled={!ready || approving.isLoading}>{tx("Approve this deployment")}</Button></div>
+      <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}<Button type="submit" variant="dangerConfirm" loading={busy} disabled={!ready}>{tx("Approve this deployment")}</Button></div>
     </form>
   );
 }

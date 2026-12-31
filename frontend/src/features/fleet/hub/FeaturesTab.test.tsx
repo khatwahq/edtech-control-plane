@@ -640,6 +640,22 @@ describe("The Apply window names what it takes away", () => {
     expect(dialog.getByText("This takes away: Reports")).toBeVisible();
   });
 
+  it("directly under the package and above the modules, once, and stays there while the list scrolls", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [{ ...FILE, enabled: ["interactive_questions", "reports"] }], chosen: NOTHING_CHOSEN }));
+    const reports = await screen.findByRole("switch", { name: "Reports" });
+    await waitFor(() => expect(reports).toBeEnabled());
+    await user.click(reports);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    const [note, ...more] = await dialog.findAllByText("This takes away: Reports");
+    expect(more).toEqual([]);
+    const after = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(dialog.getByRole("combobox", { name: "Package" }).compareDocumentPosition(note!) & after).toBeTruthy();
+    expect(note!.compareDocumentPosition(dialog.getAllByRole("switch")[0]!) & after).toBeTruthy();
+    expect(note!.parentElement).toHaveClass("sticky");
+  });
+
   it("for a package's newer version that leaves a module out", async () => {
     const user = userEvent.setup();
     const chosen = CHOSEN.chosen_package!;

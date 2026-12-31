@@ -24,6 +24,7 @@ export const LIVE_DEPLOY_AR: Record<string, string> = {
   "Confirmed. Another person must approve it before you can start the run.": "اتأكد. لازم شخص تاني يوافق قبل ما تقدر تبدأ النشر.",
 
   // the second person
+  "Waiting for approval": "مستني الموافقة",
   "Confirmed. It waits for a second person.": "اتأكد، ومستني موافقة شخص تاني.",
   "Anybody else who may approve live deployments can do it, unless one of you invited the other, or you gave them that permission, in the last 30 days.":
     "أي حد تاني معاه صلاحية الموافقة على النشر اللايف يقدر يوافق، إلا لو حد فيكم دعا التاني، أو إنت اديته الصلاحية دي، في آخر 30 يوم.",
