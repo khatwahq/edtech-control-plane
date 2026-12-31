@@ -1,0 +1,63 @@
+import { StatusBadge } from "@/components/ui/status-badge";
+import { cn } from "@/lib/utils";
+import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
+
+import type { SiteJob } from "./siteSettingsApi";
+import { FIELDS, SITE_TEXT, type SiteField, hintsOf, inOrder, isWorking, reasonOf } from "./siteSettingsRules";
+import { useWhen } from "./text";
+
+/** A value as students see it, or in words what stands in its place: never an empty space, never a built-in value as if it were typed here. */
+export function SiteValue({ field, value, className }: { field: SiteField; value: string | null | undefined; className?: string }) {
+  const fill = useFilledBoardText();
+  if (value === undefined) return <span className="text-[13px] text-t3">{fill("Not known")}</span>;
+  if (value === "" || (value === null && field.key.startsWith("payment."))) return <span className="text-[13px] text-t3">{fill("Nothing is shown")}</span>;
+  if (value === null) return <span className="text-[13px] leading-[1.6] text-t3">{fill("Not set here: the site shows what was built into it")}</span>;
+  const Tag = field.mono ? "bdi" : "span"; // the panel sets <bdi> in the code font: that is for numbers and addresses, not for sentences
+  return (
+    <Tag dir={field.mono || field.ltr ? "ltr" : "auto"} style={field.mono ? inOrder(value) : undefined} className={cn("min-w-0 whitespace-pre-line text-[13.5px] leading-[1.6] text-t1 [overflow-wrap:anywhere]", field.mono && "font-mono text-[13px]", className)}>{value}</Tag>
+  );
+}
+
+/** The hints of a money number, in the warning tone; nothing when there is none. */
+export function Hints({ field, value }: { field: SiteField; value: string | null | undefined }) {
+  const fill = useFilledBoardText();
+  return hintsOf(field.key, value).map((hint) => <span key={hint} className="block text-[12px] leading-[1.6] text-warn-text">{fill(hint)}</span>);
+}
+
+const reasonText = (job: SiteJob, fill: FilledText) => {
+  const reason = reasonOf(job);
+  const site = SITE_TEXT[reason.site];
+  const field = job.reason === "bad_value" ? FIELDS.find((item) => item.key === job.field) : undefined;
+  return [field && `${fill(field.label)}:`, fill(reason.text), site && fill(site)].filter(Boolean).join(" ");
+};
+
+/** Where a server's last job stands, in one badge and one sentence. A read that went well says nothing. */
+export function JobLine({ job }: { job: SiteJob }) {
+  const fill = useFilledBoardText();
+  const when = useWhen();
+  if (isWorking(job)) {
+    return job.action === "show" ? <StatusBadge tone="blue" dot className="self-start">{fill("Reading the server")}</StatusBadge>
+      : job.state === "queued" ? <StatusBadge dot className="self-start">{fill("Waiting · state")}</StatusBadge> : <StatusBadge tone="blue" dot className="self-start">{fill("Changing now")}</StatusBadge>;
+  }
+  if (job.state === "done") {
+    if (job.action === "show") return null;
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <StatusBadge tone="ok" dot>{fill(job.result === "unchanged" ? "It already had these values" : "Confirmed by the server")}</StatusBadge>
+        <span className="text-[12px] text-t3">{when(job.at)}</span>
+      </span>
+    );
+  }
+  const reason = reasonOf(job);
+  const down = reason.site === "down";
+  const unclear = reason.site === "unknown";
+  return (
+    <div role={down ? "alert" : undefined} className={cn("flex flex-col items-start gap-1.5", down && "rounded-lg bg-bad-tint px-3 py-2.5")}>
+      <span className="flex flex-wrap items-center gap-2">
+        <StatusBadge tone={down ? "bad" : "warn"} dot>{fill(down ? "The site may be down" : unclear ? "Not clear" : job.action === "show" ? "Could not be read" : "Not changed")}</StatusBadge>
+        <span className="text-[12px] text-t3">{when(job.at)}</span>
+      </span>
+      <span className={cn("text-[12.5px] leading-[1.7]", down ? "text-bad" : "text-t2")}>{reasonText(job, fill)}</span>
+    </div>
+  );
+}

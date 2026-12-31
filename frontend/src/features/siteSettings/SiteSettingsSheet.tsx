@@ -1,0 +1,399 @@
+import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Lock, TriangleAlert } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog } from "@/components/ui/dialog";
+import { FormError } from "@/components/ui/field";
+import { FormField, TextAreaControl, TextControl } from "@/components/ui/form-field";
+import { SheetBody, SheetFooter, SheetFrame } from "@/components/ui/form-sheet";
+import { useT } from "@/i18n";
+import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
+import { Mono } from "@/pages/designV2/Board";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
+
+import { Hints, JobLine, SiteValue } from "./parts";
+import { type SiteServer, type SiteSettings, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
+import {
+  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, changeOf, clean, hintsOf, inOrder, isWorking, linesOf, openExams, problemOf,
+  reasonOf, sameValue, secondAgrees, valueOf, valuesOn,
+} from "./siteSettingsRules";
+import { namesOf } from "./text";
+
+/** Not remembered and not looked at by the browser: no autofill, no spelling service. */
+const PRIVATE = { autoComplete: "off", autoCorrect: "off", autoCapitalize: "off", spellCheck: false } as const;
+
+function Note({ tone = "plain", children }: { tone?: "plain" | "warn" | "bad"; children: ReactNode }) {
+  return (
+    <div role="note" className={cn("flex items-start gap-2 rounded-lg px-3.5 py-2.5 text-[12.5px] leading-[1.7]", tone === "warn" ? "bg-warn-tint text-warn-text" : tone === "bad" ? "bg-bad-tint text-bad" : "bg-soft text-t2")}>
+      {tone !== "plain" && <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3.5 flex-none" />}<div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+/** A tick with its sentence: something the person says yes to on purpose. */
+function Tick({ checked, onChange, children }: { checked: boolean; onChange: (on: boolean) => void; children: string }) {
+  const id = useId();
+  return (
+    <div className="flex items-start gap-2.5">
+      <Checkbox id={id} checked={checked} onCheckedChange={(on) => onChange(on === true)} className="mt-0.5" />
+      <label htmlFor={id} className="min-w-0 text-[13px] leading-[1.6] text-t1">{children}</label>
+    </div>
+  );
+}
+
+/** One field of the edit step: what stands on the servers, what was typed, and in words what an empty field means. */
+function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
+  field: SiteField; servers: SiteServer[]; typed: string | undefined; error?: string; pressed: boolean; onType: (value: string | undefined) => void; onUndo: () => void;
+}) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const groups = valuesOn(servers, field.key);
+  const base = groups[0]?.value;
+  const contact = field.key.startsWith("contact.");
+  const problem = typed === undefined ? undefined : problemOf(field.key, typed);
+  const emptied = typed !== undefined && clean(typed) === "" && !servers.every((server) => sameValue(field.key, valueOf(server, field.key), ""));
+  const builtIn = typed === undefined && contact && base === null;
+  const change = (value: string) => {
+    // back to what stands there, or a null typed in and wiped again: not a change
+    if (value === (base ?? "")) onType(undefined);
+    else onType(value);
+  };
+  const help = problem ? <span className="text-warn-text">{fill(problem)}</span>
+    : emptied ? <span className="text-warn-text">{fill("Nothing will be shown to students here.")}</span>
+    : hintsOf(field.key, typed ?? base).length > 0 ? <Hints field={field} value={typed ?? base} />
+    : typed === undefined && base === undefined ? fill("What stands there now is not known.")
+    : builtIn ? fill("Not set here: the site shows what was built into it. It stays so if you leave this field.")
+    : typed === undefined && base === "" ? fill("Nothing is shown")
+    : field.help && fill(field.help);
+  const props = {
+    ...PRIVATE, value: typed ?? base ?? "", dir: field.mono || field.ltr ? "ltr" : "auto",
+    onChange: (event: { target: { value: string } }) => change(event.target.value),
+  } as const;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <FormField label={fill(field.label)} help={help} error={error ?? (pressed && problem ? fill(problem) : undefined)}>
+        {field.key === "payment.instructions" ? <TextAreaControl {...props} rows={4} /> : <TextControl {...props} mono={field.mono} style={field.mono ? inOrder(props.value) : undefined} inputMode={field.key === "contact.phone" || field.key === "contact.whatsapp" ? "tel" : undefined} />}
+      </FormField>
+      {(typed !== undefined || builtIn) && (
+        <span className="flex flex-wrap gap-2">
+          {typed !== undefined ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={onUndo}>{fill("Undo this change")}</Button>
+            : <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => onType("")}>{fill("Show nothing instead")}</Button>}
+        </span>
+      )}
+      {groups.length > 1 && (
+        <div role="group" aria-label={fill("{field}: the servers differ", { field: fill(field.label) })} className="flex flex-col gap-2 rounded-lg bg-warn-tint px-3 py-2.5">
+          <span className="text-[12px] text-warn-text">{fill("The servers differ. A change here goes to all of them; untouched, each keeps its own.")}</span>
+          {groups.map((group) => (
+            <div key={namesOf(group.servers, language)} className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <Mono className="text-[12px] text-t2">{namesOf(group.servers, language)}</Mono>
+              <span className="flex min-w-0 flex-1 basis-[160px]"><SiteValue field={field} value={group.value} /></span>
+              {typeof group.value === "string" && group.value !== "" && (
+                <Button type="button" variant="secondary" size="compact" onClick={() => onType(group.value!)}
+                  aria-label={fill("{field}: use the value of {servers} on all", { field: fill(field.label), servers: namesOf(group.servers, language) })}>{fill("Use it on all")}</Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The old value, then the new one; with several servers and several old values, one old line per server. */
+function ChangeLine({ line, children }: { line: Line; children?: ReactNode }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  return (
+    <li className="flex flex-col gap-2.5 border-t border-line py-3.5 first:border-t-0 first:pt-0">
+      <span className="text-[13px] font-semibold text-t1">{fill(line.field.label)}</span>
+      <dl className="m-0 grid grid-cols-[52px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+        {line.from.map((group) => [
+          <dt key={`t${group.servers[0]!.server}`} className="text-[12px] text-t3">{fill("Now")}</dt>,
+          <dd key={`d${group.servers[0]!.server}`} className="m-0 flex min-w-0 flex-col items-start">
+            {line.from.length > 1 && <Mono className="text-[12px] text-t3">{namesOf(group.servers, language)}</Mono>}
+            <SiteValue field={line.field} value={group.value} className="text-t2" />
+          </dd>,
+        ])}
+        <dt className="text-[12px] text-t3">{fill("New · section")}</dt>
+        <dd className="m-0 flex min-w-0 flex-col items-start gap-1"><SiteValue field={line.field} value={line.value} className="font-medium" /><Hints field={line.field} value={line.value} /></dd>
+      </dl>
+      {children}
+    </li>
+  );
+}
+
+/** A money value's second step: typed again by hand, since a wrong digit sends students' money to a stranger. */
+function SecondStep({ line, second, error, pressed, onGive }: { line: Line; second: Second; error?: string; pressed: boolean; onGive: (value: string | true | undefined) => void }) {
+  const fill = useFilledBoardText();
+  const [pasted, setPasted] = useState(false);
+  const money = line.field.money!;
+  const given = second[money];
+  if (line.value === "") return <><Tick checked={given === true} onChange={(on) => onGive(on || undefined)}>{fill(line.field.emptying!)}</Tick><FormError message={error} /></>;
+  const refuse = (event: ClipboardEvent | DragEvent) => { event.preventDefault(); setPasted(true); };
+  const typed = typeof given === "string" ? given : "";
+  const agrees = secondAgrees(line, second);
+  const differs = typed !== "" && !agrees && (pressed || !line.value.startsWith(clean(typed)));
+  return (
+    <FormField label={fill("Type it again: {field}", { field: fill(line.field.label) })}
+      error={error ?? (differs ? fill("It is not the same as the new value above. Check both.") : pressed && !agrees ? fill("Type the new value a second time.") : undefined)}
+      help={pasted && !agrees ? <span className="text-warn-text">{fill("Paste is off here: a copied mistake would pass this check. Type it by hand.")}</span>
+        : agrees ? fill("The two are the same.") : fill("By hand, not pasted: students send their money to this.")}>
+      <TextControl {...PRIVATE} mono style={inOrder(typed)} value={typed} onPaste={refuse} onDrop={refuse} onChange={(event) => onGive(event.target.value)} />
+    </FormField>
+  );
+}
+
+interface Sent { servers: string[]; jobs: Record<string, string | undefined>; draft: Draft }
+
+/**
+ * The one sheet that changes them: the fields, then old and new line by line with the second typing of money values, then
+ * what each server did. The servers are read again when it opens. What was typed is kept here only, until it closes.
+ */
+export function SiteSettingsSheet({ clientId, clientName, data, close }: { clientId: string; clientName: string; data: SiteSettings; close: () => void }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const [refresh, refreshing] = useRefreshSiteSettingsMutation();
+  const [send] = useChangeSiteSettingsMutation();
+  const [draft, setDraft] = useState<Draft>({});
+  const [left, setLeft] = useState<string[]>([]); // servers the person took out
+  const [step, setStep] = useState<"edit" | "confirm" | "sent">("edit");
+  /** The version and servers the confirm step was opened on: when they move, the person looks again. */
+  const [seen, setSeen] = useState("");
+  const [second, setSecond] = useState<Second>({});
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const [pressed, setPressed] = useState(false);
+  const [behind, setBehind] = useState(false);
+  const [refused, setRefused] = useState<Partial<ApiError> | null>(null);
+  const [busy, setBusy] = useState(false); // from the press until the step after it: the answer may arrive on the page first
+  const [sent, setSent] = useState<Sent | null>(null);
+
+  // read again once, when the sheet opens
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    void refresh(clientId);
+  }, [clientId, refresh]);
+  const reading = refreshing.isUninitialized || refreshing.isLoading || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
+  const readAgain = refreshing.isSuccess;
+
+  const known = data.servers.filter((server) => server.state === "known");
+  const others = data.servers.filter((server) => server.state !== "known");
+  const targets = known.filter((server) => !left.includes(server.server));
+  const old = targets.filter((server) => server.contact_supported === false); // their release does not know contact details
+  const allowed = { contact: data.can_edit.contact && old.length === 0, payment: data.can_edit.payment };
+  const lines = linesOf(draft, targets, allowed);
+  const problems = lines.filter((line) => problemOf(line.field.key, line.value));
+  const now = `${data.version} ${targets.map((server) => server.server).join(" ")}`;
+  const moved = step === "confirm" && !busy && seen !== now;
+  const shown = moved ? "edit" : step;
+  const fields = fieldErrors(refused);
+  const code = refused?.code;
+
+  const exams = targets.map((server) => ({ server, count: openExams(server, readAgain) }));
+  const inside = exams.filter((entry) => entry.count !== null && entry.count > 0);
+  const unknown = exams.filter((entry) => entry.count === null);
+  const asksTick = inside.length > 0 || unknown.length > 0;
+  const examsNow = exams.map((entry) => `${entry.server.server} ${entry.count}`).join(" "); // a tick is for these numbers only
+  const agreed = accepted === examsNow;
+
+  function type(key: FieldKey, value: string | undefined) {
+    setRefused(null);
+    setDraft((before) => {
+      const next = { ...before };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      return next;
+    });
+  }
+  function toEdit(isBehind = false) {
+    setStep("edit");
+    setPressed(false);
+    setBehind(isBehind);
+  }
+  function toConfirm(version = now) {
+    setSeen(version);
+    setSecond({});
+    setAccepted(null);
+    setPressed(false);
+    setBehind(false);
+    setRefused(null);
+    setStep("confirm");
+  }
+  function next(event: FormEvent) {
+    event.preventDefault();
+    setPressed(true);
+    if (reading || lines.length === 0 || problems.length > 0) return;
+    toConfirm();
+  }
+  async function confirm(event: FormEvent) {
+    event.preventDefault();
+    setPressed(true);
+    if (busy || reading || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
+    setRefused(null);
+    setBusy(true);
+    const result = await send({ clientId, change: changeOf(lines, targets, data.version, second, asksTick && agreed) });
+    setBusy(false);
+    if (result.error) {
+      const error = result.error as Partial<ApiError>;
+      setRefused(error);
+      const names = Object.keys(fieldErrors(error));
+      if (error.code === "stale_version" || error.code === "contact_unsupported" || error.code === "not_offered" || names.some((name) => !name.startsWith("confirm_payment."))) {
+        setPressed(false);
+        setStep("edit");
+      }
+      return;
+    }
+    const jobs = Object.fromEntries((result.data?.servers ?? []).map((server) => [server.server, server.job?.id]));
+    setSent({ servers: targets.map((server) => server.server), jobs, draft });
+    setPressed(false);
+    setStep("sent");
+  }
+
+  const refusedServer = data.servers.find((server) => server.server === refused?.server)?.name;
+  const refusedText = !refused || Object.keys(fields).some((name) => name !== "servers") ? null
+    : fields.servers ? fill(REFUSED.stale_version!)
+    : code && Object.hasOwn(REFUSED, code) ? fill(REFUSED[code]!, { server: refusedServer ?? fill("a server") }) : describeApiError(refused);
+
+  const title = fill("Contact and payment: {client}", { client: clientName });
+  const frame = (children: ReactNode) => (
+    <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+      <SheetFrame title={title} description={fill("Changes what this client's students see on its site.")}>{children}</SheetFrame>
+    </Dialog>
+  );
+
+  if (shown === "sent" && sent) {
+    const rows = sent.servers.flatMap((id) => data.servers.find((server) => server.server === id) ?? []);
+    /** How a server stands after the request: its own job, or, when it was read again since, what it has now. */
+    const stateOf = (server: SiteServer): { working: boolean; again: "edit" | "confirm" | null; body: ReactNode } => {
+      const { job } = server;
+      const own = job?.action === "set" && job.id === sent.jobs[server.server];
+      if (!job || (!own && isWorking(job))) return { working: true, again: null, body: job ? <JobLine job={job} /> : <span className="text-[12.5px] text-t3">…</span> };
+      if (own) return { working: isWorking(job), again: job.state === "failed" ? reasonOf(job).again : null, body: <JobLine job={job} /> };
+      const still = linesOf(sent.draft, [server], { contact: true, payment: true });
+      return { working: false, again: still.length > 0 ? "edit" : null, body: <span className="text-[12.5px] text-t2">{fill(still.length > 0 ? "Read again: it does not have the new values." : "Read again: it has the new values.")}</span> };
+    };
+    const states = rows.map((server) => ({ server, ...stateOf(server) }));
+    const settled = states.every((row) => !row.working);
+    const again = (server: SiteServer, how: "edit" | "confirm") => {
+      const only = data.servers.filter((entry) => entry.server !== server.server).map((entry) => entry.server);
+      setLeft(only); // the others are done, or have their own Try again
+      setSent(null);
+      setRefused(null);
+      void refresh(clientId); // what stands there now, and who is inside an exam
+      if (how === "edit") toEdit();
+      else toConfirm(`${data.version} ${server.server}`);
+    };
+    return frame(
+      <>
+        <SheetBody>
+          <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill("Each server changes by itself. You may close this: the card shows the same.")}</p>
+          <ul aria-live="polite" className="m-0 flex list-none flex-col p-0">
+            {states.map(({ server, body, again: how }) => (
+              <li key={server.server} className="flex flex-col items-start gap-2 border-t border-line py-3.5 first:border-t-0 first:pt-0">
+                <Mono className="text-[13px] font-medium text-t1">{server.name}</Mono>
+                {body}
+                {how && <Button type="button" variant="secondary" size="compact" disabled={!settled} onClick={() => again(server, how)} aria-label={`${fill("Try again")}: ${server.name}`}>{fill("Try again")}</Button>}
+              </li>
+            ))}
+          </ul>
+        </SheetBody>
+        <SheetFooter><div className="flex justify-end"><Button type="button" size="large" onClick={close}>{fill("Close")}</Button></div></SheetFooter>
+      </>,
+    );
+  }
+
+  const readingLine = reading && <p role="status" className="m-0 text-[12.5px] text-t3">{fill("Reading the servers again, so that you see what stands there now…")}</p>;
+  // the server's own check of the second typing, in this form's words
+  const secondError = (line: Line) => (line.field.money && fields[`confirm_payment.${line.field.money}`] ? fill("It is not the same as the new value above. Check both.") : undefined);
+  if (shown === "confirm") {
+    return frame(
+      <form onSubmit={(event) => void confirm(event)} noValidate className="flex min-h-0 flex-1 flex-col">
+        <SheetBody>
+          {readingLine}
+          <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill("Goes to: {servers}. Every other field stays as it is on each server.", { servers: namesOf(targets, language) })}</p>
+          <ul className="m-0 list-none p-0">
+            {lines.map((line) => (
+              <ChangeLine key={line.field.key} line={line}>
+                {line.field.money && <SecondStep line={line} second={second} pressed={pressed} error={secondError(line)}
+                  onGive={(value) => setSecond((before) => ({ ...before, [line.field.money!]: value }))} />}
+              </ChangeLine>
+            ))}
+          </ul>
+          <Note tone={asksTick ? "warn" : "plain"}>
+            <p className="m-0">{fill("The site is away for under a minute on each server.")}</p>
+            {inside.map(({ server, count }) => <p key={server.server} className="m-0 font-medium">{fill("Students inside a timed exam now on {server}: {n}.", { server: server.name, n: count! })}</p>)}
+            {unknown.map(({ server }) => <p key={server.server} className="m-0 font-medium">{fill("Whether students are inside a timed exam now on {server} is not known.", { server: server.name })}</p>)}
+            {!asksTick && <p className="m-0">{fill("No student is inside a timed exam now.")}</p>}
+          </Note>
+          {asksTick && (
+            <div className="flex flex-col gap-1.5">
+              <Tick checked={agreed} onChange={(on) => setAccepted(on ? examsNow : null)}>{fill("I have read this. Change it now all the same.")}</Tick>
+              {pressed && !agreed && <FormError message={fill("Tick this first, or wait until the exam is over.")} />}
+            </div>
+          )}
+        </SheetBody>
+        <SheetFooter>
+          <FormError message={refusedText} />
+          <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
+            <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" />
+            <div className="min-w-0">{fill("Asks for a fresh code from your authenticator app, and is recorded with your name.")}{lines.some((line) => line.field.key.startsWith("payment.")) && ` ${fill("Every Owner gets an email about a changed payment value.")}`}</div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" size="large" onClick={() => toEdit()}>{fill("Back")}</Button>
+            <Button type="submit" size="large" disabled={busy || reading}>{fill("Change it on the site")}</Button>
+          </div>
+        </SheetFooter>
+      </form>,
+    );
+  }
+
+  const group = (heading: string, list: SiteField[], locked: ReactNode) => (
+    <section className="flex flex-col gap-4">
+      <h3 className="m-0 text-[13.5px] font-semibold text-t1">{heading}</h3>
+      {locked ?? list.map((field) => (
+        <EditField key={field.key} field={field} servers={targets} typed={draft[field.key]} pressed={pressed} error={fields[field.key] && (language === "ar" ? fill("The server did not accept the value.") : fields[field.key]!.join(" "))}
+          onType={(value) => type(field.key, value)} onUndo={() => type(field.key, undefined)} />
+      ))}
+    </section>
+  );
+  return frame(
+    <form onSubmit={next} noValidate className="flex min-h-0 flex-1 flex-col">
+      <SheetBody>
+        {(moved || behind) && <Note tone="warn">{fill(REFUSED.stale_version!)}</Note>}
+        {readingLine}
+        {!reading && refreshing.isError && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
+        {data.servers.length > 1 && (
+          <div role="group" aria-label={fill("Servers")} className="flex flex-col gap-2">
+            <span className="text-[12.5px] font-medium text-t2">{fill("Change it on")}</span>
+            {known.map((server) => (
+              <Tick key={server.server} checked={!left.includes(server.server)} onChange={(on) => setLeft((before) => (on ? before.filter((id) => id !== server.server) : [...before, server.server]))}>{server.name}</Tick>
+            ))}
+            {others.map((server) => (
+              <span key={server.server} className="text-[12.5px] leading-[1.6] text-t3">
+                {fill(server.state === "not_offered" ? "{server}: not on this server yet, so it is left out." : server.state === "unreachable" ? "{server}: it does not answer, so it is left out." : "{server}: not read yet, so it is left out.", { server: server.name })}
+              </span>
+            ))}
+          </div>
+        )}
+        {targets.length === 0 ? <Note>{fill("No server to change. Choose one, or close this and read the servers again.")}</Note> : (
+          <>
+            {data.can_edit.contact && group(fill("Contact details"), CONTACT_FIELDS, old.length > 0
+              ? <Note>{fill("Locked: the release on {servers} does not know contact details yet.", { servers: namesOf(old, language) })}{known.length > old.length && ` ${fill("Take it out above to change the others.")}`}</Note> : undefined)}
+            {data.can_edit.payment && group(fill("Payment details · section"), PAYMENT_FIELDS, undefined)}
+          </>
+        )}
+      </SheetBody>
+      <SheetFooter>
+        <FormError message={refusedText ?? (pressed && problems.length > 0 ? fill("Some fields need a look before you go on.") : pressed && lines.length === 0 ? fill("Nothing was changed.") : null)} />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" size="large" onClick={close}>{fill("Cancel")}</Button>
+          <Button type="submit" size="large" disabled={reading || targets.length === 0}>{fill("Continue · control")}</Button>
+        </div>
+      </SheetFooter>
+    </form>,
+  );
+}

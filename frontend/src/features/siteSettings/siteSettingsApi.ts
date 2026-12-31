@@ -1,0 +1,99 @@
+import { api } from "@/lib/api/api";
+
+/**
+ * What a client's students see of its contact details and payment numbers, as each of its servers has it (backend
+ * clients/<id>/site-settings/). The panel only asks: a job per server reads or changes the file there. The one place with
+ * this API's types and calls. The values are held in memory only: never in an address, a toast, the console or the
+ * browser's storage.
+ */
+export interface SiteContact { phone: string | null; whatsapp: string | null; email: string | null; address: string | null; address_en: string | null }
+export interface SitePayment { instapay: string | null; wallet: string | null; instructions: string | null }
+
+export type SiteJobReason = "changed_meanwhile" | "open_timed_exams" | "bad_value" | "contact_unsupported" | "not_offered" | "deploy_running" | "unfinished_deploy"
+  | "not_healthy_before" | "unreachable" | "rolled_back" | "rollback_failed" | "no_answer" | "internal";
+
+export interface SiteJob {
+  id: string;
+  action: "show" | "set";
+  state: "queued" | "running" | "done" | "failed" | "unclear";
+  result: "updated" | "unchanged" | null;
+  /** A SiteJobReason; a newer API may add one, which is then said in general words. */
+  reason: string | null;
+  /** The value the server refused, such as "contact.phone". */
+  field: string | null;
+  at: string;
+}
+
+export interface SiteServer {
+  server: string;
+  name: string;
+  stage: "uat" | "live";
+  /** `not_offered`: the server's scripts or its release are older than this function. */
+  state: "known" | "never_read" | "not_offered" | "unreachable";
+  /** false: its release does not know contact details, payment can still be changed; null: not known. */
+  contact_supported: boolean | null;
+  read_at: string | null;
+  /** In it, null is "not set here: the site shows what was built into it", and "" is "nothing is shown". */
+  contact: SiteContact | null;
+  /** null also when the person may not see it (`can_edit.payment` is false then). */
+  payment: SitePayment | null;
+  /** Students inside a timed exam at the last read; null: the server could not say. */
+  open_timed_exams: number | null;
+  changed_at: string | null;
+  changed_by: string | null;
+  job: SiteJob | null;
+}
+
+export interface SiteSettings {
+  /** Moves when a stored value or the list of servers changes. */
+  version: number;
+  can_edit: { contact: boolean; payment: boolean };
+  servers: SiteServer[];
+}
+
+/** One change: only the changed keys, to the servers the person was shown. */
+export interface SiteChange {
+  version: number;
+  servers: string[];
+  contact: Partial<Record<keyof SiteContact, string>>;
+  payment: Partial<Record<keyof SitePayment, string>>;
+  /** A changed InstaPay or wallet value, typed a second time; "" when it is emptied on purpose. */
+  confirm_payment: { instapay?: string; wallet?: string };
+  accept_open_exams: boolean;
+}
+
+/** Who may open the Brand & look tab for this card alone. What a person may change is the API's `can_edit`. */
+export const siteEditors = ["clients.contact_edit", "clients.payment_edit"];
+
+const path = (clientId: string, rest = "") => `clients/${encodeURIComponent(clientId)}/site-settings/${rest}`;
+
+export const siteSettingsApi = api.injectEndpoints({
+  endpoints: (build) => ({
+    getSiteSettings: build.query<SiteSettings, string>({
+      query: (clientId) => path(clientId),
+      providesTags: ["SiteSettings"],
+      extraOptions: { silent: true },
+    }),
+    /** Reads every server again. */
+    refreshSiteSettings: build.mutation<SiteSettings, string>({
+      query: (clientId) => ({ url: path(clientId, "refresh/"), method: "POST" }),
+      extraOptions: { silent: true },
+      onQueryStarted: async (clientId, { dispatch, queryFulfilled }) => {
+        const answer = await queryFulfilled.catch(() => undefined);
+        if (answer) void dispatch(siteSettingsApi.util.upsertQueryData("getSiteSettings", clientId, answer.data));
+      },
+    }),
+    changeSiteSettings: build.mutation<SiteSettings, { clientId: string; change: SiteChange }>({
+      query: ({ clientId, change }) => ({ url: path(clientId), method: "POST", body: change }),
+      extraOptions: { silent: true },
+      onQueryStarted: async ({ clientId }, { dispatch, queryFulfilled }) => {
+        const answer = await queryFulfilled.catch(() => undefined);
+        if (answer) void dispatch(siteSettingsApi.util.upsertQueryData("getSiteSettings", clientId, answer.data));
+      },
+      // refused: what the page shows may be behind
+      invalidatesTags: (_result, error) => (error ? ["SiteSettings"] : []),
+    }),
+  }),
+});
+
+export const { useGetSiteSettingsQuery, useRefreshSiteSettingsMutation, useChangeSiteSettingsMutation } = siteSettingsApi;

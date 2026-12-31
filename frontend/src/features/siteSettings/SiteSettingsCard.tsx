@@ -1,0 +1,143 @@
+import { useEffect, useState } from "react";
+import { Lock } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/field";
+import { QueryError } from "@/components/ui/query-error";
+import { StatusBadge } from "@/components/ui/status-badge";
+import type { ClientDetail } from "@/features/fleet/fleetApi";
+import { Card, NotAvailable } from "@/features/fleet/hub/parts";
+import { useT } from "@/i18n";
+import { describeApiError } from "@/lib/api/errorMessages";
+import { cn } from "@/lib/utils";
+import { Mono } from "@/pages/designV2/Board";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
+
+import { JobLine, SiteValue } from "./parts";
+import { type SiteServer, type SiteSettings, useGetSiteSettingsQuery, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
+import { CONTACT_FIELDS, PAYMENT_FIELDS, type SiteField, isWorking, valueOf, valuesOn } from "./siteSettingsRules";
+import { SiteSettingsSheet } from "./SiteSettingsSheet";
+import { namesOf, useWhen } from "./text";
+
+const POLL_MS = 5_000;
+
+function Fields({ title, fields, server }: { title: string; fields: SiteField[]; server: SiteServer }) {
+  const fill = useFilledBoardText();
+  return (
+    <div className="min-w-0">
+      <h3 className="m-0 mb-1 text-[12.5px] font-semibold text-t2">{title}</h3>
+      <dl className="m-0 flex flex-col">
+        {fields.map((field, index) => (
+          <div key={field.key} className={cn("flex min-h-[38px] items-center gap-3 py-2", index > 0 && "border-t border-line")}>
+            <dt className="w-[112px] flex-none text-[12.5px] text-t3">{fill(field.label)}</dt>
+            <dd className="m-0 flex min-w-0 flex-1"><SiteValue field={field} value={valueOf(server, field.key)} /></dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** One server: where its values stand, then the values it had when it was last read. */
+function ServerPart({ server, seesPayment, first }: { server: SiteServer; seesPayment: boolean; first: boolean }) {
+  const fill = useFilledBoardText();
+  const when = useWhen();
+  const hasValues = server.contact !== null || server.payment !== null;
+  return (
+    <section aria-label={server.name} className={cn("flex min-w-0 flex-col gap-3", !first && "border-t border-line pt-4")}>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+        <Mono className="min-w-0 text-[13px] font-medium text-t1 [overflow-wrap:anywhere]">{server.name}</Mono>
+        <StatusBadge>{fill(server.stage === "live" ? "Live" : "UAT")}</StatusBadge>
+        {server.state === "never_read" && <StatusBadge>{fill("Not read yet")}</StatusBadge>}
+        {server.state === "not_offered" && <StatusBadge tone="warn" dot>{fill("Not on this server yet")}</StatusBadge>}
+        {server.state === "unreachable" && <StatusBadge tone="bad" dot>{fill("The server does not answer")}</StatusBadge>}
+        {server.read_at && <span className="text-[12px] text-t3">{fill("Read: {when}", { when: when(server.read_at) })}</span>}
+        {server.changed_at && <span className="text-[12px] text-t3">{server.changed_by
+          ? fill("Last changed from here: {when}, {name}", { when: when(server.changed_at), name: server.changed_by })
+          : fill("Last changed from here: {when}", { when: when(server.changed_at) })}</span>}
+      </div>
+      {server.job && <JobLine job={server.job} />}
+      {server.state === "never_read" && !isWorking(server.job) && <NotAvailable>{fill("Nobody has read this server yet, so what students see is not known here. Press Read again.")}</NotAvailable>}
+      {server.state === "not_offered" && <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("It needs a newer release, and its server scripts refreshed once after it. Until then these values are changed on the server itself.")}</p>}
+      {server.state === "unreachable" && hasValues && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill("These are the values of the last read. They may have changed since.")}</p>}
+      {hasValues && (
+        <div className="grid grid-cols-1 items-start gap-x-10 gap-y-4 min-[1100px]:grid-cols-2">
+          {server.contact && <Fields title={fill("Contact details")} fields={CONTACT_FIELDS} server={server} />}
+          {seesPayment ? server.payment && <Fields title={fill("Payment details · section")} fields={PAYMENT_FIELDS} server={server} /> : (
+            <div className="min-w-0">
+              <h3 className="m-0 mb-1 text-[12.5px] font-semibold text-t2">{fill("Payment details · section")}</h3>
+              <p className="m-0 flex items-start gap-2 py-2 text-[12.5px] leading-[1.7] text-t3">
+                <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none" />{fill("Not visible to you: they need a permission of their own. This does not mean that they are empty.")}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+      {server.contact_supported === false && <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("The release on this server does not know contact details yet, so only payment can be changed on it.")}</p>}
+    </section>
+  );
+}
+
+/** Which fields differ between the client's servers, and which server has another value than the first. */
+function Differences({ data, seesPayment }: { data: SiteSettings; seesPayment: boolean }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const known = data.servers.filter((server) => server.state === "known");
+  const lines = [...CONTACT_FIELDS, ...(seesPayment ? PAYMENT_FIELDS : [])].flatMap((field) => {
+    const others = valuesOn(known.filter((server) => valueOf(server, field.key) !== undefined), field.key).slice(1).flatMap((group) => group.servers);
+    return others.length > 0 ? [fill("{field}: another value on {servers}.", { field: fill(field.label), servers: namesOf(others, language) })] : [];
+  });
+  if (lines.length === 0) return null;
+  return (
+    <div role="note" className="rounded-lg bg-warn-tint px-3.5 py-2.5 text-[12.5px] leading-[1.7] text-warn-text">
+      <span className="font-medium">{fill("The servers of this client do not show the same.")}</span>
+      <ul className="m-0 list-disc ps-4">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+    </div>
+  );
+}
+
+/**
+ * What the client's students see of its contact details and payment numbers, as each server has it, and the sheet that
+ * changes it. A panel whose API does not have it yet (404) shows no card.
+ */
+export function SiteSettingsCard({ client }: { client: ClientDetail }) {
+  const fill = useFilledBoardText();
+  const [poll, setPoll] = useState(0);
+  const settings = useGetSiteSettingsQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
+  const [refresh, refreshing] = useRefreshSiteSettingsMutation();
+  const [refused, setRefused] = useState<unknown>(null);
+  const [editing, setEditing] = useState(false);
+  const data = settings.currentData;
+  // an unclear change is read again by the panel itself: the card follows that too
+  const follows = !settings.isError && (data?.servers.some((server) => isWorking(server.job) || server.job?.state === "unclear") ?? false);
+  useEffect(() => setPoll(follows ? POLL_MS : 0), [follows]);
+
+  const title = fill("Contact and payment: what students see");
+  if ((settings.error as { status?: number } | undefined)?.status === 404) return null;
+  if (!data) return <Card title={title}>{settings.isError ? <QueryError compact title={fill("Could not load")} error={settings.error} retry={settings.refetch} /> : <NotAvailable>…</NotAvailable>}</Card>;
+
+  const mayEdit = client.status !== "archived" && (data.can_edit.contact || data.can_edit.payment);
+  const seesPayment = data.can_edit.payment || data.servers.some((server) => server.payment !== null);
+  const reading = refreshing.isLoading || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
+  const changing = data.servers.some((server) => isWorking(server.job) && server.job?.action === "set");
+  const anyKnown = data.servers.some((server) => server.state === "known");
+  async function readAgain() {
+    const result = await refresh(client.id);
+    setRefused(result.error ?? null);
+  }
+  return (
+    <Card title={title} action={data.servers.length > 0 && (
+      <span className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="secondary" size="compact" disabled={reading || changing} onClick={() => void readAgain()}>{fill(reading ? "Reading…" : "Read again")}</Button>
+        {mayEdit && <Button type="button" size="compact" disabled={changing || !anyKnown} onClick={() => setEditing(true)}>{fill("Edit")}</Button>}
+      </span>
+    )}>
+      <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("Contact details stand at the foot of the site and on its legal pages. Payment numbers stand on the page of an order that is not paid yet.")}</p>
+      <FormError message={refused ? describeApiError(refused) : settings.isError ? describeApiError(settings.error) : null} />
+      {data.servers.length === 0 && <NotAvailable>{fill("This client has no server yet.")}</NotAvailable>}
+      <Differences data={data} seesPayment={seesPayment} />
+      {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} first={index === 0} />)}
+      {editing && <SiteSettingsSheet clientId={client.id} clientName={client.name} data={data} close={() => setEditing(false)} />}
+    </Card>
+  );
+}
