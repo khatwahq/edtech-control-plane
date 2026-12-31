@@ -215,4 +215,7 @@ export const VIDEO_AR: Record<string, string> = {
   "The site's API restarts, for about a minute: choose a quiet moment.": "الـ API بتاع الموقع بيعيد التشغيل حوالي دقيقة: اختار وقت هادي.",
   "The script is on a server only after {version} is deployed there and that release's server setup ({setup}) ran once.": "الملف بيبقى على السيرفر بس بعد نشر {version} عليه، وبعد ما تجهيز السيرفر بتاع الإصدار ده ({setup}) يتنفّذ مرة.",
   "The field was empty, so nothing was sent. Paste the library's key first.": "الخانة كانت فاضية، فمفيش حاجة اتبعتت. الصق مفتاح المكتبة الأول.",
+  "It is not known whether it was sent. Reading again…": "مش معروف الطلب اتبعت ولا لأ. بنقرا الحالة من تاني…",
+  "It is not known whether it was sent, and the library could not be read again.": "مش معروف الطلب اتبعت ولا لأ، ومعرفناش نقرا حالة المكتبة من تاني.",
+  "Read again": "اقرا تاني",
 };

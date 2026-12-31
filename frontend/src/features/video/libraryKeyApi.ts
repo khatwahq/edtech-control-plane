@@ -1,4 +1,5 @@
-import { OF_THE_CARD, type VideoLibrary, libraryPath, oneAtATime, videoApi, whatChanged } from "./videoApi";
+import { holdRequest, useHeldRequest } from "./libraryRequests";
+import { OF_THE_CARD, type VideoLibrary, libraryPath, videoApi } from "./videoApi";
 
 /** The value on its way from the field to the request. A mutation's arguments stay in the Redux store, so it is never one of them. */
 let handed = "";
@@ -14,7 +15,7 @@ const libraryKeyApi = videoApi.injectEndpoints({
         return { url: libraryPath(clientId, `${action}/`), method: "POST", body: { version, library_key } };
       },
       extraOptions: OF_THE_CARD,
-      invalidatesTags: whatChanged,
+      onQueryStarted: holdRequest, // that one was sent, never the value
     }),
   }),
 });
@@ -23,12 +24,13 @@ const { useSendLibraryKeyMutation } = libraryKeyApi;
 
 /** Sends the key once. What comes back of a refusal is its code and status: a message of the server is dropped, in case it repeats the value. */
 export function useSendLibraryKey(clientId: string) {
-  const [send, state] = useSendLibraryKeyMutation(oneAtATime("key", clientId)); // the store keeps that one is on its way, never the value
+  const [send] = useSendLibraryKeyMutation();
+  const { once } = useHeldRequest(clientId);
   return {
-    sending: state.isLoading,
-    send: async (args: { clientId: string; action: "setup" | "rotate"; version: number }, value: string): Promise<{ error?: { code?: string; status?: number } }> => {
-      handed = value;
-      const sent = send(args);
+    /** Null: not sent, as another request is not done yet. */
+    send: async (args: { clientId: string; action: "setup" | "rotate"; version: number }, value: string): Promise<{ error?: { code?: string; status?: number } } | null> => {
+      const sent = once(() => { handed = value; return send(args); });
+      if (!sent) return null;
       try {
         const { error } = await sent;
         if (!error) return {};

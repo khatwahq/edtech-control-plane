@@ -1,6 +1,8 @@
 import { api } from "@/lib/api/api";
 import { cancelStepUp } from "@/lib/api/stepUp";
 
+import { holdRequest, releaseAfterRead } from "./libraryRequests";
+
 /**
  * A client's library at the video service, as the panel sets it up (backend video/library_requests.py). The panel asks
  * for a job and the ssh-worker does it, the client's server included: a POST answers 202 with the job waiting. Reading needs video.view; every request
@@ -114,17 +116,6 @@ export function openLibrary(clientId: string): () => void {
 }
 /** How the requests of the card go: it shows their errors itself, and they ask for a code only while it is there. */
 export const OF_THE_CARD = { silent: true, whileOpen: (url: string) => [...open.keys()].some((clientId) => url.startsWith(libraryPath(clientId, ""))) };
-/** One request at a time for a client, whoever shows the card: "sending" is kept in the store, so it is still there after a page was left and opened again. */
-export const oneAtATime = (what: string, clientId: string) => ({ fixedCacheKey: `video-library-${what}:${clientId}` });
-
-/** Refusals that mean the page is behind: it is read again. */
-const BEHIND = ["stale_version", "job_active", "already_linked", "not_linked"];
-/** What a request changes: the library; also when the page is behind; and the client too when it turns out to be archived. */
-export const whatChanged = (_result: unknown, error: unknown): ("VideoLibrary" | "Clients")[] => {
-  const code = (error as { code?: string } | undefined)?.code ?? "";
-  if (code === "client_archived") return ["VideoLibrary", "Clients"];
-  return !error || BEHIND.includes(code) ? ["VideoLibrary"] : [];
-};
 
 export const videoApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -132,23 +123,24 @@ export const videoApi = api.injectEndpoints({
       query: (clientId) => libraryPath(clientId, "job/"),
       providesTags: ["VideoLibrary", "Clients"],
       extraOptions: { silent: true },
+      onQueryStarted: releaseAfterRead,
     }),
     requestLibraryJob: build.mutation<VideoLibrary, { clientId: string; action: LibraryAction; version: number }>({
       query: ({ clientId, action, version }) => ({ url: libraryPath(clientId, `${action}/`), method: "POST", body: { version } }),
       extraOptions: OF_THE_CARD,
-      invalidatesTags: whatChanged,
+      onQueryStarted: holdRequest,
     }),
     /** A person deleted the old key at the service: the reminder goes. */
     confirmOldKeyDeleted: build.mutation<unknown, { clientId: string; version: number }>({
       query: ({ clientId, version }) => ({ url: libraryPath(clientId, "old-key-deleted/"), method: "POST", body: { version } }),
       extraOptions: OF_THE_CARD,
-      invalidatesTags: whatChanged,
+      onQueryStarted: holdRequest,
     }),
     /** Links a library that is already at the service, after a person decided that it is this client's. */
     linkLibrary: build.mutation<unknown, { clientId: string; libraryId: string; version: number }>({
       query: ({ clientId, libraryId, version }) => ({ url: libraryPath(clientId, ""), method: "PUT", body: { library_id: libraryId, version } }),
       extraOptions: OF_THE_CARD,
-      invalidatesTags: whatChanged,
+      onQueryStarted: holdRequest,
     }),
   }),
 });

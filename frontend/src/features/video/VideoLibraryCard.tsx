@@ -27,9 +27,9 @@ import {
 } from "./libraryCodes";
 import { LibraryByHand } from "./LibraryByHand";
 import { LibraryKeyField } from "./LibraryKeyField";
-import { useSendLibraryKey } from "./libraryKeyApi";
+import { type HeldRequest, isLost, useHeldRequest } from "./libraryRequests";
 import {
-  type LibraryAction, type LibraryJob, type LibraryServer, type LibrarySetting, type LibraryStepState, VIDEO_MANAGE, VIDEO_VIEW, type VideoLibrary, connectedAt, oneAtATime, openLibrary, useConfirmOldKeyDeletedMutation, useGetVideoLibraryQuery,
+  type LibraryAction, type LibraryJob, type LibraryServer, type LibrarySetting, type LibraryStepState, VIDEO_MANAGE, VIDEO_VIEW, type VideoLibrary, connectedAt, openLibrary, useConfirmOldKeyDeletedMutation, useGetVideoLibraryQuery,
   useLinkLibraryMutation, useRequestLibraryJobMutation,
 } from "./videoApi";
 
@@ -63,18 +63,14 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
   const opensFeatures = hasPermission(me, "features.manage") || hasPermission(me, "features.sign"); // the Features tab's own
   const [poll, setPoll] = useState(0);
   const library = useGetVideoLibraryQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true }); // an old failed read is not shown again
-  const [request, requesting] = useRequestLibraryJobMutation(oneAtATime("job", client.id));
-  const [link, linking] = useLinkLibraryMutation(oneAtATime("link", client.id));
-  const [forget, forgetting] = useConfirmOldKeyDeletedMutation(oneAtATime("old-key", client.id));
-  const { sending: sendingKey } = useSendLibraryKey(client.id);
+  const [request] = useRequestLibraryJobMutation();
+  const [link] = useLinkLibraryMutation();
+  const [forget] = useConfirmOldKeyDeletedMutation();
+  const { held, once } = useHeldRequest(client.id);
   useEffect(() => openLibrary(client.id), [client.id]);
-  /** What was read before this page was opened says nothing of a request made meanwhile: no button until a fresh read. */
-  const [openedAt] = useState(Date.now);
-  const fresh = (library.fulfilledTimeStamp ?? 0) >= openedAt;
   const [rotating, setRotating] = useState(false);
-  const [refused, setRefused] = useState<unknown>(null);
-  /** What was on the page when a request was accepted: no second one until a read shows something newer. */
-  const [accepted, setAccepted] = useState<string | null>(null);
+  /** `seen`: what was on the page when it was sent. */
+  const [refused, setRefused] = useState<{ error: unknown; seen: string } | null>(null);
   const data = library.currentData;
   // a create that ended without a link says nothing any more once a person linked the library by hand
   const newest = data?.job ?? null;
@@ -97,19 +93,25 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
     ? <div className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-line px-4 py-3">{menu && <div className="-mb-3.5 flex justify-end">{menu}</div>}{content}</div>
     : <Card title={title} action={menu}>{content}</Card>);
   if ((library.error as { status?: number } | undefined)?.status === 404) return null;
+  const lostRequest = held?.lost && <LostRequest held={held} readAgain={() => void library.refetch()} fill={fill} />;
+  if (lostRequest && (library.isError || !data)) return frame(lostRequest);
   if (library.isError || !data) return library.isError ? frame(<QueryError compact title={fill("Could not load")} error={library.error} retry={library.refetch} />) : null;
 
   const problem = domainProblem(client.domain);
   const linked = data.library_id !== null;
   const shown = `${newest?.id ?? ""} ${data.library_version}`; // a new job has a new id, a new link a new version
-  const busy = working || !fresh || accepted === shown || requesting.isLoading || linking.isLoading || forgetting.isLoading || sendingKey;
+  const busy = working || held !== null;
   const when = (value: string) => `${formatInstantDayShortIn(value, language)} · ${formatClock(value)}`;
   const version = data.library_version;
-  const settle = (result: { error?: unknown }) => {
-    setRefused(result.error ?? null);
-    if (!result.error) setAccepted(shown);
+  const send = async (what: () => PromiseLike<{ error?: unknown }>) => {
+    const sent = once(what);
+    if (!sent) return;
+    const { error } = await sent;
+    setRefused(error ? { error, seen: shown } : null);
   };
-  const ask = async (action: LibraryAction) => settle(await request({ clientId: client.id, action, version }));
+  const ask = (action: LibraryAction) => send(() => request({ clientId: client.id, action, version }));
+  // after a lost answer the read decides: once it shows something newer, the failure says nothing any more
+  const refusal = refused && !(isLost(refused.error) && (held || refused.seen !== shown)) ? refused.error : null;
   const button = (action: LibraryAction, label: string, variant: "default" | "secondary" = "secondary") => manages && !problem && (
     <Button type="button" size="compact" variant={variant} disabled={busy} onClick={() => void ask(action)}>{fill(label)}</Button>
   );
@@ -169,7 +171,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
       </ol>}
       {job?.needs && !working && !asksKey && <Needs what={job.needs} fill={fill} />}
       {asksKey && !isOwner(me) && <p role="status" className={NOTE}>{fill(OWNER_ADDS_KEY)}</p>}
-      {asksKey && isOwner(me) && <LibraryKeyField clientId={client.id} action={job.action === "rotate" ? "rotate" : "setup"} version={version} busy={busy} words={refusalOf} onSent={() => setAccepted(shown)} />}
+      {asksKey && isOwner(me) && <LibraryKeyField clientId={client.id} action={job.action === "rotate" ? "rotate" : "setup"} version={version} busy={busy} words={refusalOf} />}
       {lost && <p className={cn("m-0 text-[12.5px] leading-[1.7]", lost.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(lost.state === "unknown" ? LOST_ANSWER : failureText(lost.failure_code))}{lost.state === "failed" && <Code code={unknownFailure(lost.failure_code)} />}</p>}
       {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
       {starts && !asksKey && <div><Button type="button" size="compact" variant={fixFirst(steps, job) ? "secondary" : "default"} disabled={busy} onClick={() => void ask(automatic ? "setup" : "create")}>{fill(start)}</Button></div>}
@@ -180,8 +182,9 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
           {opensFeatures && <TextLink to={`/clients/${client.id}?tab=features`}>{fill("Features")}</TextLink>}
         </div>
       )}
-      {data.old_key && <OldKey oldKey={data.old_key} manages={manages} busy={busy} when={when} fill={fill} confirm={() => void forget({ clientId: client.id, version }).then((result) => setRefused(result.error ?? null))} />}
-      <FormError message={refused ? refusalOf(refused, fill) : null} />
+      {data.old_key && <OldKey oldKey={data.old_key} manages={manages} busy={busy} when={when} fill={fill} confirm={() => void send(() => forget({ clientId: client.id, version }))} />}
+      {lostRequest}
+      <FormError message={refusal ? refusalOf(refusal, fill) : null} />
       {(job || linked) && (
         <div className="flex flex-col gap-3 border-t border-line pt-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -201,7 +204,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
               <SelectableValue value={found.library_id} label="Library number" />
               {manages && (
                 <Button type="button" size="compact" variant="secondary" disabled={busy}
-                  onClick={() => void link({ clientId: client.id, libraryId: found.library_id!, version }).then(settle)}>{fill("Link this library")}</Button>
+                  onClick={() => void send(() => link({ clientId: client.id, libraryId: found.library_id!, version }))}>{fill("Link this library")}</Button>
               )}
             </div>
           ) : <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("There is more than one with this name.")}{has && ` ${fill("Leave one of them with it in VStream, then press {button}.", { button: fill(start) })}`}</p>)}
@@ -212,8 +215,23 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
       )}
       <ConfirmAction open={rotating} onOpenChange={setRotating} title={fill("Make a new key for this library?")} confirmLabel="Make a new key" success="The new key is on its way." version={version} describe={(error) => refusalOf(error, fill)}
         description={<p className="m-0">{fill("The panel puts the new key on the client's servers. The site's API restarts, for about a minute. After that, the old key has to be deleted in VStream: the panel reminds you.")}</p>}
-        run={async (seen) => { const result = await request({ clientId: client.id, action: "rotate", version: seen }); if (!result.error) setAccepted(shown); return result; }} />
+        run={async (seen) => {
+          const result = await once(() => request({ clientId: client.id, action: "rotate", version: seen }));
+          if (!result) return { error: { code: "job_active" } };
+          if (isLost(result.error) && result.error) { setRotating(false); setRefused({ error: result.error, seen: shown }); } // the card says it, and reads again first
+          return result;
+        }} />
     </>, menu || undefined);
+}
+
+/** After a lost answer: the page reads first, and only what it reads gives a button back. */
+function LostRequest({ held, readAgain, fill }: { held: HeldRequest; readAgain: () => void; fill: FilledText }) {
+  return held.state === "unread" ? (
+    <div role="alert" className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-warn-text">
+      <p className="m-0">{fill("It is not known whether it was sent, and the library could not be read again.")}</p>
+      <Button type="button" size="compact" variant="secondary" onClick={readAgain}>{fill("Read again")}</Button>
+    </div>
+  ) : <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill("It is not known whether it was sent. Reading again…")}</p>;
 }
 
 const refusalOf = (error: unknown, fill: FilledText): string => {

@@ -1,4 +1,4 @@
-import { act, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -80,8 +80,8 @@ describe("a request about the library, and leaving its page", () => {
     next = () => read.promise;
     await act(async () => answer.settle(apiError(500, "server_error")));
     await app.comeBack();
-    expect(await start()).toBeDisabled(); // the old answer is on the page, the new one on its way
-    await user.click(await start());
+    expect(await screen.findByText("It is not known whether it was sent. Reading again…")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Set up the library" })).toBeNull();
     expect(app.sent).toHaveLength(1);
     await act(async () => read.settle(Response.json(NONE)));
     await waitFor(async () => expect(await start()).toBeEnabled()); // a read that shows nothing under way gives it back
@@ -100,6 +100,135 @@ describe("a request about the library, and leaving its page", () => {
     expect(JSON.stringify(app.store.getState())).not.toContain(VALUE);
     await act(async () => answer.settle(Response.json(ASKS, { status: 202 })));
     await waitFor(() => expect(JSON.stringify(app.store.getState())).not.toContain("sendLibraryKey"));
+  });
+
+  /** Presses the button of either kind; `label` is the button's name. */
+  const KINDS = [["the setup", NONE, "Set up the library"], ["the key", ASKS, "Send the key"]] as [string, VideoLibrary, string][];
+  async function press(user: ReturnType<typeof userEvent.setup>, label: string) {
+    if (label === "Send the key") await user.type(await screen.findByLabelText("The library's key"), VALUE);
+    await user.click(await screen.findByRole("button", { name: label }));
+  }
+  const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+
+  it.each(KINDS)("%s, accepted while the page that came back still reads: only a read that began after the answer gives the button back", async (_kind, library, label) => {
+    const user = userEvent.setup();
+    const answer = later<Response>();
+    const reads: ReturnType<typeof later<Response>>[] = [];
+    let slow = false;
+    const app = open({ read: () => { if (!slow) return Response.json(library); const one = later<Response>(); reads.push(one); return one.promise; }, write: () => answer.promise, asksCode: false });
+    await press(user, label);
+    await waitFor(() => expect(app.sent).toHaveLength(1));
+    await app.leave();
+    slow = true;
+    await app.comeBack();
+    await waitFor(() => expect(reads).toHaveLength(1)); // it began before the answer
+    await act(async () => answer.settle(Response.json({}, { status: 202 })));
+    await tick();
+    expect(await screen.findByRole("button", { name: label })).toBeDisabled();
+    await act(async () => reads[0]!.settle(Response.json(library))); // so it may not know of the request
+    await waitFor(() => expect(reads).toHaveLength(2));
+    expect(screen.getByRole("button", { name: label })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: label }));
+    if (label === "Send the key") fireEvent.submit(screen.getByLabelText("The library's key").closest("form")!);
+    expect(app.sent).toHaveLength(1);
+    expect(JSON.stringify(app.store.getState())).not.toContain(VALUE);
+    await act(async () => reads[1]!.settle(Response.json(library)));
+    await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeEnabled());
+    expect(app.sent).toHaveLength(1);
+  });
+
+  it.each(KINDS)("%s, pressed twice before the page is drawn again: one request", async (_kind, library, label) => {
+    const app = open({ read: () => Response.json(library), write: () => new Promise(() => {}), asksCode: false });
+    const button = await screen.findByRole("button", { name: label });
+    const field = screen.queryByLabelText("The library's key");
+    act(() => {
+      for (let time = 0; time < 2; time += 1) {
+        if (field) { fireEvent.change(field, { target: { value: VALUE } }); fireEvent.submit(field.closest("form")!); } else fireEvent.click(button);
+      }
+    });
+    await tick();
+    expect(app.sent).toHaveLength(1);
+    expect(app.tried).toHaveLength(1);
+  });
+
+  it.each(KINDS.flatMap(([kind, library, label]) => [["a 500", () => apiError(500, "server_error")], ["no network", () => Promise.reject(new TypeError("Failed to fetch"))]].map(([how, lost]) => [kind, how, library, label, lost] as [string, string, VideoLibrary, string, () => Response | Promise<Response>])))(
+    "%s, its answer lost (%s): it reads first and says so; a failed read offers to read, never to send", async (_kind, _how, library, label, lost) => {
+      const user = userEvent.setup();
+      let read: () => Response | Promise<Response> = () => Response.json(library);
+      const app = open({ read: () => read(), write: () => lost(), asksCode: false });
+      await screen.findByRole("button", { name: label });
+      const first = later<Response>();
+      read = () => first.promise;
+      await press(user, label);
+      expect(await screen.findByText("It is not known whether it was sent. Reading again…")).toBeVisible();
+      expect(screen.getByRole("button", { name: label })).toBeDisabled();
+      expect(screen.queryByText(/Paste the key again/)).toBeNull();
+      await act(async () => first.settle(apiError(500, "server_error")));
+      expect(await screen.findByText("It is not known whether it was sent, and the library could not be read again.")).toBeVisible();
+      expect(screen.queryByRole("button", { name: label })).toBeNull();
+      const second = later<Response>();
+      read = () => second.promise;
+      await user.click(screen.getByRole("button", { name: "Read again" }));
+      expect(await screen.findByText("It is not known whether it was sent. Reading again…")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Read again" })).toBeNull();
+      const again = screen.queryByRole("button", { name: label });
+      if (again) expect(again).toBeDisabled();
+      await act(async () => second.settle(Response.json(library)));
+      await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeEnabled());
+      expect(screen.queryByText(/It is not known/)).toBeNull();
+      expect(app.sent).toHaveLength(1);
+      expect(JSON.stringify(app.store.getState())).not.toContain(VALUE);
+    });
+
+  it("a lost answer whose read shows the work under way: the page follows it, with no failure and no button", async () => {
+    const user = userEvent.setup();
+    let library = NONE;
+    const app = open({ read: () => Response.json(library), write: () => { library = { ...NONE, library_version: 1, library_id: LIBRARY, job: job({ steps: [] }) }; return apiError(500, "server_error", { message: "made up: the server failed" }); }, asksCode: false });
+    await user.click(await start());
+    expect(await screen.findByText(/This page follows it/)).toBeVisible();
+    expect(screen.queryByText("made up: the server failed")).toBeNull();
+    expect(screen.queryByText(/It is not known/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set up the library" })).toBeNull();
+    expect(app.sent).toHaveLength(1);
+  });
+
+  it("a lost answer whose read shows nothing new: the failure is said beside the button, once it is back", async () => {
+    const user = userEvent.setup();
+    const app = open({ read: () => Response.json(NONE), write: () => apiError(500, "something_new", { message: "made up: the server failed" }), asksCode: false });
+    await user.click(await start());
+    expect(await screen.findByText("made up: the server failed")).toBeVisible();
+    expect(await start()).toBeEnabled();
+    expect(app.sent).toHaveLength(1);
+  });
+
+  it("a new key whose answer was lost: its question closes, and the card reads first", async () => {
+    const user = userEvent.setup();
+    const connected: VideoLibrary = { ...ASKS, connection: { connected_at: AT, key_last4: "ab12", key_set_at: AT, servers: [] }, job: null };
+    let read: () => Response | Promise<Response> = () => Response.json(connected);
+    const app = open({ read: () => read(), write: () => apiError(500, "server_error"), asksCode: false });
+    await user.click(await screen.findByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Make a new key" }));
+    const slow = later<Response>();
+    read = () => slow.promise;
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Make a new key" }));
+    expect(await screen.findByText("It is not known whether it was sent. Reading again…")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await act(async () => slow.settle(Response.json(connected)));
+    await waitFor(() => expect(screen.queryByText(/It is not known/)).toBeNull());
+    expect(app.sent).toHaveLength(1);
+  });
+
+  it("a refusal is an answer: said at once, and the button is there again without another read", async () => {
+    const user = userEvent.setup();
+    let reads = 0;
+    const app = open({ read: () => { reads += 1; return Response.json(NONE); }, write: () => apiError(409, "something_new", { message: "made up: refused" }), asksCode: false });
+    await start();
+    const before = reads;
+    await user.click(await start());
+    expect(await screen.findByText("made up: refused")).toBeVisible();
+    expect(await start()).toBeEnabled();
+    expect(reads).toBe(before);
+    expect(app.sent).toHaveLength(1);
   });
 
   it.each(["the key", "the setup"])("while the code is asked for, leaving the page cancels it: %s is not sent, and no question stays", async (what) => {

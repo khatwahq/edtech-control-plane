@@ -15,12 +15,12 @@ const LEFT_ALONE = { autoComplete: "off", autoCorrect: "off", autoCapitalize: "o
  * whatever the answer will be. To remove the fallback, delete this file, libraryKeyApi.ts, their test and the one place in
  * VideoLibraryCard.tsx.
  */
-export function LibraryKeyField({ clientId, action, version, busy, onSent, words }: {
-  clientId: string; action: "setup" | "rotate"; version: number; busy: boolean; onSent: () => void; /** A refusal in words. */ words: (error: unknown, fill: FilledText) => string;
+export function LibraryKeyField({ clientId, action, version, busy, words }: {
+  clientId: string; action: "setup" | "rotate"; version: number; busy: boolean; /** A refusal in words. */ words: (error: unknown, fill: FilledText) => string;
 }) {
   const fill = useFilledBoardText();
   const id = useId();
-  const { send, sending } = useSendLibraryKey(clientId);
+  const { send } = useSendLibraryKey(clientId);
   const [empty, setEmpty] = useState(false);
   const [refused, setRefused] = useState<{ code?: string; status?: number } | null>(null);
 
@@ -33,9 +33,7 @@ export function LibraryKeyField({ clientId, action, version, busy, onSent, words
     setEmpty(!value);
     if (!value) return field.focus();
     const sent = send({ clientId, action, version }, value);
-    const { error } = await sent;
-    if (error) setRefused(error);
-    else onSent();
+    setRefused((await sent)?.error ?? null);
   }
 
   return (
@@ -45,12 +43,12 @@ export function LibraryKeyField({ clientId, action, version, busy, onSent, words
         <label htmlFor={id} className="font-medium text-t1">{fill("The library's key")}</label>
         <div className="flex flex-wrap items-center gap-2">
           <Input {...LEFT_ALONE} id={id} name="library_key" type="password" required dir="ltr" aria-describedby={`${id}-note`} className="w-full max-w-[360px] font-mono" />
-          <Button type="submit" size="compact" disabled={busy || sending}>{fill("Send the key")}</Button>
+          <Button type="submit" size="compact" disabled={busy}>{fill("Send the key")}</Button>
         </div>
         <span id={`${id}-note`} className="text-t3">{fill("It goes to the client's server. The panel does not keep it.")}</span>
       </div>
       {empty && <p role="alert" className="m-0 text-bad">{fill("The field was empty, so nothing was sent. Paste the library's key first.")}</p>}
-      {refused && <p role="alert" className="m-0 text-bad">{words(refused, fill)}{refused.code !== "owner_required" && ` ${fill("The field was emptied. Paste the key again.")}`}</p>}
+      {refused && !busy && <p role="alert" className="m-0 text-bad">{words(refused, fill)}{refused.code !== "owner_required" && ` ${fill("The field was emptied. Paste the key again.")}`}</p>}
     </form>
   );
 }
