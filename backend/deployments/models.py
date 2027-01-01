@@ -730,8 +730,12 @@ class GoLive(BaseModel):
     signoff_note = models.CharField(max_length=500)  # who signed and how; never in the audit log
     offsite_backup = models.CharField(max_length=6, choices=OffsiteBackup.choices)
     override_reason = models.CharField(max_length=500, blank=True)  # never in the audit log
-    # one entry per server in service: {"server": id, "deployment": id, "tag": "vX.Y.Z"}
+    # one entry per server in service: {"server": id, "deployment": id, "tag": "vX.Y.Z"}; of a go-live by hand:
+    # {"server": id, "check": id, "tag": "vX.Y.Z" or ""}, the server's own answer that it is Live
     proof = models.JSONField()
+    # done on the servers by hand and recorded afterwards (``golive.record_by_hand``): the panel removed no demo data.
+    # ``db_default``: after a rollback the older code writes its rows without it
+    by_hand = models.BooleanField(default=False, db_default=False)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
 

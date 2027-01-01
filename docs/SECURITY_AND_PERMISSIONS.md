@@ -446,6 +446,14 @@ when the client is archived. It writes `GoLive`, `stage`, `went_live_at`, audits
 append-only in the database too (`UPDATE`, `DELETE` and `TRUNCATE` raise; deployments migration 0014). A guard test
 fails on any other writer. No second person is asked for the transition itself; every live deploy after it needs rule 11.
 
+**A go-live done by hand** (`POST /api/clients/<id>/go-live/record/`, `golive.record_by_hand`) is written down
+afterwards; nothing runs on a server. An Owner only, with step-up `clients.go_live`, the slug typed, the real day, the
+UAT sign-off, a written reason and the statement that the demo data was removed (the panel cannot see that). The gate's
+proof (a verified deployment) cannot be asked for, so each server in service must itself have answered `set-stage check`
+with `live` in the last 24 hours (`golive_server_not_live` otherwise; nobody can override it). The `GoLive` row says
+`by_hand`, its proof names those answers, the audit event is `client.golive_recorded`, and every Owner is emailed. Every
+later deploy to the client is a live deploy with all its checks.
+
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
 deployment, and `uat → live` is the **only writer of `live`**. Nothing sets it back from `live`: a first deploy on a replacement

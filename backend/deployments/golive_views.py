@@ -6,6 +6,8 @@
 ``clients.go_live`` + client and server readers, step-up ``clients.go_live``, the slug typed, the UAT sign-off |
 | ``/api/clients/<id>/go-live/check/`` | | asks every server whether it can be marked Live (202; read only there):
 ``clients.go_live`` + client and server readers, no step-up; the answers are in ``server_checks`` of the first route |
+| ``/api/clients/<id>/go-live/record/`` | | records a go-live that was done by hand (200): an Owner, step-up
+``clients.go_live``, the slug typed, the real day, the UAT sign-off and a reason |
 """
 
 from __future__ import annotations
@@ -33,6 +35,15 @@ class GoLiveSerializer(ClosedSerializer):
     override_reason = serializers.CharField(max_length=500, required=False, allow_blank=True)
 
 
+class RecordSerializer(ClosedSerializer):
+    confirm = serializers.CharField(max_length=63)  # the client's slug, typed
+    went_live_on = serializers.DateField()
+    signed_off_on = serializers.DateField()
+    signoff_note = serializers.CharField(max_length=500)
+    reason = serializers.CharField(max_length=500)
+    demo_data_removed = serializers.BooleanField()  # the Owner's word: the panel cannot see it
+
+
 class GoLiveView(APIView):
     def get_permissions(self):
         if self.request.method in SAFE_METHODS:
@@ -57,6 +68,7 @@ class GoLiveView(APIView):
                 "signoff_note": record.signoff_note,
                 "offsite_backup": record.offsite_backup,
                 "override_reason": record.override_reason,
+                "by_hand": record.by_hand,
                 "actor": record.actor.email,
                 "created_at": record.created_at,
             }
@@ -69,6 +81,7 @@ class GoLiveView(APIView):
                 "offsite_backup_waived": client.offsite_backup_waived,
                 "checklist": [] if client.went_live_at else golive.checklist(client),
                 "server_checks": [] if client.went_live_at else purge.checks_data(client, golive.servers_of(client)),
+                "can_record_by_hand": golive.can_record_by_hand(client),
                 "record": data,
                 "demo_purge": purge.data(run),
                 "demo_data_removed": purge.demo_data_removed(client),
@@ -102,3 +115,18 @@ class GoLiveCheckView(GoLiveView):
         response = self._answer(self._client(request, pk))
         response.status_code = 202
         return response
+
+
+class GoLiveRecordView(GoLiveView):
+    http_method_names = ["post", "options"]
+
+    def post(self, request, pk):
+        serializer = RecordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        golive.record_by_hand(
+            request.user, self._client(request, pk), confirm_slug=data["confirm"], went_live_on=data["went_live_on"],
+            signed_off_on=data["signed_off_on"], signoff_note=data["signoff_note"], reason=data["reason"],
+            demo_data_removed=data["demo_data_removed"], request=request._request,
+        )  # fmt: skip
+        return self._answer(self._client(request, pk))
