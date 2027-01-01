@@ -17,6 +17,7 @@ from tests.fleet.conftest import make_client
 
 from .conftest import add_version, contract_path, create, events, sign_in, terms
 from .monthly_kit import Platform
+from .noise import without_random_values
 from .test_charges import PRICE, charge, of
 from .test_hub_money import ALL, contract, get
 from .test_invoices import BASE_FEE, draft_of, lines, name_seller, read
@@ -107,7 +108,7 @@ def test_the_contract_write_stores_it_reads_it_back_and_audits_no_amount(boss, c
     assert (stored["model"], stored["per_order_minor"], stored["rate_bp"]) == ("per_order", FEE, None)
     assert stored["has_rate"] is True
     (event_,) = events("finance.commission_terms_set")
-    assert event_.details["model"] == "per_order" and str(FEE) not in str(event_.details)
+    assert event_.details["model"] == "per_order" and str(FEE) not in without_random_values(str(event_.details))
 
     # a later version may go back to a percentage: the earlier one keeps its amount
     assert add_version(boss, clock, made, commission_terms=terms()).status_code == 200

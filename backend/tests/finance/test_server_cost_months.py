@@ -19,6 +19,8 @@ from finance.server_costs import Change, MonthNotClosed, MonthRow, month_rows, r
 from fleet.models import Server, ServerCostChange
 from tests.fleet.conftest import make_client, make_server
 
+from .noise import without_random_values
+
 JUNE = date(2025, 6, 1)  # 30 days
 JULY = date(2025, 7, 1)  # 31 days
 
@@ -310,4 +312,4 @@ def test_the_audit_event_carries_no_amount(fleet):
     server_costs.compute_month(JUNE)
     (event,) = _events()
     assert set(event.details) == {"month", "rows"}
-    assert all(text not in str(event.details) for text in ("3000", "30.00", "XXX", "XTS"))
+    assert all(text not in without_random_values(str(event.details)) for text in ("3000", "30.00", "XXX", "XTS"))

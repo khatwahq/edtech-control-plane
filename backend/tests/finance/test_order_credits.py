@@ -16,6 +16,7 @@ from finance.models import BilledOrder, CreditNote, Invoice, InvoiceChangeError,
 
 from . import test_invoices as kit
 from .conftest import add_version, create, events, first_version, sign_in, terms
+from .noise import without_random_values
 from .test_charges import FEBRUARY, charge, of
 from .test_invoices import BASE_FEE, PERIOD, PURPOSE, adjust, credit, issue, lines, path, read, report, void
 from .test_per_order import FEE, FIXED, hold, snapshot
@@ -269,7 +270,7 @@ def test_a_note_for_exactly_the_open_credit_settles_it(boss, clock, platform, ow
     note = CreditNote.objects.get()  # guard: unscoped-ok: test
     assert note.for_reversed_orders is True and json.loads(note.snapshot)["for_reversed_orders"] is True
     assert done.json()["credit_notes"][0]["for_reversed_orders"] is True
-    assert str(FEE) not in str(events("finance.credit_note_issued")[-1].details)
+    assert str(FEE) not in without_random_values(str(events("finance.credit_note_issued")[-1].details))
     assert credits_of(boss, owing) == (3 * FEE, FEE, 0)
     assert lines(month_draft(platform, MARCH)) == [("base_fee", 3 * FEE), ("commission", 0)]
     assert invoices.verify_issued() == invoices.Verified(3, [])
