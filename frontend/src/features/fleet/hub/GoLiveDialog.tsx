@@ -91,7 +91,7 @@ const total = (counts: Record<string, number> | undefined) => Object.values(coun
 function serverState(row: DemoPurgeServer, fill: FilledText): string {
   if (row.marked_live === "yes") return fill("Marked live");
   if (row.state === "ready" && total(row.planned) > 0) return fill("Checked. Demo rows to remove: {n}", { n: total(row.planned) });
-  return fill(SERVER_STATE[row.state] ?? "Working");
+  return fill(SERVER_STATE[row.state] ?? "Working · state");
 }
 
 /** A go-live that stopped half way: some of its servers are live and the client is not. */
@@ -151,7 +151,7 @@ function PurgeFailure({ purge, overall, fresh }: { purge: DemoPurge; overall?: s
               {row.marked_live === "yes" && <span className="text-t2">{fill("Marked live")}</span>}
               {row.marked_live === "yes" && (!row.failure_code || row.failure_code === NOT_RUN) ? null : (
                 <span className={row.failure_code ? "" : "text-t2"}>
-                  {row.failure_code ? describePurgeCode(row.failure_code, language) : fill(dataOn(row) === "removed" ? "Demo data removed" : row.state === "done" ? "No demo data on it" : SERVER_STATE[row.state] ?? "Working")}
+                  {row.failure_code ? describePurgeCode(row.failure_code, language) : fill(dataOn(row) === "removed" ? "Demo data removed" : row.state === "done" ? "No demo data on it" : SERVER_STATE[row.state] ?? "Working · state")}
                 </span>
               )}
             </li>
@@ -275,7 +275,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="w-[560px] max-w-full rounded-[14px] border border-line-panel bg-raised p-6">
         <DialogHeader>
-          <DialogTitle className="text-[16px] font-semibold text-t1">{tx("Go live")} · {client.name}</DialogTitle>
+          <DialogTitle className="text-[16px] font-semibold text-t1 [overflow-wrap:anywhere]">{tx("Go live")} · <span dir="auto">{client.name}</span></DialogTitle>
           <DialogDescription className="text-[13px] leading-[1.6] text-t3">
             {tx("This moves the client from UAT to Live. It happens once and is recorded in the audit log.")}
           </DialogDescription>

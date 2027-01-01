@@ -4,11 +4,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/field";
+import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
-import { formatExact } from "@/lib/datetime";
+import { formatExactIn } from "@/lib/datetime";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import type { Server } from "./fleetApi";
 import { type ReportToken, useGetReportTokensQuery, useIssueReportTokenMutation, useRevokeReportTokensMutation } from "./reportTokensApi";
+import { Code, Part } from "./sheetParts";
 
 const ENDED: Record<ReportToken["ended"], string> = {
   "": "live",
@@ -18,10 +21,6 @@ const ENDED: Record<ReportToken["ended"], string> = {
   retired: "retired (server out of service)",
 };
 
-function when(value: string | null): string {
-  return value ? formatExact(value) : "never";
-}
-
 const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
 
 /**
@@ -30,6 +29,8 @@ const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
  * for a fresh authenticator code. A new token is shown once, in a dialog; closing it drops the token from memory.
  */
 export function ReportTokens({ server, canChange }: { server: Server; canChange: boolean }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
   const { data, isLoading, isError } = useGetReportTokensQuery(server.id);
   const [issue, issuing] = useIssueReportTokenMutation();
   const [revoke, revoking] = useRevokeReportTokensMutation();
@@ -54,53 +55,51 @@ export function ReportTokens({ server, canChange }: { server: Server; canChange:
       setError(result.error);
       return;
     }
-    toast.success("Report tokens revoked.");
+    toast.success(fill("Report tokens revoked."));
   }
 
+  const at = (value: string | null) => (value ? formatExactIn(value, language) : fill("never"));
   return (
-    <section aria-labelledby="tokens-heading" className="space-y-3 border-t border-border pt-4">
-      <h3 id="tokens-heading" className="text-base font-semibold text-gray-900">Report token</h3>
-      {isLoading && <p className="text-sm text-gray-500">Loading…</p>}
-      {isError && <p className="text-sm text-gray-500">The report tokens could not be loaded.</p>}
-      {!isLoading && !isError && tokens.length === 0 && <p className="text-sm text-gray-500">No report token yet: the server sends no reports.</p>}
+    <Part id="tokens" title={fill("Report token")}>
+      {isLoading && <p className="m-0 text-[13px] text-t3">{fill("Loading…")}</p>}
+      {isError && <p className="m-0 text-[13px] text-t2">{fill("The report tokens could not be loaded.")}</p>}
+      {!isLoading && !isError && tokens.length === 0 && <p className="m-0 text-[13px] text-t2">{fill("No report token yet: the server sends no reports.")}</p>}
       {tokens.length > 0 && (
-        <ul className="divide-y divide-border text-sm" aria-label="Report tokens">
+        <ul className="m-0 flex list-none flex-col p-0 text-[13px] text-t1" aria-label={fill("Report tokens")}>
           {tokens.map((token) => (
-            <li key={token.key_id} className="py-2">
-              <code dir="ltr">{token.key_id}</code> · {ENDED[token.ended]}
-              {token.replaces && !token.revoked_at ? " · waiting for its first report" : ""}
-              <span className="block text-xs text-gray-500">
-                Issued {when(token.created_at)} · last report {when(token.last_used_at)}
-                {token.revoked_at ? ` · ended ${when(token.revoked_at)}` : ""}
+            <li key={token.key_id} className="flex flex-col gap-0.5 border-t border-line py-2.5 first:border-t-0 first:pt-0">
+              <span><Code>{token.key_id}</Code> · {fill(ENDED[token.ended])}{token.replaces && !token.revoked_at ? ` · ${fill("waiting for its first report")}` : ""}</span>
+              <span className="text-[12px] text-t3">
+                {fill("Issued {time}", { time: at(token.created_at) })} · {fill("last report {time}", { time: at(token.last_used_at) })}
+                {token.revoked_at ? ` · ${fill("ended {time}", { time: at(token.revoked_at) })}` : ""}
               </span>
             </li>
           ))}
         </ul>
       )}
-      <FormError message={error ? describeApiError(error) : null} />
+      <FormError message={error ? fill(describeApiError(error)) : null} />
       {canChange && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 empty:hidden">
           {usable && live.length === 0 && (
-            <Button type="button" variant="outline" size="sm" disabled={issuing.isLoading} onClick={() => run("issue")}>Issue token</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={issuing.isLoading} onClick={() => run("issue")}>{fill("Issue token")}</Button>
           )}
           {usable && live.length === 1 && (
-            <Button type="button" variant="outline" size="sm" disabled={issuing.isLoading} onClick={() => run("rotate")}>Rotate token</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={issuing.isLoading} onClick={() => run("rotate")}>{fill("Rotate token")}</Button>
           )}
           {live.length > 0 && (
-            <Button type="button" variant="outline" size="sm" disabled={revoking.isLoading} onClick={() => setConfirmRevoke(true)}>Revoke</Button>
+            <Button type="button" variant="danger" size="sm" disabled={revoking.isLoading} onClick={() => setConfirmRevoke(true)}>{fill("Revoke")}</Button>
           )}
         </div>
       )}
       <Dialog open={confirmRevoke} onOpenChange={setConfirmRevoke}>
         {confirmRevoke && (
           <DialogContent size="form">
-            <DialogHeader><DialogTitle>Revoke the report tokens of {server.label}?</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>{fill("Revoke the report tokens of {name}?", { name: server.label })}</DialogTitle></DialogHeader>
             <DialogDescription>
-              Every live token of this server stops working at once. Its reports are refused until a new token is
-              installed, and it shows as silent. Use it when a token may be stolen.
+              {fill("Every live token of this server stops working at once. Its reports are refused until a new token is installed, and it shows as silent. Use it when a token may be stolen.")}
             </DialogDescription>
             <DialogFooter>
-              <Button type="button" variant="destructive" disabled={revoking.isLoading} onClick={revokeAll}>Revoke tokens</Button>
+              <Button type="button" variant="dangerConfirm" disabled={revoking.isLoading} onClick={revokeAll}>{fill("Revoke tokens")}</Button>
             </DialogFooter>
           </DialogContent>
         )}
@@ -108,18 +107,17 @@ export function ReportTokens({ server, canChange }: { server: Server; canChange:
       <Dialog open={Boolean(shown)} onOpenChange={(open) => { if (!open) issuing.reset(); }}>
         {shown && (
           <DialogContent size="form">
-            <DialogHeader><DialogTitle>New report token for {server.label}</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>{fill("New report token for {name}", { name: server.label })}</DialogTitle></DialogHeader>
             <DialogDescription>
-              Shown once. Install it on the server now, as the agent's token; it cannot be shown again. Do not paste it
-              into chat, email or tickets. If it is lost, rotate.
+              {fill("Shown once. Install it on the server now, as the agent's token; it cannot be shown again. Do not paste it into chat, email or tickets. If it is lost, rotate.")}
             </DialogDescription>
-            <code dir="ltr" className="block break-all rounded border border-border bg-gray-50 p-3 text-sm" aria-label="New report token">{shown}</code>
+            <code dir="ltr" className="block break-all rounded-lg bg-soft px-3 py-2.5 font-mono text-[12.5px] text-t1" aria-label={fill("New report token")}>{shown}</code>
             <DialogFooter>
-              <Button type="button" onClick={() => issuing.reset()}>I have installed it</Button>
+              <Button type="button" onClick={() => issuing.reset()}>{fill("I have installed it")}</Button>
             </DialogFooter>
           </DialogContent>
         )}
       </Dialog>
-    </section>
+    </Part>
   );
 }

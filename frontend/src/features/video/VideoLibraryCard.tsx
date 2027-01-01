@@ -27,7 +27,7 @@ const POLL_MS = 5_000;
 const SCRIPT_FROM = { version: "v1.4.2", setup: "edtech-ops-setup.sh" };
 const JOB_TONE: Record<LibraryJob["state"], BadgeTone> = { queued: "neutral", running: "blue", done: "ok", failed: "bad", unknown: "warn" };
 const SETTING_TONE: Record<LibrarySetting["state"], BadgeTone> = { same: "ok", differs: "warn", not_reported: "neutral" };
-const SETTING_STATE: Record<LibrarySetting["state"], string> = { same: "As it should be", differs: "Different", not_reported: "Not reported" };
+const SETTING_STATE: Record<LibrarySetting["state"], string> = { same: "As it should be", differs: "Different", not_reported: "Not reported · state" };
 
 /**
  * The client's library at VStream, step by step: made by the panel, then the two secrets a person takes from VStream to

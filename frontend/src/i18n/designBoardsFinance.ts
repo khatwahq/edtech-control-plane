@@ -3,6 +3,7 @@
  * The key is the English on the screen; a suffix such as " · section" keeps apart two uses of one English word.
  */
 export const FINANCE_LISTS_AR: Record<string, string> = {
+  "Margin · section": "الهامش", // the revenue pages and Profit and loss
   "1 invoice · {days} late": "فاتورة · متأخرة {days}",
   "A contract records what a client agreed to pay. Add one when you convert a lead, or start it here.": "العقد بيسجّل اللي العميل وافق يدفعه. ضيفه لما تحوّل عميل محتمل، أو ابدأه من هنا.",
   "A draft for one client and one closed month.": "مسودة لعميل واحد وشهر واحد مقفول.",
@@ -34,7 +35,7 @@ export const FINANCE_LISTS_AR: Record<string, string> = {
   "Issue · control": "اصدر",
   "Issued · state": "اتصدرت",
   "It has not started yet.": "لسه ما بدأش.",
-  "It is in force, but no signing date was recorded.": "ساري، بس تاريخ التوقيع مش متسجّل.",
+  "It is in force, but no signing date was recorded.": "ساري، بس يوم الإمضا مش متسجّل.",
   "It is linked to no invoice yet.": "لسه مش مربوطة بأي فاتورة.",
   "Keep the link": "سيب الربط",
   "Leave it if you do not know. You can link it later from the payment.": "سيبها لو مش عارف. تقدر تربطها بعدين من الدفعة نفسها.",
@@ -105,7 +106,7 @@ export const FINANCE_LISTS_AR: Record<string, string> = {
   "Sales reported": "المبيعات اللي العملاء بلّغوا بيها",
   "Say which invoice this payment pays.": "قول الدفعة دي بتدفع أنهي فاتورة.",
   "Search by client": "دوّر باسم العميل",
-  "Signed on · section": "اتوقّع في",
+  "Signed on · section": "اتمضى يوم",
   "Some of its invoices are hidden for your role.": "في فواتير بتدفعها مخفية عن دورك.",
   "The payment and the invoice do not change. A wrong link is cancelled with a reason. Saving asks for a code from your authenticator.": "الدفعة والفاتورة مش بيتغيّروا. الربط الغلط بيتلغي بسبب. الحفظ هيطلب كود من تطبيق المصادقة.",
   "The upfront payment is in another currency than the contract.": "المقدّم اتدفع بعملة غير عملة العقد.",

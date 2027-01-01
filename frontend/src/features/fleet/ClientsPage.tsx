@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 
+import { countedAr } from "@/components/crm/countedNoun";
 import { ListHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -143,7 +144,7 @@ function ClientsList() {
 
   const table = (
     <div className={clients.isFetching && !loading ? "opacity-55 transition-opacity" : undefined}>
-      <div className="relative overflow-x-auto"><div role="table" aria-label="Clients" className="min-[640px]:min-w-[660px]">
+      <div className="relative overflow-x-auto"><div role="table" aria-label={tx("Clients")} className="min-[640px]:min-w-[660px]">
         <ClientsTableHead order={order} shown={shown} selectable={selectable} all={allChosen} sort={sortable ? sort : ""} sortable={sortable} label={tx("Sort by")}
           onAll={(on) => setSelection(on ? Object.fromEntries(rows.map((client) => [client.id, true])) : {})}
           onSort={() => setSort(sort === "" ? "asc" : sort === "asc" ? "desc" : "")} />
@@ -184,16 +185,16 @@ function ClientsList() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="max-w-full overflow-x-auto"><StatusTabs label="Client status" value={tabOf(values)} dim={loading}
+          <div className="max-w-full overflow-x-auto"><StatusTabs label={tx("Client status")} value={tabOf(values)} dim={loading}
             tabs={TABS.map((tab) => ({ value: tab.value, name: tx(tab.label), count: counts?.[tab.value] }))}
             onChange={(value) => { const tab = TABS.find((candidate) => candidate.value === value); if (tab) set(tab.filter); }} /></div>
           <FilterMenu values={{ stage, status, support_policy, kind, health, updates_blocked }} search={search} readsHealth={readsHealth}
             onApply={(next) => set(next)} />
           <ColumnsMenu order={order} shown={shown} onOrder={setOrder} onShown={setShown} />
-          <SearchBox className="ms-auto max-sm:w-full" label="Search clients" placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
+          <SearchBox className="ms-auto max-sm:w-full" label={tx("Search clients")} placeholder={tx("Search by name or slug")} value={search} onSearch={(next) => set({ search: next })} />
         </div>
         <BoardSelectionBar count={chosen.length} onClear={() => setSelection({})}>
-          <BulkArchive label={tx(archivedTab ? "Restore" : "Archive")} restore={archivedTab} onDone={() => setSelection({})}
+          <BulkArchive restore={archivedTab} onDone={() => setSelection({})}
             clients={chosen.filter((client) => (client.status === "archived") === archivedTab)} />
         </BoardSelectionBar>
 
@@ -204,7 +205,9 @@ function ClientsList() {
           : clients.currentData && count === 0 ? (
             hasFilters ? (
               <ClientsEmpty icon="search" title={tx("No client matches")}
-                text={`${tx("Nothing matches · rule")} ${terms}. ${tx("Clear the filters to see all · rule")} ${everyone ?? ""} ${tx("clients · rule")}.`}
+                text={`${tx("Nothing matches · rule")} ${terms}. ${everyone && everyone > 2
+                  ? `${tx("Clear the filters to see all · rule")} ${(language === "ar" && countedAr("clients", everyone)) || `${everyone} ${tx("clients · rule")}`}`
+                  : tx("Clear the filters to see every client · rule")}.`}
                 actions={<Button type="button" variant="secondary" onClick={clearAll}>{tx("Clear filters")}</Button>} />
             ) : (
               <ClientsEmpty icon="users" title={tx("No clients yet")}

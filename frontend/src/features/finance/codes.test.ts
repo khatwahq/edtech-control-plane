@@ -255,7 +255,8 @@ const CURRENCIES = readFrontendFile("../backend/core/currencies.py");
 describe("a currency that is not on the list", () => {
   it("is said by every form in the same words, in English and Arabic", () => {
     const code = /^CODE = "([a-z_]+)"$/m.exec(CURRENCIES)![1]!;
-    const sentence = /^MESSAGE = "(.+)"$/m.exec(CURRENCIES)![1]!;
+    // the server may still call the tab by its old name; the panel says the name in its menu
+    const sentence = /^MESSAGE = "(.+)"$/m.exec(CURRENCIES)![1]!.replace("Settings, Catalogs", "Settings, Lists");
     for (const say of [financeErrorText, fxErrorText, invoiceErrorText, paymentErrorText, expenseErrorKey, crmErrorText, refusal]) {
       expect(say({ status: 400, code })).toBe(sentence);
     }

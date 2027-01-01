@@ -263,7 +263,7 @@ export function isDuplicateWarning(error: unknown): boolean {
 }
 
 /** The words of finance's fixed lists (backend finance/models.py), each checked against the backend by codes.test.ts. */
-export const INVOICE_STATUS_TEXT: Record<string, string> = { draft: "Draft", issued: "Issued", overdue: "Overdue", void: "Void" };
+export const INVOICE_STATUS_TEXT: Record<string, string> = { draft: "Draft", issued: "Issued", overdue: "Overdue · state", void: "Void" };
 export const VOID_REASON_TEXT: Record<string, string> = {
   issued_in_error: "Issued in error",
   wrong_client: "Wrong client",
@@ -271,7 +271,7 @@ export const VOID_REASON_TEXT: Record<string, string> = {
   other: "Other",
 };
 export const LINE_KIND_TEXT: Record<string, string> = { base_fee: "Base fee", commission: "Commission", adjustment: "Adjustment", charge: "Service charge", order_credit: "Credit for reversed orders" };
-export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment", refund: "Refund", reversal: "Reversal" };
+export const PAYMENT_KIND_TEXT: Record<string, string> = { payment: "Payment · state", refund: "Refund", reversal: "Reversal" };
 export const PURPOSE_TEXT: Record<PaymentPurpose, string> = { upfront: "Upfront order", revenue_share: "Revenue share", other: "Other" };
 export const SERVICE_TEXT: Record<PaymentService, string> = { lms: "LMS", khatwa_ai: "Khatwa AI", vstream: "VStream" };
 

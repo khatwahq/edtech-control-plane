@@ -1,0 +1,32 @@
+/** Arabic of Settings, Server access: the people who may log in to the servers over SSH. The key is the English on the screen. */
+export const SERVER_ACCESS_AR: Record<string, string> = {
+  "Server access (SSH)": "دخول السيرفرات (SSH)",
+  "For emergencies only. Daily work is done with the panel's buttons.": "ده للطوارئ بس. الشغل اليومي من زراير اللوحة.",
+  "Each server prepared from now on lets these people in. At least one key must be here, or Prepare does not start. A server prepared earlier does not change.":
+    "كل سيرفر هيتجهّز من دلوقتي هيدخّل الناس دي. لازم يبقى فيه مفتاح واحد على الأقل، وإلا التجهيز مش هيبدأ. السيرفرات اللي اتجهّزت قبل كده مبتتغيّرش.",
+  "Could not load the list": "معرفناش نحمّل القايمة",
+  "No one is on the list yet": "لسه مفيش حد في القايمة", "Add at least one person, so that a new server can be prepared.": "ضيف شخص واحد على الأقل، علشان تقدر تجهّز سيرفر جديد.",
+  "People who can log in": "الناس اللي تقدر تدخل", "Key fingerprint": "بصمة المفتاح", "Added": "اتضاف", "Servers it is on": "موجود على", "On no server yet": "مش على أي سيرفر لسه",
+  "{day}, by {person}": "{day}، ضافه {person}",
+  "Add a key": "ضيف مفتاح", "Add a person's key": "ضيف مفتاح شخص", "Add the key": "ضيف المفتاح", "The person's public key goes on every server prepared from now on.": "المفتاح العام للشخص بيتحط على كل سيرفر هيتجهّز من دلوقتي.",
+  "Whose key is it?": "المفتاح بتاع مين؟", "Write the person's name.": "اكتب اسم الشخص.", "The public key": "المفتاح العام", "Paste the key.": "الزق المفتاح.",
+  "One line that starts with ssh-ed25519. The person makes it on their own computer and sends you only the file that ends in .pub.": "سطر واحد أوله ssh-ed25519. الشخص بيعمله على جهازه، وبيبعتلك الملف اللي آخره pub. بس.",
+  "Saving asks for a code from your authenticator, and tells every Owner.": "الحفظ بيطلب كود من تطبيق المصادقة، وبيبلّغ كل المُلّاك.",
+  "{name} is on the list.": "{name} بقى في القايمة.",
+  "Remove · section": "شيل", "Remove the key": "شيل المفتاح", "Remove the key of {name}?": "تشيل مفتاح {name}؟", "{name}'s key is off the list.": "مفتاح {name} اتشال من القايمة.",
+  "Servers prepared from now on will not have it. But it STAYS on these servers until someone deletes it there by hand: {servers}.": "السيرفرات اللي هتتجهّز من دلوقتي مش هيبقى عليها. بس هيفضل على السيرفرات دي لحد ما حد يمسحه منها بإيده: {servers}.",
+  "Servers prepared from now on will not have it. It is on no server.": "السيرفرات اللي هتتجهّز من دلوقتي مش هيبقى عليها. وهو مش على أي سيرفر.",
+  "Removed, but still on a server": "اتشال من القايمة، بس لسه على سيرفر",
+  "These people can still log in to the servers below. The panel cannot take a key off a running server yet: a technical person deletes it there by hand.": "الناس دي لسه تقدر تدخل السيرفرات اللي تحت. اللوحة لسه متقدرش تشيل مفتاح من سيرفر شغّال: حد تقني بيمسحه من هناك بإيده.",
+  "Removed on {day} by {person}": "اتشال يوم {day}، شاله {person}", "Still on:": "لسه على:",
+  // keyText.ts
+  "This is the PRIVATE key. Delete it from here and never send it to anyone: paste the file that ends in .pub.": "ده المفتاح الخاص (السرّي). امسحه من هنا ومتبعتوش لحد أبداً: الزق الملف اللي آخره pub.",
+  "This is not a public key. It is one line that starts with ssh-ed25519.": "ده مش مفتاح عام. المفتاح العام سطر واحد أوله ssh-ed25519.",
+  "The servers do not accept this kind of key. Ask for a new one of the kind ssh-ed25519.": "السيرفرات مبتقبلش النوع ده. اطلب مفتاح جديد نوعه ssh-ed25519.",
+  "This key is too short. Ask for a new one of the kind ssh-ed25519.": "المفتاح ده ضعيف. اطلب مفتاح جديد نوعه ssh-ed25519.",
+  "This is one of the panel's own keys, not a person's.": "ده مفتاح من مفاتيح اللوحة نفسها، مش بتاع شخص.",
+  "This is the company recovery key. It must not be a login key.": "ده مفتاح طوارئ الشركة. مينفعش يبقى مفتاح دخول.",
+  "This key is already on the list.": "المفتاح ده موجود في القايمة فعلاً.",
+  "Someone removed this key already.": "حد شال المفتاح ده خلاص.", "Your role may not change this list.": "دورك مش مسموح له يغيّر القايمة دي.",
+  "It needs your code. Try again.": "محتاج الكود بتاعك. جرّب تاني.", "That did not work. Try again.": "منفعش. جرّب تاني.",
+};

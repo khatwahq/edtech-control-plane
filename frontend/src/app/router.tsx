@@ -4,13 +4,14 @@ import {
   aiReaders, alertPageReaders, auditReaders, brandEditors, onboardReaders, businessReaders, clientFinanceReaders, clientReaders, crmReaders, deployReaders, expenseReaders, financeReaders, listReaders, paymentReaders, packageManagers, serverListManagers,
   pipelineReaders,
   releaseReaders, revenueReaders,
-  roleReaders, serverReaders, staffReaders,
+  roleReaders, serverAccessKeepers, serverReaders, staffReaders,
 } from "@/components/layout/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { AccountPage } from "@/features/account/AccountPage";
 import { AlertsPage } from "@/features/alerts/AlertsPage";
 import { InboxPage } from "@/features/inbox/InboxPage";
 import { AuditPage } from "@/features/audit/AuditPage";
+import { ServerAccessPage } from "@/features/server-access/ServerAccessPage";
 import { BusinessPage, ClientBusinessPage } from "@/features/business/BusinessPage";
 import { EnrolPage } from "@/features/auth/EnrolPage";
 import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
@@ -19,7 +20,9 @@ import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
 import { RequirePermission } from "@/features/auth/RequirePermission";
 import { LegacyCrmRedirect } from "@/features/crm/LegacyCrmRedirect";
+import { CrmActivityPage } from "@/features/crm/CrmActivityPage";
 import { FollowUpsPage } from "@/features/crm/FollowUpsPage";
+import { SalesTodayPage } from "@/features/crm/SalesTodayPage";
 import { PipelineSettingsPage } from "@/features/crm/PipelineSettingsPage";
 import { ProspectPage } from "@/features/crm/ProspectPage";
 import { ProspectsPage } from "@/features/crm/ProspectsPage";
@@ -114,6 +117,8 @@ export const routes: RouteObject[] = [
               { path: "crm/leads", element: <RequirePermission anyOf={crmReaders}><ProspectsPage /></RequirePermission> },
               { path: "crm/leads/:id", element: <RequirePermission anyOf={crmReaders}><ProspectPage /></RequirePermission> },
               { path: "crm/follow-ups", element: <RequirePermission anyOf={crmReaders}><FollowUpsPage /></RequirePermission> },
+              { path: "crm/today", element: <RequirePermission anyOf={crmReaders}><SalesTodayPage /></RequirePermission> },
+              { path: "crm/activity", element: <RequirePermission anyOf={crmReaders}><CrmActivityPage /></RequirePermission> },
               // the old "Prospects" paths (before the rename to Leads): old links and bookmarks still land
               { path: "crm", element: <LegacyCrmRedirect /> },
               { path: "crm/:id", element: <LegacyCrmRedirect /> },
@@ -155,6 +160,8 @@ export const routes: RouteObject[] = [
               // the CRM's pipeline: read by CRM readers, edited with pipeline.configure only
               { path: "pipeline", element: <RequirePermission anyOf={pipelineReaders}><PipelineSettingsPage /></RequirePermission> },
               { path: "finance/expense-categories", element: <RequirePermission anyOf={expenseReaders}><ExpenseCategoriesPage /></RequirePermission> },
+              // the SSH keys of the people who can log in to the servers: under Team
+              { path: "server-access", element: <RequirePermission anyOf={serverAccessKeepers}><ServerAccessPage /></RequirePermission> },
               // the audit log: the last tab of Settings
               { path: "audit", element: <RequirePermission anyOf={auditReaders}><AuditPage /></RequirePermission> },
               { path: "*", element: <NotFoundPage /> },

@@ -47,7 +47,7 @@ export function categoryName(category: Pick<ExpenseCategory, "name" | "name_ar">
   return language === "ar" && category.name_ar ? category.name_ar : category.name;
 }
 
-export const BILLING_TEXT: Record<Billing, string> = { subscription: "Subscription", prepaid: "Prepaid wallet", postpaid: "Postpaid card", yearly: "Yearly" };
+export const BILLING_TEXT: Record<Billing, string> = { subscription: "Subscription · control", prepaid: "Prepaid wallet", postpaid: "Postpaid card", yearly: "Yearly" };
 
 /** A day of the month as the board writes it: "5th"; in Arabic "يوم 5". */
 export function dayOfMonth(day: number, language: "en" | "ar"): string {

@@ -50,7 +50,9 @@ function FilterSelect({ label, value, onChange, options }: { label: string; valu
   return (
     <Select dir={dir} value={value} onValueChange={onChange}>
       <SelectTrigger aria-label={label} className="h-8 rounded-md border-line-panel bg-surface px-2.5 py-0 text-[13.5px] ar:text-[14px] text-t1 shadow-none [&>svg]:hidden">
-        <SelectValue>{`${label}: ${chosen ? chosen.label : tx("all")}`}</SelectValue>
+        <SelectValue dir={dir}>
+          <span className="flex min-w-0 gap-1"><span className="shrink-0">{label}:</span>{" "}<span dir="auto" className="min-w-0 truncate">{chosen ? chosen.label : tx("all")}</span></span>
+        </SelectValue>
         <span className="ms-auto inline-flex"><ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-3.5 text-t3" /></span>
       </SelectTrigger>
       <SelectContent>

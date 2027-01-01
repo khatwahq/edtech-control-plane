@@ -316,7 +316,7 @@ describe("The client's video library: how a request ended", () => {
 
   it.each([
     ["en", /VStream refused the panel's account .* cannot help until the account is fixed on the panel's server\.$/, /press connect/i],
-    ["ar", /رفض حساب البانل .* قبل ما الحساب يتصلّح على سيرفر البانل\.$/, /دوس «/],
+    ["ar", /رفض حساب اللوحة .* قبل ما الحساب يتصلّح على سيرفر اللوحة\.$/, /دوس «/],
   ] as const)("(%s) a refused account is not answered by connecting again", async (language, text, advice) => {
     open(serve([{ ...LINKED, job: job({ action: "connect", state: "failed", failure_code: "test_refused", test_sent: false }) }]), MANAGE, language);
     const box = await card(ENDS[language].title);
@@ -326,9 +326,9 @@ describe("The client's video library: how a request ended", () => {
 
   it.each([
     ["en", "library_of_another", /linked to another client in the panel\. No second one was made/],
-    ["ar", "library_of_another", /مربوطة بعميل تاني في البانل\. معملناش واحدة تانية/],
+    ["ar", "library_of_another", /مربوطة بعميل تاني في اللوحة\. معملناش واحدة تانية/],
     ["en", "created_not_linked", /belongs to another client in the panel/],
-    ["ar", "created_not_linked", /مربوطة بعميل تاني في البانل/],
+    ["ar", "created_not_linked", /مربوطة بعميل تاني في اللوحة/],
   ] as const)("(%s) %s: another client's library is not offered, and its settings are not told as this client's", async (language, failure_code, text) => {
     open(serve([{ ...NONE, job: job({ state: "failed", failure_code, library_id: null, settings: GUARDED }) }]), MANAGE, language);
     const box = await card(ENDS[language].title);

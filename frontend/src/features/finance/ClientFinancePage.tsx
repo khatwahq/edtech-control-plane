@@ -63,7 +63,7 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
         <Table aria-label={tx("Versions of contract {number}", { number: contract.number })}>
           <TableHeader>
             <TableRow>
-              <TableHead>{tx("Version")}</TableHead><TableHead>{tx("From")}</TableHead><TableHead>{tx("Until")}</TableHead><TableHead>{tx("Plan")}</TableHead>
+              <TableHead>{tx("Version · section")}</TableHead><TableHead>{tx("From")}</TableHead><TableHead>{tx("Until")}</TableHead><TableHead>{tx("Plan")}</TableHead>
               <TableHead>{tx("Base fee")}</TableHead><TableHead>{tx("Commission")}</TableHead><TableHead>{tx("Signed on")}</TableHead>
             </TableRow>
           </TableHeader>
@@ -77,7 +77,7 @@ function ContractCard({ contract, canManage, today }: { contract: Contract; canM
                 <TableCell className="whitespace-nowrap"><Day value={version.starts_on} /></TableCell>
                 <TableCell className="whitespace-nowrap">{version.ends_on ? <Day value={version.ends_on} /> : tx("open-ended")}</TableCell>
                 <TableCell>{version.plan}</TableCell>
-                <TableCell className="whitespace-nowrap tabular-nums">{version.base_fee_minor === null ? tx("None") : money(version.base_fee_minor, version.currency)}</TableCell>
+                <TableCell className="whitespace-nowrap tabular-nums">{version.base_fee_minor === null ? tx("None · state") : money(version.base_fee_minor, version.currency)}</TableCell>
                 <TableCell>
                   {hidden && version.commission_terms
                     ? `${tx(MODEL_TEXT[version.commission_terms.model] ?? version.commission_terms.model)} · ${tx("commission: hidden")}`

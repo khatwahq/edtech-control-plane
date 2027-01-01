@@ -254,7 +254,7 @@ describe("Expenses: reversal", () => {
 });
 
 describe("Expenses: add", () => {
-  it("keeps the currency an amount was typed in when the company's list arrives late with another default", async () => {
+  it("shows no currency before the company's list arrives, then its default", async () => {
     const user = userEvent.setup();
     let arrive = () => {};
     const late = new Promise<void>((resolve) => { arrive = resolve; });
@@ -267,9 +267,10 @@ describe("Expenses: add", () => {
     await user.click(await screen.findByRole("button", { name: "Add expense" }));
     const sheet = within(await screen.findByRole("dialog", { name: "Add expense" }));
     await user.type(sheet.getByLabelText(/^Amount/), "100");
+    expect(sheet.getByRole("combobox", { name: "Currency" })).toHaveTextContent("Loading");
     arrive();
     await waitFor(() => expect(catalogsApi.endpoints.getCurrencies.select()(store.getState()).isSuccess).toBe(true));
-    expect(sheet.getByRole("combobox", { name: "Currency" })).toHaveTextContent("EGP");
+    expect(sheet.getByRole("combobox", { name: "Currency" })).toHaveTextContent("SAR");
   });
 
   it("records an expense through the vendor's defaults, with a step-up", async () => {

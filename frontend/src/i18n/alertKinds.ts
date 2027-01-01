@@ -37,10 +37,10 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "features.mac_key_expiring": { en: "Old signing key is expiring on a server", ar: "مفتاح التوقيع القديم قرب ينتهي على سيرفر" },
   "clients.golive_partial": { en: "Some servers are Live, the client is not", ar: "فيه سيرفرات بقت لايف والعميل لسه لأ" },
   "clients.suspension_pending": { en: "Suspension change is not finished", ar: "تغيير إيقاف العميل لسه مخلصش" },
-  "release.client_rebuild_pending": { en: "Client rebuild is waiting for an Owner", ar: "نسخة العميل المعاد بناؤها مستنية موافقة Owner" },
+  "release.client_rebuild_pending": { en: "Client rebuild is waiting for an Owner", ar: "نسخة العميل المعاد بناؤها مستنية موافقة مالك" },
   // the panel itself
   "panel.update_failed": { en: "Panel update did not finish", ar: "تحديث اللوحة مخلصش" },
-  "panel.update_without_second_person": { en: "Panel update without a second Owner", ar: "تحديث اللوحة من غير Owner تاني" },
+  "panel.update_without_second_person": { en: "Panel update without a second Owner", ar: "تحديث اللوحة من غير مالك تاني" },
   "notifications.channel_failing": { en: "Alert messages are not going out", ar: "رسائل التنبيهات مش بتوصل" },
   // money
   "finance.invoice_overdue": { en: "Invoice is overdue", ar: "فاتورة متأخرة" },

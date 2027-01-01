@@ -512,6 +512,12 @@ export const invoiceApi = api.injectEndpoints({
       providesTags: ["Payments"],
       extraOptions: { silent: true },
     }),
+    /** Every currency the client already deals in (backend finance/payment_views.py), for whoever reads or records its payments: codes only. */
+    getClientCurrencies: build.query<{ currencies: string[] }, string>({
+      query: (clientId) => `finance/clients/${encodeURIComponent(clientId)}/currencies/`,
+      providesTags: ["Contracts", "Invoices", "Payments"],
+      extraOptions: { silent: true },
+    }),
     recordPayment: build.mutation<Payment, { clientId: string } & PaymentInput>({
       query: ({ clientId, ...body }) => ({ url: `finance/clients/${encodeURIComponent(clientId)}/payments/`, method: "POST", body }),
       extraOptions: { silent: true },
@@ -614,7 +620,7 @@ export const { useGetHubMoneyQuery } = hubMoneyApi;
 
 export const {
   useGetInvoicesQuery, useGetInvoiceQuery, useIssueInvoiceMutation, useRebuildInvoiceMutation, useVoidInvoiceMutation, useCloseCorrectionMutation, useCreditInvoiceMutation, useGetOpenCorrectionsQuery,
-  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useRecordPaymentMutation, useAddPaymentReceiptMutation, useWithdrawPaymentReceiptMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
+  useAdjustInvoiceMutation, useGetInvoiceRecipientsQuery, useSendInvoiceMutation, useGetClientPaymentsQuery, useGetClientCurrenciesQuery, useRecordPaymentMutation, useAddPaymentReceiptMutation, useWithdrawPaymentReceiptMutation, useReversePaymentMutation, useTagPaymentPurposeMutation, useTagPaymentServiceMutation,
 } = invoiceApi;
 
 /**
@@ -768,7 +774,7 @@ export const revenueApi = api.injectEndpoints({
       providesTags: ["FxRates"],
       extraOptions: { silent: true },
     }),
-    getFxRates: build.query<{ results: FxRate[]; more: boolean }, void>({
+    getFxRates: build.query<{ results: FxRate[]; more: boolean; /** What the money in the books is in, hidden or not: a rate may be for it. Absent from an older server. */ currencies_in_use?: string[] }, void>({
       query: () => "finance/fx-rates/",
       providesTags: ["FxRates"],
       extraOptions: { silent: true },

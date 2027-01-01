@@ -16,7 +16,7 @@ export const CLIENT_SHEET_AR: Record<string, string> = {
   "Its servers stay assigned; no server can be newly assigned to it while it is archived.": "سيرفراته بتفضل مربوطة بيه، ومفيش سيرفر جديد يتربط بيه وهو مؤرشف.",
   "Enforced by the deploy engine: a client that may not receive updates gets no deployment.": "ده بيتطبّق وقت النشر: العميل اللي مالوش تحديثات مبيتنشرش عليه.",
   "This client is live: its servers cannot be unassigned, decommissioned or archived until the client is suspended or archived.": "العميل ده شغّال: سيرفراته مينفعش تتشال منه ولا تخرج من الخدمة ولا تتأرشف غير لما العميل يتوقف أو يتأرشف.",
-  "Could not load this client's deployments": "معرفناش نحمّل سجل نشر العميل ده",
+  "Could not load this client's deployments": "معرفناش نحمّل عمليات نشر العميل ده",
   "From {day}, with no end date": "من {day}، من غير تاريخ نهاية",
   "Until {day}, with no start date": "لحد {day}، من غير تاريخ بداية",
   // the release it runs, and a client's pin
@@ -24,9 +24,9 @@ export const CLIENT_SHEET_AR: Record<string, string> = {
   "The release this client is held at. Recorded only: nothing deploys or enforces it yet.": "الإصدار اللي العميل ده ثابت عليه. تسجيل بس: مفيش حاجة بتنشره أو بتفرضه لسه.", "No pin.": "مش متثبّت على إصدار.", "Pin to a release": "ثبّته على إصدار", "Pin": "ثبّت", "Release pinned.": "الإصدار اتثبّت.",
   "Only releases that are neither withdrawn nor under an integrity alert.": "الإصدارات اللي متسحبتش ومفيش عليها إنذار سلامة بس.", "{tag} (pre-release)": "{tag} (تجريبي)", "{tag} (integrity alert)": "{tag} (عليه إنذار سلامة)", "{tag} (withdrawn)": "{tag} (مسحوب)",
   "Clear pin": "شيل التثبيت", "Clear the pin of {name}?": "تشيل تثبيت {name}؟", "Pin cleared.": "التثبيت اتشال.", "The client is no longer held at {tag}.": "العميل مش هيفضل ثابت على {tag}.",
-  "Installed release": "الإصدار اللي شغّال", "Installed release recorded.": "الإصدار اتسجّل.", "recorded {time}": "اتسجّل {time}", "Not recorded.": "مش متسجّل.", "Record the installed release": "سجّل الإصدار اللي شغّال",
-  "A manual record of what runs on this server. The panel does not check the server; it records what you enter, even a bad release, so the record matches reality.": "تسجيل بالإيد للي شغّال على السيرفر ده. البانل مش بيفحص السيرفر، هو بيسجّل اللي تكتبه حتى لو إصدار فيه مشكلة، عشان التسجيل يطابق الواقع.",
-  "Clear record": "امسح التسجيل", "Clear the installed release of {name}?": "تمسح تسجيل الإصدار اللي على {name}؟", "Record cleared.": "التسجيل اتمسح.", "The panel will no longer say {tag} runs here.": "البانل مش هيقول تاني إن {tag} شغّال هنا.",
+  "Installed release": "الإصدار المتسطّب", "Installed release recorded.": "الإصدار اتسجّل.", "recorded {time}": "اتسجّل {time}", "Not recorded.": "مش متسجّل.", "Record the installed release": "سجّل الإصدار اللي شغّال",
+  "A manual record of what runs on this server. The panel does not check the server; it records what you enter, even a bad release, so the record matches reality.": "تسجيل بالإيد للي شغّال على السيرفر ده. اللوحة مش بتفحص السيرفر، هي بتسجّل اللي تكتبه حتى لو إصدار فيه مشكلة، عشان التسجيل يطابق الواقع.",
+  "Clear record": "امسح التسجيل", "Clear the installed release of {name}?": "تمسح تسجيل الإصدار اللي على {name}؟", "Record cleared.": "التسجيل اتمسح.", "The panel will no longer say {tag} runs here.": "اللوحة مش هتقول تاني إن {tag} شغّال هنا.",
   "This release is withdrawn, so it cannot be pinned. Choose another release.": "الإصدار ده مسحوب فمينفعش نثبّت عليه. اختار إصدار تاني.", "This release's tag moved to a different commit after it was first recorded, so it cannot be pinned.": "الإصدار ده اتغيّر الـ commit بتاعه بعد ما اتسجّل، فمينفعش نثبّت عليه.", "That release does not exist, or you cannot see releases.": "الإصدار ده مش موجود، أو مش مسموح لك تشوف الإصدارات.",
   // the client's page
   "Support and contract": "الدعم والعقد", "Edit the client": "عدّل العميل", "More actions": "إجراءات تانية",

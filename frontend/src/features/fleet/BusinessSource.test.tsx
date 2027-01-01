@@ -59,8 +59,7 @@ describe("The server's business source", () => {
   it("servers.manage makes another server the source, on the client's version", async () => {
     const user = userEvent.setup();
     const posted: unknown[] = [];
-    const { fetch } = renderApp("/servers", meWith("servers.manage"), serve(SERVER, posted));
-    await user.click(await screen.findByRole("button", { name: "web-1" }));
+    const { fetch } = renderApp("/servers?server=s1", meWith("servers.manage"), serve(SERVER, posted));
     const sheet = within(await screen.findByRole("dialog", { name: "web-1" }));
     expect(await sheet.findByText("Not counted from this server")).toBeVisible();
     await user.click(sheet.getByRole("button", { name: "Count from this server" }));
@@ -71,9 +70,7 @@ describe("The server's business source", () => {
   });
 
   it("a reader sees whether it counts, with nothing to change", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view"), serve({ ...SERVER, business_source: true }));
-    await user.click(await screen.findByRole("button", { name: "web-1" }));
+    renderApp("/servers?server=s1", meWith("servers.view"), serve({ ...SERVER, business_source: true }));
     const sheet = within(await screen.findByRole("dialog", { name: "web-1" }));
     expect(await sheet.findByText("Counted from this server")).toBeVisible();
     expect(sheet.queryByRole("button", { name: "Count from this server" })).toBeNull();

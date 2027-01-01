@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { BOARD_AR } from "@/i18n/designBoards";
 import { apiError, meWith, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
@@ -198,6 +199,22 @@ describe("Settings, Catalogs", () => {
     await user.click(await screen.findByRole("option", { name: /Turkish Lira \(TRY\)/ }));
     await user.click(sheet.getByRole("button", { name: "Save the currency" }));
     await waitFor(() => expect(bodies).toEqual([{ name: "TRY", is_active: true, is_default: false }]));
+  });
+
+  it.each(["en", "ar"] as const)("does not offer to hide the currency of the panel's own totals, only the others (%s)", async (language) => {
+    const user = userEvent.setup();
+    const words = language === "ar" ? { edit: BOARD_AR["Edit · section"]!, why: BOARD_AR["The panel's own totals are in this currency."]! } : { edit: "Edit", why: "The panel's own totals are in this currency." };
+    renderApp("/catalogs?list=currencies", { ...OWNER, language }, serve(undefined, { ...CATALOGS, currencies: [entry("e", "EGP", { is_default: true, servers: null }), entry("u", "USD", { servers: null })] }));
+    for (const [code, hides] of [["EGP", false], ["USD", true]] as const) {
+      const line = await screen.findByRole("row", { name: new RegExp(code) });
+      await user.click(within(line).getByRole("button"));
+      await user.click(await screen.findByRole("menuitem", { name: words.edit }));
+      const sheet = within(await screen.findByRole("dialog"));
+      expect(sheet.queryAllByRole("checkbox")).toHaveLength(hides ? 2 : 1);
+      expect(Boolean(sheet.queryByText(words.why))).toBe(!hides);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
   });
 
   it("a money form offers the shown currencies and starts on the default; the record's own stays, hidden or not", async () => {

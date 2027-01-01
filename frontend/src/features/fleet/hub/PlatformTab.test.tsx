@@ -69,16 +69,71 @@ describe("Platform tab: certificate and last deploy", () => {
     expect(screen.queryAllByText("Production · not created yet")).toHaveLength(stage === "live" ? 0 : 1);
   });
 
-  it.each([["en", "Health", "Status"], ["ar", "الصحة", "الحالة"]] as const)("in %s the servers' health and status columns have two names", async (language, health, status) => {
+  it.each([["en", "Health", "Status"], ["ar", "الصحة", "التجهيز"]] as const)("in %s the servers' health and status columns have two names", async (language, health, status) => {
     renderApp("/clients/c1?tab=platform", { ...meWith(...ME), language }, serve());
     expect(await screen.findByText("client-a-1")).toBeVisible();
-    const heads = within(screen.getByText(health).parentElement!); // the servers' heading row
+    const heads = within(screen.getAllByText(health)[0]!.parentElement!); // the servers' heading row; a phone's cards carry the names again
     expect(heads.getAllByText(status)).toHaveLength(1);
   });
 
   it("a client with no server says No server yet", async () => {
     renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers: [] }));
     await waitFor(() => expect(screen.getAllByText("No server yet")).toHaveLength(2));
+  });
+
+  it("with two servers neither is given the stage's environment", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers: [SERVER, { ...SERVER, id: "s2", label: "client-a-2" }] }));
+    await screen.findByText("client-a-2");
+    const card = within(screen.getByRole("heading", { name: "Servers", level: 2 }).closest("section")!);
+    expect(card.queryByText("Staging")).toBeNull();
+  });
+
+  it.each([[1, "10.0.0.1"], [2, "—"]])("with %i UAT server(s) the staging address is %s: never the first of two", async (count, text) => {
+    const servers = [1, 2].slice(0, count).map((n) => ({ ...SERVER, id: `s${n}`, label: `client-a-${n}`, address: `10.0.0.${n}` }));
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ servers }));
+    await screen.findByText(`client-a-${count}`);
+    expect(row("Staging address").lastElementChild).toHaveTextContent(text);
+    expect(row("Staging address")).not.toHaveTextContent(count === 2 ? "10.0.0." : "—");
+  });
+
+  it.each([["en", 63, "Showing 50 of this client's 63 servers."], ["ar", 63, "ظاهر 50 من 63 سيرفر للعميل ده."], ["en", 50, null]] as const)("says how many servers are left out of a long list (%s, %i)", async (language, count, text) => {
+    const servers = Array.from({ length: 50 }, (_, n) => ({ ...SERVER, id: `s${n}`, label: `client-a-${n}` }));
+    const rest = serve();
+    renderApp("/clients/c1?tab=platform", { ...meWith(...ME), language }, (request, url) => url.pathname === "/api/servers/" ? Response.json({ ...page(servers), count }) : rest(request, url));
+    await screen.findByText("client-a-49");
+    const plain = document.body.textContent!.replace(/[\u2068\u2069]/g, "");
+    if (text) expect(plain).toContain(text);
+    else expect(plain).not.toContain("of this client's");
+  });
+
+  it("lists only this client's servers, as the API filters them", async () => {
+    // answers as backend fleet/views.py does: every server, unless the request names a client
+    const every = [SERVER, { ...SERVER, id: "s9", label: "client-b-1", client: "c2", client_name: "Client B" }];
+    const rest = serve();
+    const { fetch } = renderApp("/clients/c1?tab=platform", meWith(...ME), (request, url) => url.pathname === "/api/servers/"
+      ? Response.json(page(every.filter((server) => !url.searchParams.get("client") || server.client === url.searchParams.get("client")))) : rest(request, url));
+    expect(await screen.findByText("client-a-1")).toBeVisible();
+    expect(screen.queryByText("client-b-1")).toBeNull();
+    const asked = fetch.mock.calls.map(([input]) => new URL(input instanceof Request ? input.url : String(input), "http://x")).filter((url) => url.pathname === "/api/servers/" && url.searchParams.get("page_size") === "50");
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.map((url) => url.searchParams.get("client"))).toEqual(asked.map(() => "c1"));
+  });
+
+  it("a live client's only server is Production: nothing says that production is not created", async () => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ stage: "live" }));
+    expect(await screen.findByText("client-a-1")).toBeVisible();
+    expect(screen.getByText("Production")).toBeVisible();
+    expect(screen.queryByText(/not created yet/)).toBeNull();
+  });
+
+  it("in Arabic has no English environment or Deploy, and one heading for each column", async () => {
+    renderApp("/clients/c1?tab=platform", { ...meWith(...ME), language: "ar" }, serve());
+    expect(await screen.findByText("تجربة")).toBeVisible();
+    expect(await screen.findByRole("button", { name: "انشر" })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/Production|Staging|Deploy/);
+    const headings = [...(await screen.findByText("السيرفر", { selector: "div" })).parentElement!.children].map((item) => item.textContent).filter(Boolean);
+    expect(new Set(headings).size).toBe(headings.length);
+    expect(headings).toHaveLength(6);
   });
 
   it("a recorded release that did not load is said so, never No deploy yet", async () => {

@@ -146,7 +146,7 @@ export function VendorsPage() {
       ) : (
         <div className={cn("overflow-x-auto rounded-xl border border-line px-1.5 pt-1.5", vendors.isError && "opacity-55")} style={amountColumn([...inPounds.values()])}><div className={TABLE}>
           <div role="row" className={cn(COLS, PHONE, "border-b border-line px-3.5 py-2.5 text-[12px] font-medium text-t3")}>
-            <span>{tx("Name")}</span><span className={WIDE}>{tx("What it is for")}</span><span>{tx("Billing")}</span><span className={CARD}>{tx("Due day")}</span><span className={CARD}>{tx("Currency")}</span><span className={CARD}>{tx("Card")}</span><span className={CARD}>{tx("Owner · section")}</span>
+            <span>{tx("Name")}</span><span className={WIDE}>{tx("What it is for · section")}</span><span>{tx("Billing")}</span><span className={CARD}>{tx("Due day")}</span><span className={CARD}>{tx("Currency")}</span><span className={CARD}>{tx("Card")}</span><span className={CARD}>{tx("Owner · section")}</span>
             <Button variant="bare" size="bare" aria-pressed={latestFirst} onClick={() => setLatestFirst(!latestFirst)} className="justify-start gap-1 text-[12px] font-semibold text-t2">{tx("Next due")}<ArrowUpDown aria-hidden="true" strokeWidth={1.75} className="size-3" /></Button><span>{tx("This month")}</span><span />
           </div>
           <div className="flex flex-col gap-0.5 pt-1">

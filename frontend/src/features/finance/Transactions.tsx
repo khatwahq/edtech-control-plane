@@ -18,7 +18,7 @@ const KIND_TEXT: Record<Kind, string> = {
   invoice: "Invoice issued",
   void: "Invoice voided",
   credit_note: "Credit note",
-  payment: "Payment",
+  payment: "Payment · state",
   refund: "Refund",
   reversal: "Reversal",
 };
@@ -122,7 +122,7 @@ export function TransactionsTab({ clientId, readsInvoices, readsPayments }: { cl
           <TableHeader>
             <TableRow>
               <TableHead>{tx("Date")}</TableHead><TableHead>{tx("Kind")}</TableHead><TableHead>{tx("Reference")}</TableHead>
-              <TableHead>{tx("Amount")}</TableHead><TableHead><span className="sr-only">{tx("Open")}</span></TableHead>
+              <TableHead>{tx("Amount")}</TableHead><TableHead><span className="sr-only">{tx("Open · control")}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

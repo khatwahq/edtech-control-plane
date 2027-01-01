@@ -1,7 +1,7 @@
-import { useGetCurrenciesQuery } from "./catalogsApi";
+import { useT } from "@/i18n";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
-/** Offered until the list is read, and by a server that does not keep it yet. */
-const COMPANY = ["EGP", "USD", "EUR", "SAR", "AED", "GBP"];
+import { useGetCurrenciesQuery } from "./catalogsApi";
 
 const WORDS: Record<string, string> = { EGP: "جنيه مصري", USD: "دولار", EUR: "يورو", SAR: "ريال سعودي", AED: "درهم إماراتي", GBP: "جنيه إسترليني" };
 const NAMES = { ar: new Intl.DisplayNames("ar", { type: "currency" }), en: new Intl.DisplayNames("en", { type: "currency" }) };
@@ -26,17 +26,41 @@ const ADDABLE = (
 /** What Settings can still add: every accepted currency that is not in the list, hidden ones included. */
 export const addableCurrencies = (listed: string[]) => ADDABLE.filter((code) => !listed.includes(code));
 
+type Code = string | null | undefined;
+
+export interface CurrencyChoices {
+  options: { value: string; label: string }[];
+  /** The code itself when it is among the options, else "": what a form may start on. */
+  offered: (code: Code) => string;
+  /** What a new record starts on: the list's default, or its only currency; "" until the list is read, and when it has none. */
+  preselect: string;
+  loading: boolean;
+  /** Set when the list could not be read: a form says so and offers `retry`. */
+  error: unknown;
+  retry: () => void;
+}
+
 /**
- * The company's one list of currencies (Settings, Catalogs), for every form that offers one: the shown ones, and the
- * record's own even when it is hidden or not in the list. `preselect` is for a new record only, and may change when the
- * list arrives: a form keeps the one it showed as soon as an amount is typed.
+ * The company's one list of currencies (Settings, Lists), for every form that offers one: the shown ones, then the
+ * record's `own` that the list hides or no longer has, marked so. The list is never guessed: while it is not read, only
+ * `own` is offered. A form keeps the currency it showed as soon as an amount is typed: the default may change after that.
  */
-export function useCurrencies(...recorded: (string | null | undefined)[]): { codes: string[]; preselect: string } {
-  const listed = useGetCurrenciesQuery().currentData;
-  const shown = listed?.filter((entry) => entry.is_active);
-  const codes = shown?.length ? shown.map((entry) => entry.name) : COMPANY;
+export function useCurrencies(...own: Code[]): CurrencyChoices {
+  const { language } = useT();
+  const tx = useBoardText();
+  const { currentData: listed, error, refetch } = useGetCurrenciesQuery();
+  const active = listed?.filter((entry) => entry.is_active) ?? [];
+  const codes = active.map((entry) => entry.name);
+  const others = [...new Set(own)].filter((code): code is string => !!code && !codes.includes(code));
   return {
-    codes: [...new Set([...codes, ...recorded.filter((code): code is string => !!code)])],
-    preselect: shown?.find((entry) => entry.is_default)?.name ?? codes[0]!,
+    options: [
+      ...codes.map((code) => ({ value: code, label: currencyLabel(code, language) })),
+      ...others.map((code) => ({ value: code, label: listed ? `${currencyLabel(code, language)} · ${tx("Hidden · state")}` : currencyLabel(code, language) })),
+    ],
+    offered: (code) => (code && [...codes, ...others].includes(code) ? code : ""),
+    preselect: active.find((entry) => entry.is_default)?.name ?? (codes.length === 1 ? codes[0]! : ""),
+    loading: !listed && !error,
+    error: listed ? undefined : error,
+    retry: () => void refetch(),
   };
 }

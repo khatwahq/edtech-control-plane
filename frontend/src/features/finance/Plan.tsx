@@ -53,17 +53,17 @@ function VersionCard({ version, hidden, defaultDays }: { version: PlanVersion; h
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <dl className="divide-y divide-line text-sm">
-          <Fact label={tx("Period")}>
+          <Fact label={tx("Period · section")}>
             <Day value={version.starts_on} /> – {version.ends_on ? <Day value={version.ends_on} /> : tx("open-ended")}
           </Fact>
           <Fact label={tx("Currency")}>{version.currency}</Fact>
-          <Fact label={tx("Billing")}>{tx(BILLING_PERIOD_TEXT[version.billing_period] ?? version.billing_period)}</Fact>
+          <Fact label={tx("Billing · section")}>{tx(BILLING_PERIOD_TEXT[version.billing_period] ?? version.billing_period)}</Fact>
           <Fact label={tx("Payment terms")}>
             {version.payment_terms_days === null
               ? tx("{n} days (the Settings' default)", { n: defaultDays })
-              : tx("{n} days", { n: version.payment_terms_days })}
+              : tx("{n} days · state", { n: version.payment_terms_days })}
           </Fact>
-          <Fact label={tx("Base fee")}>{version.base_fee_minor === null ? tx("None") : money(version.base_fee_minor, version.currency)}</Fact>
+          <Fact label={tx("Base fee")}>{version.base_fee_minor === null ? tx("None · state") : money(version.base_fee_minor, version.currency)}</Fact>
           <Fact label={tx("Signed on")}>{version.signed_on ? <Day value={version.signed_on} /> : tx("Not recorded")}</Fact>
         </dl>
         <div className="rounded-lg border border-line p-4">

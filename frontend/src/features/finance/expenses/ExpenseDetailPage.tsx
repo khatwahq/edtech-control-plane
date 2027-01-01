@@ -110,7 +110,7 @@ export function ExpenseDetailPage() {
   return (
     <div className="flex flex-col gap-6 [line-height:normal]">
       <div className="flex flex-col gap-4">
-        <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] text-t3">
+        <nav aria-label={tx("Breadcrumb")} className="flex items-center gap-1.5 text-[12.5px] text-t3">
           <span>{tx("Finance")}</span><Chevron /><Link to={EXPENSES_PATH} className="hover:text-t1">{tx("Expenses")}</Link><Chevron /><Mono className="text-[12px] text-t2">{expense.number}</Mono>
         </nav>
         <div className="flex flex-wrap items-center gap-4">

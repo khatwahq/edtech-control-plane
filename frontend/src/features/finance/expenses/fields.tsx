@@ -35,7 +35,7 @@ export function V2Select({ value, onValueChange, options, placeholder, label, in
   return (
     <Select dir={dir} value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectTrigger id={id} aria-label={label} aria-invalid={invalid || undefined} className={cn(FIELD, "justify-between py-0 shadow-none [&>span:first-child]:min-w-0 [&>svg]:hidden")}>
-        <SelectValue placeholder={<span className="text-t3">{placeholder}</span>}>
+        <SelectValue dir={dir} placeholder={<span className="text-t3">{placeholder}</span>}>
           <span className="flex min-w-0 items-center gap-2">{icon}<span dir="auto" className="min-w-0 truncate">{chosen?.label}</span></span>
         </SelectValue>
         <span className="ms-auto inline-flex shrink-0"><ChevronDown aria-hidden="true" strokeWidth={1.75} className="size-3.5 text-t3" /></span>

@@ -133,7 +133,7 @@ export const DEPLOYMENTS_AR: Record<string, string> = {
   "This release is withdrawn or has an integrity alert.": "الإصدار ده مسحوب أو مش آمن.",
   "{tag} · {day}": "{tag} · {day}",
   "Choose a release": "اختار إصدار",
-  "Could not load this client's servers": "ما قدرناش نحمّل سيرفرات العميل ده",
+  "Could not load this client's servers": "مقدرناش نحمّل سيرفرات العميل ده",
   "Deploy to {name}": "انشر لـ {name}",
   "Deployment requested. The pre-checks passed and the dry-run is starting.": "النشر اتطلب. الفحص الأولي عدّى والتجربة بتبدأ.",
   "No release can go to this client now: none is ready, built for it, and at or below the version it is held at.": "مفيش إصدار ينفع يروح للعميل ده دلوقتي: مفيش واحد جاهز ومبني ليه ومش أحدث من النسخة اللي هو متثبّت عليها.",

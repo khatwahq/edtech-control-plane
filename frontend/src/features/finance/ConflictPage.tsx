@@ -114,7 +114,7 @@ function UseVersion({ conflict, column, close }: { conflict: Conflict; column: C
             <span className="text-[13px] text-t3">{tx("{client} · {month} · version {n}", { client: conflict.client.name, month: month(conflict.period), n: conflict.report_version })}</span>
           </div>
           <section aria-labelledby="what-happens" className="flex flex-col gap-2.5 rounded-xl bg-soft p-4">
-            <h3 id="what-happens" className="m-0 text-[13.5px] font-semibold text-t1">{tx("What happens")}</h3>
+            <h3 id="what-happens" className="m-0 text-[13.5px] font-semibold text-t1">{tx("What happens · section")}</h3>
             <ul className="m-0 flex list-disc flex-col gap-1.5 ps-5 text-[13px] leading-[1.6] text-t2">
               <li>{column.kept && conflict.newer_version !== null ? tx("The conflict is closed. Version {n} still counts for this month.", { n: conflict.newer_version })
                 : column.kept ? tx("The kept report stays the one that counts for this month.")
@@ -140,7 +140,7 @@ function Comparison({ conflict, columns, rows, onPick }: { conflict: Conflict; c
         <table aria-label={tx("Reports side by side")} className="border-collapse text-[13px]" style={{ width: "100%", minWidth: 170 + columns.length * 210 }}>
           <thead>
             <tr className="border-b border-line align-top">
-              <th scope="col" className="w-[24%] pb-3.5 pe-4 text-start text-[12.5px] font-medium text-t3">{tx("Field")}</th>
+              <th scope="col" className="w-[24%] pb-3.5 pe-4 text-start text-[12.5px] font-medium text-t3">{tx("Field · section")}</th>
               {columns.map((column) => {
                 const [words, tone] = STATE[column.side.state] ?? [column.side.state, "neutral" as const];
                 return (

@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 export function ListToolbar({ id, value, onSearch, "aria-label": label, placeholder, filter, actions, className = "py-4", searchAsYouType }: {
   id?: string;
@@ -17,6 +18,7 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
   /** Whether this text is searched while typing (default: always). A text it refuses is sent only on Enter or the button. */
   searchAsYouType?: (text: string) => boolean;
 }) {
+  const tx = useBoardText();
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latestSearch = useRef(onSearch);
@@ -53,7 +55,7 @@ export function ListToolbar({ id, value, onSearch, "aria-label": label, placehol
               clearTimeout(timer.current);
               if (next.trim() !== value && (searchAsYouType?.(next) ?? true)) timer.current = setTimeout(() => send(next.trim()), 300);
             }} className="rounded-e-none" />
-          <Button type="submit" aria-label="Search" className="h-8 rounded-s-none" disabled={text.trim() === value}>
+          <Button type="submit" aria-label={tx("Search")} className="h-8 rounded-s-none" disabled={text.trim() === value}>
             <Search aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
           </Button>
         </form>

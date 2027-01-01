@@ -65,7 +65,7 @@ const SheetContent = React.forwardRef<
       className={cn(sheetVariants({ side }), className)}
       {...props}
     >
-      <SheetPrimitive.Close className="absolute end-[22px] top-[22px] inline-flex size-6 items-center justify-center rounded-md text-t2 transition-colors hover:bg-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-raised disabled:pointer-events-none">
+      <SheetPrimitive.Close className="absolute end-[22px] top-[22px] z-20 inline-flex size-6 items-center justify-center rounded-md text-t2 transition-colors hover:bg-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-raised disabled:pointer-events-none">
         <X aria-hidden="true" strokeWidth={1.75} className="size-3.5" />
         <span className="sr-only">{t("common.close")}</span>
       </SheetPrimitive.Close>

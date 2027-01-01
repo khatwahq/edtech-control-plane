@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { currencyLabel, useCurrencies } from "@/features/catalogs/currencies";
+import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { ManageListLink } from "@/features/lists/ManageListLink";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -29,8 +30,9 @@ const HINT: Record<Billing, string> = {
   prepaid: "No due day. You top it up when needed.",
 };
 /** The field a refusal belongs to; any other one is said at the end of the form. */
-const FIELD_OF: Record<string, "name" | "billing" | "due" | "owner"> = {
+const FIELD_OF: Record<string, "name" | "billing" | "due" | "owner" | "currency"> = {
   name_required: "name", name_taken: "name", invalid_billing: "billing", due_day_not_used: "due", due_month_not_used: "due", incomplete_due_date: "due", invalid_owner: "owner",
+  currency_not_listed: "currency", invalid_currency: "currency",
 };
 
 /**
@@ -50,11 +52,13 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const [day, setDay] = useState(vendor?.due_day ? String(vendor.due_day) : "");
   const [month, setMonth] = useState(vendor?.due_month ? String(vendor.due_month) : "");
   const [currency, setCurrency] = useState(vendor?.currency ?? "");
-  const { codes: currencies } = useCurrencies(vendor?.currency, currency);
+  // its own and those it was billed in stay offered, hidden or not, also after another one is picked
+  const currencies = useCurrencies(vendor?.currency, ...(vendor?.billed_in ?? []));
+  const lost = currency !== "" && !currencies.offered(currency); // hidden in Settings since it was picked
   const [card, setCard] = useState(vendor?.paid_from ?? "");
   const [newCard, setNewCard] = useState(false);
   const [owner, setOwner] = useState(vendor?.owner?.id ?? "");
-  const [problem, setProblem] = useState<{ name?: string; billing?: string; due?: string; owner?: string; form?: string }>({});
+  const [problem, setProblem] = useState<{ name?: string; billing?: string; due?: string; owner?: string; currency?: string; form?: string }>({});
   const id = useId();
   const section = useRef<HTMLElement>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -94,12 +98,13 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
   const title = tx(vendor ? "Edit vendor" : "Add vendor");
   const dueDay = (
     <V2Field label={tx("Due day")} error={problem.due}>
-      <V2Select label={tx("Due day")} value={day} onValueChange={(next) => setDay(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...days, ...(day ? [{ value: NONE, label: tx("Not set") }] : [])]} />
+      <V2Select label={tx("Due day")} value={day} onValueChange={(next) => setDay(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...days, ...(day ? [{ value: NONE, label: tx("Not set · control") }] : [])]} />
     </V2Field>
   );
   const currencyField = (
-    <V2Field label={tx("Currency")} manage={<ManageListLink list="currencies" />}>
-      <V2Select label={tx("Currency")} value={currency} onValueChange={setCurrency} placeholder={tx("Choose")} options={currencies.map((code) => ({ value: code, label: currencyLabel(code, language) }))} />
+    <V2Field label={tx("Currency")} manage={<ManageListLink list="currencies" />} error={lost ? tx("Choose a currency.") : problem.currency}>
+      <V2Select label={tx("Currency")} value={currencies.offered(currency)} onValueChange={setCurrency} placeholder={tx(currencies.loading ? "Loading" : "Choose")} invalid={lost || Boolean(problem.currency)} options={currencies.options} />
+      <CurrenciesUnread from={currencies} />
     </V2Field>
   );
   return (
@@ -122,7 +127,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
               {billing === "prepaid" ? <V2Field label={tx("Remind me")}><Soon block><V2Select disabled label={tx("Remind me")} value="low" onValueChange={() => {}} options={[{ value: "low", label: tx("When it runs low") }]} /></Soon></V2Field> : dueDay}
               {billing === "yearly" ? (
                 <V2Field label={tx("Due month")}>
-                  <V2Select label={tx("Due month")} value={month} onValueChange={(next) => setMonth(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...months, ...(month ? [{ value: NONE, label: tx("Not set") }] : [])]} />
+                  <V2Select label={tx("Due month")} value={month} onValueChange={(next) => setMonth(next === NONE ? "" : next)} placeholder={tx("Choose")} options={[...months, ...(month ? [{ value: NONE, label: tx("Not set · control") }] : [])]} />
                 </V2Field>
               ) : currencyField}
             </div>
@@ -142,7 +147,7 @@ export function VendorForm({ vendor, onClose }: { vendor: Vendor | null; onClose
             {problem.form && <p role="alert" className="m-0 text-[12.5px] leading-[1.5] text-bad">{problem.form}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={onClose}>{tx("Cancel")}</Button>
-              <Button type="submit" loading={creating.isLoading || updating.isLoading}>{tx("Save vendor")}</Button>
+              <Button type="submit" loading={creating.isLoading || updating.isLoading} disabled={lost}>{tx("Save vendor")}</Button>
             </div>
           </div>
         </form>

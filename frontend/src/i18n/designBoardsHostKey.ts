@@ -3,7 +3,7 @@ export const HOST_KEY_AR: Record<string, string> = {
   "Set address and host key": "حدّد العنوان والبصمة", "Set the address and host key of {name}": "حدّد عنوان وبصمة {name}", "The fingerprint is public; no key is ever entered or shown here.": "البصمة معلومة عامة، ومفيش أي مفتاح بيتكتب أو بيظهر هنا.",
   "These two fields decide where deployments go.": "الخانتين دول بيحددوا النشر هيروح فين.",
   "A wrong address sends a client's platform to the wrong machine. A wrong fingerprint makes the panel trust a machine that is not this server. Check both on the server itself, for example in the provider's console. The fingerprint is public, not a secret.":
-    "عنوان غلط يعني منصة العميل تروح على جهاز تاني. بصمة غلط يعني البانل يثق في جهاز مش هو السيرفر ده. راجع الاتنين من السيرفر نفسه، مثلاً من شاشة شركة الاستضافة. البصمة معلومة عامة، مش سر.",
+    "عنوان غلط يعني منصة العميل تروح على جهاز تاني. بصمة غلط يعني اللوحة تثق في جهاز مش هو السيرفر ده. راجع الاتنين من السيرفر نفسه، مثلاً من شاشة شركة الاستضافة. البصمة معلومة عامة، مش سر.",
   "SSH host-key fingerprint (public)": "بصمة السيرفر (عامة)", "As the server reports it. It starts with SHA256.": "زي ما السيرفر بيقولها. بتبدأ بـ SHA256.",
   "It asks for a fresh code from your authenticator app, tells every Owner, and is recorded in the audit log.": "هيطلب كود جديد من تطبيق المصادقة، وهيبلّغ كل المُلّاك، وهيتسجل في سجل المراجعة.",
   "Confirm and start the hold": "أكّد وابدأ ساعة الانتظار", "Save the address and key": "احفظ العنوان والبصمة",

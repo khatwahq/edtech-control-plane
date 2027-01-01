@@ -19,16 +19,32 @@ function Select(props: React.ComponentProps<typeof SelectPrimitive.Root>) {
 
 const SelectGroup = SelectPrimitive.Group;
 
-const SelectValue = SelectPrimitive.Value;
+/**
+ * The chosen value on its own line, in the direction of its own first letter: a long English name on the Arabic panel
+ * keeps its start and ends in dots. A value that holds an icon or a label beside the name passes the panel's `dir`.
+ */
+const SelectValue = React.forwardRef<
+  React.ElementRef<typeof SelectPrimitive.Value>,
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Value>
+>((props, ref) => <SelectPrimitive.Value ref={ref} dir="auto" {...props} />);
+SelectValue.displayName = SelectPrimitive.Value.displayName;
+
+/** The whole value on hover, only while it is cut. */
+function showCutValue(event: React.PointerEvent<HTMLButtonElement>) {
+  const button = event.currentTarget;
+  const cut = [...button.querySelectorAll("span")].some((part) => part.scrollWidth > part.clientWidth && getComputedStyle(part).textOverflow === "ellipsis");
+  button.title = cut ? (button.textContent ?? "").trim() : "";
+}
 
 const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onPointerEnter, ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
+    onPointerEnter={(event) => { showCutValue(event); onPointerEnter?.(event); }}
     className={cn(
-      "flex h-8 w-full rounded-md border border-line-panel bg-surface px-2.5 text-[13.5px] ar:text-[14px] text-t1 transition-colors items-center justify-between gap-2 whitespace-nowrap text-start data-[placeholder]:text-t3 focus:border-primary focus:shadow-field-focus focus:outline-none aria-invalid:border-bad disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+      "flex h-8 w-full rounded-md border border-line-panel bg-surface px-2.5 text-[13.5px] ar:text-[14px] text-t1 transition-colors items-center justify-between gap-2 whitespace-nowrap text-start data-[placeholder]:text-t3 focus:border-primary focus:shadow-field-focus focus:outline-none aria-invalid:border-bad disabled:cursor-not-allowed disabled:opacity-50 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate",
       className
     )}
     {...props}

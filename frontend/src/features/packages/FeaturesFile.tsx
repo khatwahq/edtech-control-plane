@@ -319,7 +319,7 @@ function requestColumns(now: Date, fill: FilledText, language: Language): Column
       },
     },
     {
-      id: "requested", header: fill("Requested"),
+      id: "requested", header: fill("Requested · section"),
       cell: (request) => {
         return (
           <div className="space-y-1">
@@ -421,7 +421,7 @@ function fileColumns(now: Date, deliveries: Deliveries | undefined, fill: Filled
               {file.package_name ? fill("{name}, version {version}", { name: file.package_name, version: file.package_version ?? "" }) : fill("A custom set")}
               {" · "}{modulesText(file.enabled.length, language)}
             </p>
-            <p className="m-0 text-xs">{fill("Issued · state")} <RelativeTime value={file.issued_at} now={now} /></p>
+            <p className="m-0 text-xs">{fill("Issued · section")} <RelativeTime value={file.issued_at} now={now} /></p>
             <p className="m-0 text-xs">{fill("Expires")} <RelativeTime value={file.expires_at} now={now} /></p>
             <p className="m-0 text-xs">{fill("Key")} <code dir="ltr" className="break-all" title={file.signer_fingerprint}>{shortFingerprint(file.signer_fingerprint)}</code></p>
             <p className="m-0 text-xs">{fill(file.support_link_included ? "Support link: included" : "Support link: not included")}</p>

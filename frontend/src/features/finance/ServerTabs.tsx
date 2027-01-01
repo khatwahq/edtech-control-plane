@@ -65,7 +65,7 @@ export function ServersTab({ clientId }: { clientId: string }) {
         <TableHeader>
           <TableRow>
             <TableHead>{tx("Server")}</TableHead><TableHead>{tx("Stage")}</TableHead><TableHead>{tx("Status")}</TableHead><TableHead>{tx("Release")}</TableHead>
-            <TableHead>{tx("Health")}</TableHead><TableHead>{tx("Last report")}</TableHead>
+            <TableHead>{tx("Health · section")}</TableHead><TableHead>{tx("Last report")}</TableHead>
             {costs && <TableHead>{tx("Monthly cost")}</TableHead>}
           </TableRow>
         </TableHeader>

@@ -8,16 +8,16 @@ import { Field } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { LabeledSelect } from "@/components/ui/select-field";
+import { CurrencyField } from "@/features/finance/CurrencyField";
 import { amountText, parseAmount } from "@/features/finance/format";
-import { ManageListLink } from "@/features/lists/ManageListLink";
 import { staleCurrent } from "@/features/rbac/rbacApi";
+import { HOME } from "@/features/finance/fx";
 import { useT } from "@/i18n";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { type CatalogEntry, type CatalogList, MASCULINE, useAddCatalogEntryMutation, useEditCatalogEntryMutation } from "./catalogsApi";
-import { addableCurrencies, currencyFullLabel, currencyLabel, useCurrencies } from "./currencies";
+import { addableCurrencies, currencyFullLabel, useCurrencies } from "./currencies";
 
 const TITLES: Record<CatalogList, { add: string; edit: string; name: string; save: string }> = {
   providers: { add: "Add provider", edit: "Edit provider", name: "Provider name", save: "Save the provider" },
@@ -26,6 +26,8 @@ const TITLES: Record<CatalogList, { add: string; edit: string; name: string; sav
   os_images: { add: "Add OS image", edit: "Edit OS image", name: "OS image name", save: "Save the OS image" },
   currencies: { add: "Add currency", edit: "Edit currency", name: "Currency", save: "Save the currency" },
 };
+/** Why the pound cannot be hidden: the server refuses it (409 currency_of_totals). */
+const OWN_TOTALS = "The panel's own totals are in this currency.";
 const REFUSALS: Record<string, string> = {
   name_taken: "This name is already used.",
   default_hidden: "The default cannot be hidden: choose another default first.",
@@ -69,7 +71,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
   const { language } = useT();
   const [entry, setEntry] = useState(opened);
   const [typed, setTyped] = useState(() => typedOf(opened));
-  const { codes, preselect } = useCurrencies(opened?.currency, typed.currency);
+  const { preselect, offered } = useCurrencies(entry?.currency); // its price may stay in the currency saved now
   const { name, vcpu, ramGb, disk, price, active, isDefault } = typed;
   const currency = typed.currency || preselect;
   const put = (patch: Partial<Typed>) => setTyped((now) => ({ ...now, ...patch }));
@@ -79,6 +81,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
     ? fill("Saved now: {value}", { value: keys.map((key) => String(saved[key]) || "—").join(" ") }) : undefined;
   const [error, setError] = useState<unknown>(null);
   const [priceError, setPriceError] = useState<string | null>(null);
+  const [currencyError, setCurrencyError] = useState<string | null>(null);
   const [add, adding] = useAddCatalogEntryMutation();
   const [edit, editing] = useEditCatalogEntryMutation();
   const busy = adding.isLoading || editing.isLoading;
@@ -97,9 +100,14 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
     if (busy) return;
     setError(null);
     setPriceError(null);
+    setCurrencyError(null);
     const amount = plan && prices ? parseAmount(price, currency) : { minor: null, error: undefined };
     if (amount.error) {
       setPriceError(fill("Write the price in digits, with a dot before any decimals."));
+      return;
+    }
+    if (amount.minor !== null && !currency) {
+      setCurrencyError(fill("Choose a currency."));
       return;
     }
     // the RAM is typed in GB, as the board writes it, and kept in MB
@@ -119,7 +127,9 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
       if (current) {
         const theirs = typedOf(current);
         const mine = Object.entries(typed).filter(([key, value]) => value !== saved[key as keyof Typed]);
-        setTyped({ ...theirs, ...Object.fromEntries(mine) });
+        // a price and its currency stay together: neither is put beside the other person's half
+        const priced = mine.some(([key]) => key === "price" || key === "currency") && { price, currency };
+        setTyped({ ...theirs, ...Object.fromEntries(mine), ...priced });
         setEntry(current);
       }
       return;
@@ -128,6 +138,8 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
     onClose();
   }
 
+  // a price waits for a currency the server takes: the field asks for it
+  const unpriced = plan && prices && !!price.trim() && currency !== "" && !offered(currency);
   const complete = !!name.trim() && (!plan || (Number(vcpu) >= 1 && Number(ramGb) > 0 && Number(disk) >= 1));
   const number = (label: string, key: "vcpu" | "ramGb" | "disk", field: string) => (
     <Field label={fill(label)} error={wrong(field)} hint={savedNow(key)} required>
@@ -138,7 +150,7 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetFrame title={title} description={title}>
-        <SheetForm onSubmit={(event) => void submit(event)} error={refusal} busy={busy || !complete}
+        <SheetForm onSubmit={(event) => void submit(event)} error={refusal} busy={busy || !complete || unpriced}
           submit={fill(words.save)}
           note={fill(plan ? "Editing a plan changes new servers only. Servers made earlier keep the specs they were made with."
             : money ? "This changes what new forms offer. What is already recorded keeps its currency." : "Editing this changes new forms only. Servers made earlier keep what they were made with.")}>
@@ -165,16 +177,15 @@ export function CatalogEntrySheet({ list, entry: opened, listed, provider, price
                   <Field label={fill("Cost / month")} error={priceError ?? wrong("monthly_price_minor")} hint={savedNow("price", "currency")}>
                     <Input inputMode="decimal" dir="ltr" className="rtl:text-end" value={price} onChange={(event) => put({ price: event.target.value, currency })} />
                   </Field>
-                  <LabeledSelect label={fill("Currency")} manage={<ManageListLink list="currencies" />} value={currency} onValueChange={(next) => put({ currency: next })} error={wrong("currency")}
-                    options={codes.map((value) => ({ value, label: currencyLabel(value, language) }))} />
+                  <CurrencyField value={currency} own={entry?.currency ?? ""} onChange={(next) => put({ currency: next })} error={currencyError ?? wrong("currency")} />
                 </FieldPair>
               )}
             </>
           )}
-          <div className="flex items-center gap-2">
+          {money && entry?.name === HOME && entry.is_active ? <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{fill(OWN_TOTALS)}</p> : <div className="flex items-center gap-2">
             <Checkbox id="catalog-active" checked={active} onCheckedChange={(value) => put({ active: value === true })} />
             <Label htmlFor="catalog-active">{fill(masculine ? "Active (shown in forms) · rule" : "Active (shown in forms)")}</Label>
-          </div>
+          </div>}
           <div className="flex items-center gap-2">
             <Checkbox id="catalog-default" checked={isDefault} disabled={!active && !isDefault} onCheckedChange={(value) => put({ isDefault: value === true })} />
             <Label htmlFor="catalog-default">{provider ? fill("The default for {name}", { name: provider.name }) : fill("The default")}</Label>

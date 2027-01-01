@@ -106,14 +106,22 @@ export function ClientHubPage() {
             {client.status !== "active" && <StatusBadge tone="warn" dot className={BADGE}>{tx(labelOf(CLIENT_STATUS_LABELS, client.status))}</StatusBadge>}
             {client.offsite_backup_waived && <StatusBadge tone="warn" dot className={BADGE}>{tx("Live without off-site backup")}</StatusBadge>}
             <HealthChip clientId={client.id} className={BADGE} />
-            {client.pinned_release_tag && <Mono className="text-[12px] text-t3">{client.pinned_release_tag}</Mono>}
-            {client.pinned_release_tag && <span className="text-t3">·</span>}
-            <span className="text-meta text-t3">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
+            {/* one piece: on a narrow screen the dot goes to the next line with the words around it */}
+            <span className="flex min-w-0 max-w-full items-center gap-2 whitespace-nowrap">
+              {client.pinned_release_tag && <span title={client.pinned_release_tag} className="flex min-w-0"><Mono className="min-w-0 truncate text-[12px] text-t3">{client.pinned_release_tag}</Mono></span>}
+              {client.pinned_release_tag && <span className="text-t3">·</span>}
+              <span className="text-meta text-t3">{tx("since")} {formatInstantDayIn(client.created_at, language)}</span>
+            </span>
           </>
         }
         actions={(
           <>
-            {canSuspend && <SuspendActions client={client} />}
+            {/* apart from Go live, so that nobody presses the wrong one: a gap and a line, and on a phone a row of its own at the end */}
+            {canSuspend && (
+              <div className="flex flex-wrap items-center gap-2 empty:hidden max-sm:order-last max-sm:w-full max-sm:border-t max-sm:border-line max-sm:pt-3 sm:me-4 sm:border-e sm:border-line sm:pe-6">
+                <SuspendActions client={client} />
+              </div>
+            )}
             {ownActions ?? (client.domain && (
               <Button variant="secondary" asChild>
                 <a href={`${SCHEME}//${client.domain}`} target="_blank" rel="noopener noreferrer">

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { readSources } from "@/test/files";
 import { cairoToday } from "@/lib/datetime";
-import { apiError, meWith, page, requestsOf } from "@/test/api";
+import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
 import { amountDigits, dayWords, minutes, parseAmount, parseMinutes, usedPercent } from "./format";
@@ -646,6 +646,14 @@ describe("Khatwa AI: the providers' balances", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("a top-up links to the vendors and to the currencies it offers, for whoever may open them", async () => {
+    walletApp([...BUYER, "servers.manage"], walletsOf());
+    await userEvent.setup().click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
+    const box = within(await screen.findByRole("dialog"));
+    expect(await box.findByRole("link", { name: "Manage this list: Currencies" })).toHaveAttribute("href", "/catalogs?list=currencies");
+    expect(box.getByRole("link", { name: "Manage this list: Vendors" })).toBeVisible();
+  });
+
   it("with no vendor yet, links to the vendors, and offers the one added there", async () => {
     const user = userEvent.setup();
     let vendors: unknown[] = [];
@@ -735,7 +743,7 @@ describe("Khatwa AI: the providers' balances", () => {
     const { sent } = walletApp(BUYER, walletsOf());
     await user.click(await (await card("Claude (Anthropic)")).findByRole("button", { name: "Record a top-up" }));
     const box = within(await screen.findByRole("dialog"));
-    await user.click(await box.findByRole("radio", { name: "EGP" }));
+    await chooseOption(user, await box.findByRole("combobox", { name: "Currency" }), "EGP");
     await user.type(box.getByLabelText("Amount paid"), "1200");
     await user.click(box.getByRole("button", { name: "Record a top-up" }));
     expect(await box.findByRole("alert")).toHaveTextContent("Write how many dollars the provider added.");
@@ -744,6 +752,155 @@ describe("Khatwa AI: the providers' balances", () => {
     await user.click(box.getByRole("button", { name: "Record a top-up" }));
     await waitFor(() => expect(sent[0]?.body).toMatchObject({ amount_minor: 120_000, currency: "EGP", credit_micro: 24_000_000 }));
     expect(sent[0]!.body).not.toHaveProperty("fx_rate");
+  });
+
+  describe.each(["en", "ar"] as const)("a top-up's currency (%s)", (language) => {
+    const say = (text: string) => (language === "ar" ? AI_AR[text]! : text);
+    const row = (name: string, is_active = true) => ({ id: name, name, order: 1, is_active, is_default: name === "EGP", version: 1 });
+    async function open(currencies: () => Response, refuse?: string, vendors = Response.json({ results: VENDORS }), sent: Record<string, unknown>[] = []) {
+      const user = userEvent.setup();
+      const base = serve({ "wallets/": () => Response.json(walletsOf()), "/api/finance/vendors/": () => vendors.clone(), "/api/finance/profit-and-loss/": () => Response.json(CASH), "/api/finance/fx-rates/": () => Response.json({ results: [] }) });
+      renderApp("/khatwa-ai?tab=providers", { ...meWith(...BUYER), language }, async (request, url) => {
+        if (url.pathname === "/api/catalogs/currencies/") return currencies();
+        if (request.method === "POST" && url.pathname.includes("/wallets/")) sent.push((await request.clone().json()) as Record<string, unknown>);
+        if (refuse && request.method === "POST" && url.pathname.includes("/wallets/")) return apiError(400, "currency_not_listed", { fields: { [refuse]: ["Choose a currency from the list in Settings, Catalogs."] } });
+        return base.handler(request, url);
+      });
+      await user.click((await screen.findAllByRole("button", { name: new RegExp(`^${say("Record a top-up")}`) }))[0]!);
+      const box = within(await screen.findByRole("dialog"));
+      return { user, box, field: await box.findByRole("combobox", { name: say("Currency") }) };
+    }
+
+    it("is picked from the list, on dollars, and never a hidden one", async () => {
+      const { user, field } = await open(() => Response.json({ results: [row("EGP"), row("USD"), row("SAR"), row("GBP", false)] }));
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+      await user.click(field);
+      expect((await screen.findAllByRole("option")).map((option) => /[A-Z]{3}/.exec(option.textContent!)![0])).toEqual(["EGP", "USD", "SAR"]);
+    });
+
+    it("starts on none when the list hides dollars, and asks for one", async () => {
+      const { user, box, field } = await open(() => Response.json({ results: [row("EGP"), row("USD", false)] }));
+      await user.type(box.getByLabelText(say("Amount paid")), "25");
+      expect(field).toHaveTextContent(say("Choose"));
+      expect(await box.findByRole("alert")).toHaveTextContent(say("Choose the currency of the amount you typed."));
+      expect(box.getByRole("button", { name: say("Record a top-up") })).toBeDisabled();
+    });
+
+    it("keeps dollars for a vendor already billed in them, though the list hides them", async () => {
+      const billed = Response.json({ results: [{ ...VENDORS[0], billed_in: ["USD"] }] });
+      const { field } = await open(() => Response.json({ results: [row("EGP"), row("USD", false)] }), undefined, billed);
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+      expect(field).toHaveTextContent(language === "ar" ? "مخفية" : "Hidden");
+    });
+
+    describe("a typed amount keeps its currency", () => {
+      const LIST = [row("EGP"), row("USD"), row("GBP", false)];
+      const HELD = [{ ...VENDORS[0], billed_in: ["GBP"] }, { ...VENDORS[1], billed_in: [], currency: "" }, { ...VENDORS[1], id: "v3", name: "Pound biller", billed_in: ["EGP"], currency: "EGP" }, { ...VENDORS[1], id: "v4", name: "Pound sterling", billed_in: [], currency: "GBP" }];
+      const RATE = (code: string) => (code === "USD" ? say("Pounds for one dollar") : say("Exchange rate ({currency} to EGP)").replace("{currency}", code));
+      async function start() {
+        const sent: Record<string, unknown>[] = [];
+        const { user, box, field } = await open(() => Response.json({ results: LIST }), undefined, Response.json({ results: HELD }), sent);
+        await waitFor(() => expect(field).toHaveTextContent("USD"));
+        const choose = async (label: string, name: RegExp) => { await user.click(box.getByRole("combobox", { name: say(label) })); await user.click(await screen.findByRole("option", { name })); };
+        return { user, box, field, sent, choose, amount: box.getByLabelText(say("Amount paid")), save: box.getByRole("button", { name: say("Record a top-up") }) };
+      }
+
+      it.each(["vendor first", "amount first"])("asks when the next vendor was never billed in it: %s", async (order) => {
+        const { user, box, field, sent, choose, amount, save } = await start();
+        if (order === "amount first") await user.type(amount, "100");
+        await choose("Vendor", /Anthropic/);
+        await choose("Currency", /GBP/);
+        if (order === "vendor first") await user.type(amount, "100");
+        await user.type(box.getByLabelText(RATE("GBP")), "65");
+        await user.type(box.getByLabelText(say("Dollars the provider added")), "130");
+        await choose("Vendor", /Other/);
+        expect(await box.findByText(say("Choose the currency of the amount you typed."))).toBeVisible();
+        expect(amount).toHaveValue("100");
+        expect(field).toHaveTextContent(say("Choose"));
+        expect(save).toBeDisabled();
+        await choose("Currency", /USD/);
+        expect(box.getByLabelText(RATE("USD"))).toHaveValue("");
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v2", amount_minor: 10_000, currency: "USD", credit_micro: 130_000_000 });
+        expect(sent[0]).not.toHaveProperty("fx_rate");
+      });
+
+      it("says what the vendor usually bills in, while the typed amount is in another currency", async () => {
+        const { user, box, field, sent, choose, amount, save } = await start();
+        const line = () => box.queryByText(language === "ar" ? /^المورّد ده بيحاسب عادةً بـ .*جنيه مصري.*EGP/ : "This vendor usually bills in EGP.");
+        await choose("Vendor", /Pound biller/);
+        expect(line()).toBeNull(); // no amount yet
+        await user.type(amount, "100");
+        expect(line()).toBeVisible();
+        expect(field).toHaveTextContent("USD");
+        await choose("Currency", /EGP/);
+        expect(line()).toBeNull();
+        await choose("Currency", /USD/);
+        expect(line()).toBeVisible();
+        await choose("Vendor", /Other/); // it has no usual currency
+        expect(line()).toBeNull();
+        await choose("Vendor", /Pound biller/);
+        expect(line()).toBeVisible();
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v3", amount_minor: 10_000, currency: "USD" });
+      });
+
+      it("offers a vendor's own currency before its first bill, though the list hides it", async () => {
+        const { user, box, sent, choose, amount, save } = await start();
+        await choose("Vendor", /Pound sterling/);
+        await choose("Currency", /GBP/);
+        await user.type(amount, "100");
+        await user.type(box.getByLabelText(say("Dollars the provider added")), "130");
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v4", amount_minor: 10_000, currency: "GBP" });
+      });
+
+      it("keeps a currency that is still offered, and its rate", async () => {
+        const { user, box, sent, choose, amount, save } = await start();
+        await user.type(amount, "100");
+        await user.type(box.getByLabelText(RATE("USD")), "50");
+        await choose("Vendor", /Other/);
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ vendor: "v2", amount_minor: 10_000, currency: "USD", fx_rate: "50" });
+      });
+
+      it("drops a typed rate when the currency is changed by hand", async () => {
+        const { user, box, sent, choose, amount, save } = await start();
+        await user.type(amount, "100");
+        await user.type(box.getByLabelText(RATE("USD")), "50");
+        await choose("Currency", /GBP/);
+        expect(box.getByLabelText(RATE("GBP"))).toHaveValue("");
+        await user.type(box.getByLabelText(say("Dollars the provider added")), "130");
+        await user.click(save);
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toMatchObject({ amount_minor: 10_000, currency: "GBP" });
+        expect(sent[0]).not.toHaveProperty("fx_rate");
+      });
+    });
+
+    it("says that the list could not be read, and reads it again", async () => {
+      let fails = true;
+      const { user, box, field } = await open(() => (fails ? apiError(500, "server_error") : Response.json({ results: [row("EGP"), row("USD")] })));
+      expect(await box.findByRole("alert")).toHaveTextContent(language === "ar" ? "ما قدرناش نحمّل العملات" : "Could not load the currencies");
+      fails = false;
+      await user.click(within(box.getByRole("alert")).getByRole("button"));
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+    });
+
+    it.each(["currency", "fx_currency"])("says a refused %s at its field, once", async (name) => {
+      const { user, box, field } = await open(() => Response.json({ results: [row("EGP"), row("USD")] }), name);
+      await waitFor(() => expect(field).toHaveTextContent("USD"));
+      await user.type(box.getByLabelText(say("Amount paid")), "25");
+      await user.type(box.getByLabelText(say("Pounds for one dollar")), "48");
+      await user.click(box.getByRole("button", { name: say("Record a top-up") }));
+      expect(await box.findByText(say("Choose a currency from the list in Settings, Lists."))).toBeVisible();
+      if (name === "fx_currency") expect(box.getByLabelText(say("Pounds for one dollar"))).toBeInvalid();
+      else expect(field.parentElement).toContainElement(box.getByRole("alert"));
+    });
   });
 
   it("asks whether a same-day balance already held the top-up only when the API asks", async () => {

@@ -1,3 +1,4 @@
+import { useT } from "@/i18n";
 import { useGrabScroll } from "@/lib/useGrabScroll";
 import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,7 @@ import { type ReactNode, useCallback, useState } from "react";
 
 import { Skeleton } from "../ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { countedAr } from "./countedNoun";
 import { NumberedPagination } from "./NumberedPagination";
 import { STICKY_END, STICKY_HEAD } from "./stickyColumn";
 
@@ -34,7 +36,7 @@ export type { ColumnDef } from "@tanstack/react-table";
 
 /**
  * Column metadata: the name shown in the Columns menu, whether the column can be hidden, classes for the column's body
- * cells (e.g. `text-center` for a number, so it sits under its header, which is centred), and `hiddenBelow`: a viewport
+ * cells (e.g. `tabular-nums`; never an alignment: headings and values both start at the column's start edge), and `hiddenBelow`: a viewport
  * width (px) under which a hideable column starts hidden, so the columns after it fit; the Columns menu shows it again.
  */
 declare module "@tanstack/react-table" {
@@ -51,12 +53,14 @@ declare module "@tanstack/react-table" {
 
 /** The sort button the CRM puts in a sortable column's header. */
 function HeaderContent<T>({ header }: { header: Header<T, unknown> }) {
+  const tx = useBoardText();
   const sorted = header.column.getIsSorted();
   const name = header.column.columnDef.meta?.label ?? header.id;
   if (header.isPlaceholder) return null;
   return header.column.getCanSort() ? (
     <Button type="button" variant="ghost" onClick={header.column.getToggleSortingHandler()}
-      className="w-full" aria-label={`Sort by ${name}`}>
+      // at the column's start edge, where its values are
+      className="w-full justify-start px-0" aria-label={tx("Sort by {name}").replace("{name}", name)}>
       {flexRender(header.column.columnDef.header, header.getContext())}
       {sorted === "asc" ? <ArrowUp className="ml-2 h-4 w-4" />
         : sorted === "desc" ? <ArrowDown className="ml-2 h-4 w-4" />
@@ -89,16 +93,18 @@ function ariaSort(header: Header<unknown, unknown>) {
  * The grip also moves with the keyboard (Space, the arrow keys, Space), which the CRM's pointer-only grip does not.
  */
 function SortableHeader<T>({ header, dragging }: { header: Header<T, unknown>; dragging: boolean }) {
+  const tx = useBoardText();
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: header.column.id });
   const name = header.column.columnDef.meta?.label ?? header.id;
   return (
     <TableHead ref={setNodeRef} scope="col" aria-sort={ariaSort(header as Header<unknown, unknown>)}
       // Only the drag position is a style, set through the CSSOM as the CSP allows; the rest are the CRM's values as classes.
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`group cursor-grab touch-none ${dragging ? "bg-gray-300/50 z-10 ring-2 ring-primary shadow-lg" : "bg-transparent z-[1]"}`}>
+      className={`group relative cursor-grab touch-none ${dragging ? "bg-gray-300/50 z-10 ring-2 ring-primary shadow-lg" : "bg-transparent z-[1]"}`}>
       <div className="flex items-center gap-2">
-        <div {...attributes} {...listeners} aria-label={`Move the ${name} column`}
-          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-1 rounded hover:bg-gray-100">
+        <div {...attributes} {...listeners} aria-label={tx("Move the {name} column").replace("{name}", name)}
+          // in the cell's own start padding, so it pushes the heading nowhere
+          className="absolute start-0 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-0.5 rounded hover:bg-gray-100">
           <GripVertical className="h-4 w-4 text-gray-400" aria-hidden="true" />
         </div>
         <HeaderContent header={header} />
@@ -146,6 +152,7 @@ export function CrmDataTable<T>({
   sorting?: SortingState;
   onSortingChange?: (sorting: SortingState) => void;
 }) {
+  const { language } = useT();
   const tx = useBoardText();
   const [ownSorting, setSorting] = useState<SortingState>([]);
   const sorting = serverSorting ?? ownSorting;
@@ -164,12 +171,12 @@ export function CrmDataTable<T>({
     enableSorting: false,
     meta: { label: "Select" },
     header: ({ table }) => (
-      <Checkbox aria-label="Select all rows on this page" className={ROW_CHECKBOX}
+      <Checkbox aria-label={tx("Select all rows on this page")} className={ROW_CHECKBOX}
         checked={table.getIsAllRowsSelected() ? true : table.getIsSomeRowsSelected() ? "indeterminate" : false}
         onCheckedChange={(checked) => table.toggleAllRowsSelected(checked === true)} />
     ),
     cell: ({ row }) => (
-      <Checkbox className={ROW_CHECKBOX} aria-label={`Select ${rowLabel ? rowLabel(row.original) : row.id}`} checked={row.getIsSelected()}
+      <Checkbox className={ROW_CHECKBOX} aria-label={tx("Select {name}").replace("{name}", rowLabel ? rowLabel(row.original) : row.id)} checked={row.getIsSelected()}
         disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked === true)} />
     ),
   };
@@ -228,7 +235,7 @@ export function CrmDataTable<T>({
     <div className="relative h-full flex flex-col">
       <div className="rounded-[8px] border bg-white shadow-md flex-1 flex flex-col relative min-w-0">
         {error ? <div className="p-4">{error}</div> : loading ? (
-          <div role="status" aria-label={`Loading ${noun}`} className="space-y-4">
+          <div role="status" aria-label={tx("Loading {name}").replace("{name}", tx(noun))} className="space-y-4">
             <Skeleton className="h-12 w-full bg-gray-100" />
             <div className="px-4 pb-2 space-y-2">
               {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-12 w-full" />)}
@@ -289,7 +296,7 @@ export function CrmDataTable<T>({
             {busy ? <Skeleton className="h-8 w-40 bg-gray-100" /> : count !== undefined &&
               <div className="text-sm text-gray-500">
                 {tx("Showing {from} to {to} of {count} {noun}").replace("{from}", String(data.length ? (page - 1) * pageSize + 1 : 0))
-                  .replace("{to}", String(data.length ? Math.min(page * pageSize, count) : 0)).replace("{count}", String(count)).replace("{noun}", tx(noun))}
+                  .replace("{to}", String(data.length ? Math.min(page * pageSize, count) : 0)).replace("{count} {noun}", (language === "ar" && countedAr(noun, count)) || `${count} ${tx(noun)}`)}
               </div>}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
