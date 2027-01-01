@@ -1564,6 +1564,10 @@ def _record_ssh_event(row: SshEvent) -> None:
         audit.record("server.prepare_key_left", **common)
     elif row.action in (SshEvent.Action.ENDPOINTS_FINISHED,):
         audit.record("server.endpoints_finished", **common)
+    elif row.action in (SshEvent.Action.SITE_SETTINGS_FINISHED,):
+        audit.record("server.site_settings_finished", **common)
+    elif row.action in (SshEvent.Action.ENV_COPY_FETCHED,):
+        audit.record("server.env_copy_fetched", **common)
     else:  # a value the model does not allow: never dropped silently
         raise ValueError(f"unknown ssh event {row.action!r}")
 
@@ -1645,6 +1649,28 @@ def _endpoints_alert(row: SshEvent) -> None:
         alerts.resolve_alert(dedupe)
 
 
+SITE_SETTINGS_ALERT = "server.site_settings_unsure"
+
+
+def _site_settings_alert(row: SshEvent) -> None:
+    """A change of a site's contact or payment values: critical when going back failed (the site may be down), a warning
+    while its end is not known. An end that is known, done or not applied, closes it. Only the job's state and code
+    decide. A refusal before the change says nothing about the one before it, so it closes nothing."""
+    details = row.details if isinstance(row.details, dict) else {}
+    dedupe = prepare_alert_dedupe(SITE_SETTINGS_ALERT, row.server_ref)
+    if row.alert_text:
+        alerts.open_alert(
+            SITE_SETTINGS_ALERT,
+            Severity.CRITICAL if details.get("failure") == "rollback_failed" else Severity.WARNING,
+            subject_type=Subject.SERVER,
+            subject_id=row.server_ref,
+            text=row.alert_text,
+            dedupe=dedupe,
+        )
+    elif details.get("state") == "done" or details.get("failure") in ("not_applied", "rolled_back"):
+        alerts.resolve_alert(dedupe)
+
+
 def chain_ssh_events(limit: int = 500) -> int:
     """The default worker (beat every minute, and a task the ssh-worker sends at commit): each pending row becomes
     its audit event, its alert and its Owner notice, in one transaction per row, oldest first. A row that fails stays
@@ -1670,6 +1696,8 @@ def _chain_one(pk) -> int:
             _prepare_alert(row)
         elif row.action in (SshEvent.Action.ENDPOINTS_FINISHED,):
             _endpoints_alert(row)
+        elif row.action in (SshEvent.Action.SITE_SETTINGS_FINISHED,):
+            _site_settings_alert(row)
         elif row.alert_text:
             alerts.open_alert(
                 HOST_KEY_ALERT,

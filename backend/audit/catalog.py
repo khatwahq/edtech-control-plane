@@ -191,6 +191,14 @@ _register(
     "server_ids",
 )
 _register(
+    "client.site_settings_change_requested", "Change of a site's contact or payment values asked for (step-up)",
+    "job_ids", "server_ids", "fields", "endings", "accept_open_exams", "finishes",
+)  # fmt: skip
+_register(
+    "server.site_settings_finished", "Change of a site's contact or payment values ended", "job_id", "state", "result",
+    "failure", "field", "fields", "endings",
+)  # fmt: skip
+_register(
     "client.golive_requested", "Go-live asked for: the demo data purge started (typed, step-up)", "purge_id",
     "server_ids", "reason_given",
 )  # fmt: skip
@@ -1042,6 +1050,7 @@ _register("onboarding.brand_downloaded", "Brand files downloaded", "step")
 # Ids, the version number, the ciphertext's sha256 and size: never any part of a file.
 _ENV_COPY = ("copy_id", "client_id", "server_id", "number", "sha256", "size")
 _register("env_backup.uploaded", "Sealed env recovery copy uploaded", *_ENV_COPY)
+_register("server.env_copy_fetched", "Sealed env recovery copy fetched by the panel", *_ENV_COPY)
 _register("env_backup.downloaded", "Sealed env recovery copy downloaded", *_ENV_COPY)
 _register("env_backup.drill_recorded", "Restore drill result recorded", *_ENV_COPY, "result", "performed_on")
 

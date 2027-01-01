@@ -812,11 +812,12 @@ chat or a ticket:
 ```
 GHCR_USERNAME=<the GitHub account>
 GHCR_TOKEN=<the token>
+GHCR_TOKEN_EXPIRES=<its last day, like 2027-03-31>
 ```
 
-Then `deploy/scripts/check-env.sh` (`OK`) and `docker compose -f deploy/compose.prod.yml up -d worker`. Write the expiry
-date in your calendar: rotate it every 90 days the same way (a new token, the line replaced, `up -d worker`, the old
-token deleted on GitHub).
+Then `deploy/scripts/check-env.sh` (`OK`) and `docker compose -f deploy/compose.prod.yml up -d worker`. The panel
+opens an alert 14 days and again 3 days before that day. Then the same way again: a new token, both lines replaced,
+`up -d worker`, the old token deleted on GitHub.
 
 **The first mirror.** Poll first, so the panel knows the tag, then mirror it:
 

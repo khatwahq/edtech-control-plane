@@ -8,6 +8,7 @@ from __future__ import annotations
 from envbackup import services as envbackup
 from fleet.models import Server
 
+from . import env_copies
 from .models import ServerPrepareStage
 
 READERS = ("servers.view", "servers.manage")
@@ -23,7 +24,10 @@ def of_client(user, client_id, held) -> list[dict]:
     servers = list(servers.exclude(status=Server.Status.DECOMMISSIONED).order_by("label", "pk"))
     # guard: unscoped-ok: the env steps of servers the reader reads
     steps = ServerPrepareStage.objects.filter(
-        prepare__server__in=servers, name=ServerPrepareStage.Name.ENV, finished_at__isnull=False
+        prepare__client=client_id,
+        prepare__server__in=servers,
+        name=ServerPrepareStage.Name.ENV,
+        finished_at__isnull=False,
     )
     sealed, sealed_with = {}, {}
     for server_id, at, summary in steps.order_by("finished_at").values_list(
@@ -36,15 +40,18 @@ def of_client(user, client_id, held) -> list[dict]:
             sealed[server_id] = at
         if server_id not in sealed:
             sealed_with[server_id] = "older" if summary.get("sealed_to") else None
-    stored = envbackup.newest_copies([server.pk for server in servers])
+    stored = envbackup.newest_copies(client_id, [server.pk for server in servers])
+    problems = env_copies.failures(client_id, [server.pk for server in servers])
     return [
         {
             "server": str(server.pk),
             "label": server.label,
             "status": server.status,
-            "sealed_at": sealed.get(server.pk),
-            "sealed_with": "current" if server.pk in sealed else sealed_with.get(server.pk),
+            # a copy in the vault says it too: a server prepared before its step named the key
+            "sealed_at": sealed.get(server.pk) or stored.get(server.pk),
+            "sealed_with": "current" if server.pk in sealed or server.pk in stored else sealed_with.get(server.pk),
             "stored_at": stored.get(server.pk),
+            "fetch_problem": problems.get(server.pk),
         }
         for server in servers
     ]

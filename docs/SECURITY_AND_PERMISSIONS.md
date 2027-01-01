@@ -462,6 +462,20 @@ for `clients.payment_edit`; `POST .../refresh/` reads again and needs `clients.c
 up. The values stand in the database and in the API's answer only: never in a log line, an audit entry, an alert or a
 task argument. The request is the audit event `client.site_settings_read`, with the server ids.
 
+**Changing them** (`deployments.site_changes`, `POST /api/clients/<id>/site-settings/`) uses `client-config set`; the
+site's backend restarts. Each block needs its own permission, every request a fresh step-up (`clients.site_settings`),
+and a new InstaPay or wallet value is typed twice. The ssh-worker checks everything again, reads the server, and stops
+with the site untouched when a changed value is no longer what the person saw, or when students are in a timed exam and
+the person did not accept that. What was not changed goes back exactly as it was read. A server with a cut-off change is
+asked alone, with both permissions, and every value must still be the one on the screen. No clear answer is `unclear`:
+never taken for done or for not done; the panel reads the server again and that decides. Old
+values count as "not changed" only half an hour later, because the server may still be at it; until then no other change
+of that server is taken. Every Owner is emailed when a
+payment value changed, and at once when that is not known. Audit events (`client.site_settings_change_requested`,
+`server.site_settings_finished`) and mails hold field names and the last three characters of an InstaPay or wallet value;
+the values stand in the job only until it is settled. The alert `server.site_settings_unsure` is critical when the
+server could not go back to the old values. No second person is asked.
+
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
 deployment, and `uat → live` is the **only writer of `live`**. Nothing sets it back from `live`: a first deploy on a replacement
@@ -1909,6 +1923,14 @@ header MAC, the wrapped file key and the payload are unverifiable); that it was 
 public hash of a public key, so anyone can write it); or what the plaintext is. It stops mistakes (a plaintext file, the
 wrong key), not a malicious uploader. **Only a restore drill proves a copy is usable.** A file with a second recipient,
 a passphrase or a grease stanza (`rage` adds one) is refused: seal with `age`.
+
+**The panel's own fetch** (`deployments/env_copies.py`): once a day, and soon after a job that changes a server's env
+files ended, the ssh-worker runs the forced command `server-env seal` on each server in service. The server seals to the
+key that root fixed on it; the request can only make it refuse, never name another key. What comes back passes the same
+checks as an upload, and becomes a new version only when it differs from the newest one. Nobody uploads it
+(`uploaded_by` is null), and each new version is in the audit log (`server.env_copy_fetched`). A server that gave no
+copy for three days opens the warning `env_backup.copy_missing`; the old copies stay. Nothing is asked while
+`ENV_BACKUP_RECIPIENT` is not set.
 
 A copy is due for a drill `ENV_BACKUP_DRILL_DAYS` (90) after the last passed one, or after the first upload; a failed
 drill is overdue at once. A daily task opens a warning alert per client and server, closed by a passed drill. Drills are

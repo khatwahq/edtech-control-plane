@@ -769,6 +769,36 @@ class StageCheck(BaseModel):
         ordering = ["-created_at", "id"]
 
 
+class EnvCopyFetch(BaseModel):
+    """The panel's newest try to fetch one server's sealed env files (``deployments.env_copies``); the files themselves
+    are versions in the vault (``envbackup.SealedCopy``). ``request``: this try's own id, new each time, so that a late
+    answer of an earlier try is never taken for this one's."""
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        OK = "ok"  # the vault has what the server has
+        FAILED = "failed"
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    server = models.OneToOneField(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    request = models.UUIDField()
+    state = models.CharField(max_length=7, choices=State.choices)
+    reason = models.CharField(max_length=24, blank=True)  # of the last try that failed: ``env_copies.REASONS``
+    asked_at = models.DateTimeField()
+    deadline = models.DateTimeField(null=True)  # the tick ends a try still active after it
+    ok_at = models.DateTimeField(null=True)
+    failing_since = models.DateTimeField(null=True)  # the first failure since the last copy
+    alerted = models.BooleanField(default=False)  # the warning is open
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["server_id"]
+
+
 class SiteSettings(BaseModel):
     """The contact and payment values the panel last read from one server's site (``deployments.site_settings``). Shown
     on the client's own public site, yet kept out of logs, audit entries and alerts. ``client``: whose site it was when
@@ -793,16 +823,19 @@ class SiteSettings(BaseModel):
 
 
 class SiteSettingsJob(BaseModel):
-    """One read (``show``) of a server's contact and payment values, run by the ssh-worker. It holds no value."""
+    """One read (``show``) or one change (``set``, ``deployments.site_changes``) of a server's contact and payment
+    values, run by the ssh-worker. A change holds the values it is about until it is settled, then none."""
 
     class Action(models.TextChoices):
         SHOW = "show"
+        SET = "set"
 
     class State(models.TextChoices):
         QUEUED = "queued"
         RUNNING = "running"
         DONE = "done"
         FAILED = "failed"
+        UNCLEAR = "unclear"  # a change that was sent, and no clear answer: the next read decides
 
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
@@ -813,6 +846,16 @@ class SiteSettingsJob(BaseModel):
     reason = models.CharField(max_length=24, blank=True)  # a fixed code: ``site_settings.REASONS``
     field = models.CharField(max_length=32, blank=True)  # the name of the field that was refused, never its value
     deadline = models.DateTimeField(null=True)  # the tick ends a job still active after it
+    # a change only. ``changes``: the changed keys by block; ``seen``: the values the person saw, then those the fresh
+    # read found; ``request``: the whole of both blocks as sent
+    changes = models.JSONField(null=True)
+    seen = models.JSONField(null=True)
+    request = models.JSONField(null=True)
+    expect_sha256 = models.CharField(max_length=64, blank=True, db_default="")
+    fields = models.JSONField(default=list, db_default=[])  # the names of the changed fields, for the record
+    accept_open_exams = models.BooleanField(default=False, db_default=False)
+    on_unfinished = models.BooleanField(default=False, db_default=False)  # finishes or corrects a cut-off change
+    sent = models.BooleanField(default=False, db_default=False)  # the request may have reached the server
     finished_at = models.DateTimeField(null=True)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()

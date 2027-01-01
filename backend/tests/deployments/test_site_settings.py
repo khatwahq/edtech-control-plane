@@ -52,7 +52,7 @@ def refusal(job, reason, exit_code, status="failed") -> str:
 @pytest.fixture(autouse=True)
 def queued(monkeypatch):
     calls = []
-    monkeypatch.setattr(site_settings, "_send", lambda name, pk: calls.append((name, str(pk))))
+    monkeypatch.setattr(site_settings, "send", lambda name, pk: calls.append((name, str(pk))))
     return calls
 
 

@@ -92,8 +92,10 @@ from releases.models import Release
 
 from . import approval, delivery, exitmap, prechecks
 from . import endpoints as endpoints  # GAP 15: the ssh-worker's way in, remote.endpoint_jobs
+from . import env_copies as env_copies  # the sealed env files fetched into the vault: remote.env_copy_jobs
 from . import provisioning as prepare  # noqa: F401  (GAP 4: the ssh-worker's way in, remote.prepare_jobs)
 from . import purge as purge  # go-live's demo purge: the ssh-worker's way in, remote.purge_jobs
+from . import site_changes as site_changes  # the same, to change them
 from . import site_settings as site_settings  # a site's contact and payment values: remote.site_settings_jobs
 from . import ssh_keys as server_keys  # noqa: F401  (the same, for a server's two SSH keys)
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
