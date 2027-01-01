@@ -2293,6 +2293,8 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
 | read a library's settings (`POST clients/<id>/library/check/`) | `video.manage` | the same, with a library linked. No step-up: it changes nothing |
 | apply the settings (`POST clients/<id>/library/apply/`) | `video.manage` | the same as a check, and the step-up `video.client` |
 | connect the library to the client's server (`POST clients/<id>/library/connect/`) | `video.manage` | the same as an apply |
+| set the library up, or give it a new key (`POST clients/<id>/library/setup/`, `rotate/`) | `video.manage`; with `library_key`: an Owner | the same as an apply; `setup` also without a library; `worker_not_ready` when nothing is there to seal a key to |
+| say that the older key is deleted at the service (`POST clients/<id>/library/old-key-deleted/`) | `video.manage` | step-up `video.client`; the link's version; an older key is listed (`no_old_key`) |
 | see the newest job (`GET clients/<id>/library/job/`) | `video.view` | read only: codes, ids, the settings wanted and found. Never the credential or an answer as received |
 
 - **The credential.** `VSTREAM_ADMIN_KEY` covers the whole account and could delete every client's library. Only the
@@ -2319,9 +2321,35 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   apply puts it right; nothing is sent by itself. A create has no field for the player, so a change follows at once. If
   that change fails, the library is linked all the same and the job ends `created_not_set_up`; an apply repairs it. The
   whole player is sent each time: a part of it could reset the rest.
-- **The two secrets the service does not give by API** (the library's API key and the webhook's secret) are typed once
-  by a person on the client's server, by a script of the platform. They never pass through the panel, which shows only
-  the line to run (`server.command`), with the library's id and the client's sites in it.
+- **Setup** (`video/library_setup.py`, `remote/video_setup_jobs.py`): one job does everything: the library, its
+  settings, the library's values on every server of the client in service, the webhook, the test message. It looks first
+  and does only what is missing, and its four steps are on the job. The webhook moves only when every server has the
+  values.
+  - **The library's key.** The service has no API that makes one, so `needs: library_key` asks an Owner to paste it, once.
+    Web seals it to the ssh-worker (`vault.services.seal_to`: X25519, HKDF, AES-GCM; the private half comes from
+    `SSH_KEK`, so web and the default worker cannot open it), bound to that one job. It is erased when the job takes it,
+    when the job ends, and after ten minutes in any case. The ssh-worker refuses the account's own key, a key that does not
+    reach the library, and one that opens any other library that the account lists: a server of one client never gets a
+    key of more. Where the account has no other library to try it on, the key is not taken either (`key_unproven`): an
+    empty library, made once at the service, is enough.
+    What this does not stop: web sees the key while it seals it, and whoever can write to the database can put another
+    public half in place of the worker's. The worker writes its own back every day, and a key sealed to another one is
+    refused (`key_unreadable`).
+  - **The webhook's secret and the signing pair** are read from the service by the ssh-worker, for the length of the job.
+  - **On the server:** `video-install show` and `set` (the platform's VSTREAM_VIDEO.md), two literals with one line on
+    stdin. The server answers with fingerprints, and puts its old values back by itself when it is not healthy with the
+    new ones. When that fails too: the critical alert `video.site_at_risk`, closed once every server has the values.
+    An answer that was lost opens it as a warning, and ends the job as not known. After either, the job touches no other
+    server. After a lost answer the server's word is not enough (its file may be ahead of what runs): the values are sent
+    again. Another library on the server is never replaced from here.
+  - **Kept:** the key's fingerprint and last four characters, who gave it and which server has it since when
+    (`VideoLibraryKey`, `VideoServerKey`). No secret is in a row, a log, a task, an audit event, an error or an answer: a
+    test reads the whole database, the logs and the answers.
+  - **A new key** (`rotate`) is the same job. No API deletes a key, so the older one is shown (`old_key`) once every server
+    has the new one, until a person says it is deleted (`video.old_key_deleted`).
+- **By hand, as before:** a person can type the key and the webhook's secret on the client's server, by a script of the
+  platform; the panel shows the line to run (`server.command`), with the library's id and the client's sites in it. A
+  setup then takes the server as it is.
 - **Connect**, after that: an apply that also sets the webhook (`https://api.<domain>/api/vstream/webhook/` and its four
   events), then asks the service for a signed test message. `connected_at` says when that was last asked for, not that
   the message arrived. From the first connect that read the settings, even one whose change was refused, a check shows
@@ -2335,7 +2363,7 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   or not known).
 - **Each check runs again** when the ssh-worker takes the job: the switches, the person's permission, the client, its
   slug, its domains and its link. While a job is active, the library is not linked or unlinked by hand.
-- **Audit and alert.** `video.library_job_requested`, `video.library_job_finished`, and for a created library the same
+- **Audit and alert.** `video.library_job_requested`, `video.library_job_finished`, `video.old_key_deleted`, and for a created library the same
   `video.library_linked` as a link by hand. One alert, `video.library_unsure`: a job that ended `unknown`, a created
   library that could not be linked, or a DRM change nobody asked for. Something may then be at the service that no page
   of the panel shows, and the job may end an hour after its request. A library linked by hand, or a later create or

@@ -294,6 +294,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'video.library_unlinked': 'مكتبة الفيديو اتفكّت من العميل',
   'video.library_job_requested': 'اتطلب من خدمة الفيديو شغل على مكتبة العميل',
   'video.library_job_finished': 'طلب مكتبة الفيديو خلص',
+  'video.old_key_deleted': 'اتسجّل إن المفتاح القديم لمكتبة الفيديو اتمسح من VStream',
   'video.plan_recorded': 'خطة الفيديو بتاعة العميل اتسجّلت',
   'video.extra_usage_recorded': 'دقايق الـ GPU بتاعة العميل اتسجّلت لشهر',
   'video.rates_recorded': 'قايمة تكلفة خدمة الفيديو اتسجّلت',

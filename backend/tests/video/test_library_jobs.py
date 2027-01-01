@@ -180,7 +180,8 @@ def test_who_may_ask_and_who_may_read(viewer, manager, clock, school):
     refused = AuditEvent.objects.filter(action="video.library_job_requested")  # guard: unscoped-ok: test
     assert {event.outcome for event in refused} == {"refused"} and refused.count() == 4
     assert viewer.get(path(school, "library/job/")).json() == {
-        "library_version": 0, "library_id": None, "connected_at": None, "server": None, "job": None
+        "library_version": 0, "library_id": None, "connected_at": None, "server": None, "job": None, "connection": None,
+        "old_key": None,
     }  # fmt: skip
     assert nobody.get(path(school, "library/job/")).status_code == 403
 

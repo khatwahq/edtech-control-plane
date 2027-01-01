@@ -24,7 +24,7 @@ import pytest
 
 from remote import actions
 from remote import services as remote
-from remote.actions import BootstrapMode, RemoteAction
+from remote.actions import BootstrapMode, RemoteAction, VideoValues
 
 BACKEND = Path(__file__).resolve().parents[2]
 HOSTILE_VERSIONS = [
@@ -92,6 +92,7 @@ SURFACE = {
     "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_harden", "prepare_close", "endpoints_show",
     "endpoints_update", "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
     "set_stage_check", "client_config_show", "client_config_change", "server_env_seal",
+    "video_install_show", "video_install_change",
 }  # fmt: skip
 
 
@@ -137,6 +138,11 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.client_config_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.client_config_change, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.server_env_seal, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
+        (remote.video_install_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (
+            remote.video_install_change,
+            {"server_id": uuid.UUID, "job_id": uuid.UUID, "values": VideoValues},  # checked, to stdin; no repr
+        ),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):

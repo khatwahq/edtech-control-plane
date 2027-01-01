@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
@@ -345,7 +346,8 @@ class VideoLibraryJob(BaseModel):
 
     ``create`` makes the library, links it and sets its player; ``check`` reads its settings; ``apply`` reads them and
     puts the protection, the domains and the player right; ``connect`` does the same, points the library's webhook at
-    the client's server and asks for a test message.
+    the client's server and asks for a test message. ``setup`` does all of it by itself, the client's servers included,
+    and ``rotate`` is a setup with a new key of the library (``video.library_setup``); only these two have ``steps``.
 
     ``queued`` -> ``running`` -> ``done``, ``failed`` or ``unknown`` (it was sent, and whether the service did it is not
     known). A job never runs twice. The row is its own outbox: ``chained_at`` is when the default worker recorded its
@@ -356,6 +358,8 @@ class VideoLibraryJob(BaseModel):
         CHECK = "check"
         APPLY = "apply"
         CONNECT = "connect"
+        SETUP = "setup"
+        ROTATE = "rotate"
 
     class State(models.TextChoices):
         QUEUED = "queued"
@@ -383,6 +387,16 @@ class VideoLibraryJob(BaseModel):
     deadline = models.DateTimeField(null=True, blank=True)  # while active: the tick ends a job past it
     finished_at = models.DateTimeField(null=True, blank=True)
     chained_at = models.DateTimeField(null=True, blank=True)
+    # setup, rotate (``video.library_setup``). ``db_default``: after a rollback the older code writes rows without them
+    steps = models.JSONField(default=list, db_default=[], blank=True)  # the four steps: words, ids and times only
+    needs = models.CharField(max_length=32, blank=True, default="", db_default="")  # what only a person can give
+    servers_ready = models.BooleanField(default=False, db_default=False)  # all servers have the values
+    # the library's key as a person pasted it, sealed to the ssh-worker: gone when the job takes it, ends or is late
+    sealed_key = models.TextField(blank=True, default="", db_default="")
+    sealed_until = models.DateTimeField(null=True, blank=True)
+    waited_too_long = models.BooleanField(
+        default=False, db_default=False
+    )  # a key was pasted, and erased before its use
 
     objects = ScopedManager.from_queryset(VideoLibraryJobQuerySet)()
 
@@ -410,3 +424,60 @@ class VideoLibraryJob(BaseModel):
                 name="video_library_job_says_why",
             ),
         ]
+
+
+class VideoSealingLock(models.Model):
+    """One row: the public half of the key that a pasted library key is sealed to. The ssh-worker writes it, and only
+    the ssh-worker can open what is sealed to it (``vault.services.open_sealed``)."""
+
+    ONLY = 1
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=ONLY, editable=False)
+    public = models.CharField(max_length=64)
+    written_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(id=1), name="video_sealing_lock_one_row")]
+
+    def __str__(self) -> str:
+        return f"sealing lock of {self.written_at:%Y-%m-%d}"
+
+
+class VideoLibraryKey(BaseModel):
+    """That a library has a key, never the key: a fingerprint the client's server can be asked for too, and the last
+    four characters, by which a person finds it in the service's dashboard. The key given last (``current_at``) is
+    the one its servers must have. No API of the service deletes a key, so an older one is listed until a person says it
+    is deleted."""
+
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
+    library_uuid = models.UUIDField()
+    fingerprint = models.CharField(max_length=16)
+    last4 = models.CharField(max_length=4, blank=True)  # empty: it was typed on the server, the panel never saw it
+    given_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    current_at = models.DateTimeField(default=timezone.now)  # when it was given last: one can come back after another
+    deleted_at = models.DateTimeField(null=True, blank=True)  # a person says: deleted at the service
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["-current_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["client", "library_uuid", "fingerprint"], name="video_library_key_once"),
+            models.CheckConstraint(
+                condition=Q(deleted_at__isnull=True, deleted_by__isnull=True)
+                | Q(deleted_at__isnull=False, deleted_by__isnull=False),
+                name="video_library_key_deleted_by",
+            ),
+        ]
+
+
+class VideoServerKey(BaseModel):
+    """Which library key a client's server has. ``unsure``: its last change gave no clear end, so what it says it has
+    may not be in force yet, and only a new change settles that."""
+
+    server = models.OneToOneField("fleet.Server", on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
+    held = models.ForeignKey(VideoLibraryKey, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    set_at = models.DateTimeField(null=True, blank=True)
+    unsure = models.BooleanField(default=False)

@@ -22,6 +22,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "maintenance.excess": { en: "Server in maintenance for too long", ar: "السيرفر في الصيانة بقاله كتير" },
   "video.library_unsure": { en: "Client's video library needs a look", ar: "مكتبة الفيديو بتاعة العميل محتاجة مراجعة" },
   "video.settings_not_applied": { en: "Video protection settings not confirmed", ar: "إعدادات حماية الفيديو ما اتأكدتش" },
+  "video.site_at_risk": { en: "Client's site may be down after new video values", ar: "موقع العميل ممكن يكون واقف بعد بيانات الفيديو الجديدة" },
   "video.reading_missing": { en: "Client's video usage is not being read", ar: "استهلاك الفيديو بتاع العميل مش بيتقرا" },
   // deployments, features files, suspension
   "deploy.failed": { en: "Deployment failed", ar: "النشر فشل" },

@@ -43,6 +43,7 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from . import library_jobs as library_jobs  # the ssh-worker's way in, remote.video_jobs
+from . import library_setup as library_setup  # and remote.video_setup_jobs
 from . import usage
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (

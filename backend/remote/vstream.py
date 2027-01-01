@@ -267,8 +267,13 @@ def _one(data, *, library_id: uuid.UUID | None = None, name: str | None = None) 
 
 
 def libraries_named(name: str) -> list[uuid.UUID]:
-    """Every library with exactly this name. The whole list is read, page by page until an empty one, because how
-    ``search`` matches and what ``meta`` holds are undocumented. A list not read to its end is an error, not "none"."""
+    """Every library with exactly this name."""
+    return [library_id for library_id, given in _all_libraries() if given == name]
+
+
+def _all_libraries() -> list[tuple[uuid.UUID, str]]:
+    """The account's libraries. The whole list is read, page by page until an empty one, because how ``search``
+    matches and what ``meta`` holds are undocumented. A list not read to its end is an error, not "none"."""
     found, seen = [], set()
     for page in range(1, MAX_PAGES + 1):
         rows = _parse(_page, _request("GET", f"{LIBRARIES}?page={page}"))
@@ -277,7 +282,7 @@ def libraries_named(name: str) -> list[uuid.UUID]:
         ids = {library_id for library_id, _ in rows}
         if ids <= seen:  # the same page again: the end cannot be told
             break
-        found += [library_id for library_id, given in rows if given == name and library_id not in seen]
+        found += [(library_id, given) for library_id, given in rows if library_id not in seen]
         seen |= ids
     raise ServiceError(BAD_RESPONSE)
 
@@ -340,6 +345,18 @@ def reaches(library_id: uuid.UUID, key: str) -> bool:
             return False
         raise
     return True
+
+
+def narrow(library_id: uuid.UUID, key: str) -> bool | None:
+    """Whether ``key`` opens this library and no other of the account. None: that cannot be told, because the account
+    has no other library to try it on. One that is listed before and after was there when it refused, so the refusal is
+    about the key; a library that was deleted meanwhile proves nothing."""
+    others = [other for other, _ in _all_libraries() if other != library_id]
+    if not others:
+        return None
+    if any(reaches(other, key) for other in others):
+        return False
+    return True if {other for other, _ in _all_libraries()} & set(others) else None
 
 
 def is_the_accounts(text: str) -> bool:

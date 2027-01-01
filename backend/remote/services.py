@@ -5,9 +5,11 @@
 §3.6). Runs only in the ssh-worker, the one process with ``SSH_KEK``; anywhere else every call is refused before it
 reads a key.
 
-Parameters are model ids and enums only (and, for ``deploy``, the registry password, which goes to stdin and nowhere
-else; ``install_features`` reads the signed file's bytes from its ``FeatureFile`` row and sends them on stdin;
-``rotate_features`` reads a ``MacRotation`` row's bytes and its paired file's, and sends both on one stdin).
+Parameters are model ids and enums only (and, for ``deploy``, the registry password, and for ``video_install_change``
+the video library's values, which go to stdin and nowhere else; ``install_features`` reads the signed
+file's bytes from its ``FeatureFile`` row and sends them on stdin;
+``rotate_features`` reads a ``MacRotation`` row's bytes and its paired file's, and sends both on
+one stdin).
 ``deploy`` and ``dry_run`` send deploy.sh's P10 frame (:func:`_frame`): the token line, then the ``release.json`` and
 its signature that the mirror stored on the ``Release`` row, length-prefixed; never logged. No
 function takes a command, a host or a version string: the version is the ``Release`` row's tag, the address
@@ -71,6 +73,7 @@ from releases import services as releases
 from releases.models import MAX_RELEASE_JSON, Release
 from releases.models import MAX_RELEASE_SIG as MAX_SIG
 from vault import services as vault
+from video.models import VideoLibraryJob
 
 from . import actions, transport
 from .actions import BootstrapMode, RemoteAction
@@ -98,6 +101,8 @@ __all__ = [
     "server_env_seal",
     "set_stage_check",
     "set_stage_live",
+    "video_install_change",
+    "video_install_show",
 ]
 
 logger = logging.getLogger(__name__)
@@ -129,6 +134,9 @@ TIMEOUTS = {
     # waits for the lock, restarts the backend and waits for it; when it is not healthy, the same once more to go back
     RemoteAction.CLIENT_CONFIG_CHANGE: 15 * 60,
     RemoteAction.SERVER_ENV_SEAL: 3 * 60,
+    RemoteAction.VIDEO_INSTALL_SHOW: 60,
+    # as the contact details: a short wait for the lock, a restart, and the same once more to go back
+    RemoteAction.VIDEO_INSTALL_CHANGE: 15 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -1051,3 +1059,47 @@ def server_env_seal(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcom
         raise
     _record_command(server_id, action, "", result=result)
     return result
+
+
+# --- the video library's values on a client's server (video.library_setup) ---------------------------------------
+
+
+def _video_install(server_id, job_id, values: actions.VideoValues | None) -> transport.Outcome:
+    action = RemoteAction.VIDEO_INSTALL_SHOW if values is None else RemoteAction.VIDEO_INSTALL_CHANGE
+    try:
+        _require_ssh_worker()
+        # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
+        row = VideoLibraryJob.objects.filter(pk=job_id, state=VideoLibraryJob.State.RUNNING).first()
+        if row is None or row.action not in (VideoLibraryJob.Action.SETUP, VideoLibraryJob.Action.ROTATE):
+            raise RemoteRefused("job_not_found")
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        if target.client_id != row.client_id:
+            raise RemoteRefused("client_changed")
+        try:
+            if values is None:
+                stdin = actions.video_install_show_stdin(str(row.pk), target.slug)
+            else:
+                stdin = actions.video_install_change_stdin(str(row.pk), target.slug, values)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER,
+            command=actions.video_install_command(change=values is not None), stdin=stdin,
+        )  # fmt: skip
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result
+
+
+def video_install_show(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> video-install show`` with ONE line on stdin: which video values the server has, as
+    fingerprints; nothing changes. ``job_id``: the setup under way, of this server's client; it is the request id."""
+    return _video_install(server_id, job_id, None)
+
+
+def video_install_change(server_id: uuid.UUID, job_id: uuid.UUID, values: actions.VideoValues) -> transport.Outcome:
+    """``ssh edtech-ops@<server> video-install set`` with the values as ONE line on stdin, never logged or kept. The
+    site's backend restarts, and the server goes back by itself when it is not healthy with them."""
+    return _video_install(server_id, job_id, values)

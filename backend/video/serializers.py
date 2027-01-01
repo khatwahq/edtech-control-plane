@@ -76,6 +76,11 @@ class VersionSerializer(Closed):
     version = _version()
 
 
+class LibraryKeySerializer(VersionSerializer):
+    # its form is checked by the service, whose words are fixed: no error here repeats it
+    library_key = serializers.CharField(required=False, allow_blank=False, max_length=512)
+
+
 class ExtraUsageSerializer(Closed):
     version = _version()
     gpu_minutes = WholeNumber(min_value=0, max_value=MAX_GPU_MINUTES)

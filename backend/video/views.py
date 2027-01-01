@@ -7,6 +7,8 @@
 | ``clients/<id>/library/`` | PUT, DELETE (``?version=``) | ``video.manage``, step-up ``video.client`` |
 | ``clients/<id>/library/job/`` | GET the newest job | ``video.view`` |
 | ``.../library/create/``, ``.../apply/``, ``.../connect/`` | POST | ``video.manage``, step-up ``video.client`` |
+| ``.../library/setup/``, ``.../rotate/`` | POST, with ``library_key`` once | the same; the key: an Owner |
+| ``.../library/old-key-deleted/`` | POST | ``video.manage``, step-up ``video.client`` |
 | ``clients/<id>/library/check/`` | POST | ``video.manage`` |
 | ``clients/<id>/plan/`` | POST a new version | ``video.manage``, step-up ``video.client`` |
 | ``clients/<id>/months/<yyyy-mm>/extra/`` | POST typed GPU minutes | ``video.manage`` |
@@ -17,7 +19,7 @@
 One client's answer holds its ``use``: this month so far and up to twelve ended months. A value that is not known is
 null with a ``reason`` (``no_library``, ``not_read``, ``not_typed``), never 0.
 
-The five job routes also need ``VIDEO_LIBRARY_ENABLED``. A POST answers 202: the ssh-worker does the work.
+The job routes also need ``VIDEO_LIBRARY_ENABLED``. A POST answers 202: the ssh-worker does the work.
 
 Money is whole millionths of a US dollar (``*_micro``), sizes are bytes. A markup, a package price and the
 reason for no margin are null for a reader with neither ``video.costs`` nor ``video.manage``; ``may_see_prices`` says
@@ -42,6 +44,7 @@ from .models import COSTS, PRICED_ITEMS, VIEW, VideoPrice, VideoRate
 from .serializers import (
     DEFAULT_MODE,
     ExtraUsageSerializer,
+    LibraryKeySerializer,
     LibrarySerializer,
     PlanSerializer,
     PriceSerializer,
@@ -209,6 +212,17 @@ def _job(found: library_requests.Latest) -> dict:
         "library_id": str(found.library_uuid) if found.library_uuid else None,  # linked now, whatever the job says
         "connected_at": found.connected_at,
         "server": found.server,
+        "connection": found.connection
+        and {
+            "connected_at": found.connected_at,
+            "key_last4": found.connection.last4 or None,
+            "key_set_at": found.connection.key_set_at,
+            "servers": [
+                {"server": str(one["id"]), **{name: one[name] for name in ("label", "set_at", "current", "unsure")}}
+                for one in found.connection.servers
+            ],
+        },
+        "old_key": found.old_key and {"last4": found.old_key.last4 or None, "since": found.old_key_since},
         "job": row
         and {
             "id": str(row.pk),
@@ -223,6 +237,11 @@ def _job(found: library_requests.Latest) -> dict:
             "settings": row.settings_found,
             "created_at": row.created_at,
             "finished_at": row.finished_at,
+            **(
+                {"steps": row.steps, "needs": row.needs or None, "key_expired": row.waited_too_long}
+                if row.steps
+                else {}
+            ),
         },
     }
 
@@ -242,6 +261,29 @@ class LibraryRequestView(_JobView):
             request.user, pk, action=self.action, version=version, request=request._request
         )
         return Response(_job(found), status=status.HTTP_202_ACCEPTED)
+
+
+class LibrarySetupView(_JobView):
+    """``setup`` and ``rotate``. The key, when one is given, goes to the service call and into nothing else here."""
+
+    action = ""
+
+    def post(self, request, pk):
+        library_requests.may_request(request.user, request=request._request)
+        values, version = _valid(LibraryKeySerializer, request)
+        found = library_requests.request_job(
+            request.user, pk, action=self.action, version=version, request=request._request, **values
+        )
+        return Response(_job(found), status=status.HTTP_202_ACCEPTED)
+
+
+class OldKeyDeletedView(_JobView):
+    def post(self, request, pk):
+        library_requests.may_confirm(request.user, request=request._request)
+        _, version = _valid(VersionSerializer, request)
+        return Response(
+            _job(library_requests.old_key_deleted(request.user, pk, version=version, request=request._request))
+        )
 
 
 class ClientPlanView(_View):

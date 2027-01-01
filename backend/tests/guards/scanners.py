@@ -912,6 +912,9 @@ ALLOWED_CREDENTIAL_LIKE_FIELDS = {
         for contact in ("phone", "whatsapp", "email")
         for part in ("key_version", "nonce", "ciphertext")
     ),
+    # a video library's key that an Owner pasted, sealed to the ssh-worker (vault.services.seal_to): web and the default
+    # worker cannot open it, and it is erased when the job takes it, ends, or is ten minutes old (video.library_setup)
+    ("video", "sealed_key"),
 }
 _CREDENTIAL_NAME = re.compile(
     r"pass|secret|token|private|credential|cert|otp|seed|cookie|pem|nonce|cipher|hmac|apikey|api_key|access_key"
