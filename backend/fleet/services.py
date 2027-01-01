@@ -352,11 +352,12 @@ def restore_client(actor, client: Client, *, version: int | None, request=None) 
 # --- the uat -> live transition (deployments.golive) ---------------------------------------------------------------
 
 
-def mark_live(client: Client, *, offsite_backup_waived: bool) -> None:
+def mark_live(client: Client, *, offsite_backup_waived: bool, at=None) -> None:
     """The ONLY writer of ``stage = live`` and ``went_live_at`` (a test enforces it). Only ``deployments.golive`` calls
-    it, inside its own transaction, with ``client`` locked and every check passed; its audit event covers the change."""
+    it, inside its own transaction, with ``client`` locked and every check passed; its audit event covers the change.
+    ``at``: when it really happened, for a go-live that was done by hand and is recorded later."""
     client.stage = Client.Stage.LIVE
-    client.went_live_at = timezone.now()
+    client.went_live_at = at or timezone.now()
     client.offsite_backup_waived = offsite_backup_waived
     client.version += 1
     client.save(update_fields=["stage", "went_live_at", "offsite_backup_waived", "version", "updated_at"])

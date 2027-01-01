@@ -14,6 +14,7 @@ urlpatterns = [
     path("servers/<uuid:pk>/page/deploys/", server_page.ServerDeploysView.as_view(), name="server-page-deploys"),
     path("clients/<uuid:pk>/go-live/", golive_views.GoLiveView.as_view(), name="client-go-live"),
     path("clients/<uuid:pk>/go-live/check/", golive_views.GoLiveCheckView.as_view(), name="client-go-live-check"),
+    path("clients/<uuid:pk>/go-live/record/", golive_views.GoLiveRecordView.as_view(), name="client-go-live-record"),
     path("deployments/<uuid:pk>/", views.DeploymentDetailView.as_view(), name="deployment"),
     path("deployments/<uuid:pk>/confirm/", views.ConfirmView.as_view(), name="deployment-confirm"),
     path("deployments/<uuid:pk>/approve/", views.ApproveView.as_view(), name="deployment-approve"),
