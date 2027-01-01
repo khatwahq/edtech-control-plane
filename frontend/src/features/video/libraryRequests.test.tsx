@@ -175,7 +175,7 @@ describe("a request about the library, and leaving its page", () => {
       if (again) expect(again).toBeDisabled();
       await act(async () => second.settle(Response.json(library)));
       await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeEnabled());
-      expect(screen.queryByText(/It is not known/)).toBeNull();
+      expect(screen.queryByText(/It is not known whether it was sent/)).toBeNull();
       expect(app.sent).toHaveLength(1);
       expect(JSON.stringify(app.store.getState())).not.toContain(VALUE);
     });

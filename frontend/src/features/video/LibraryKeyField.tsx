@@ -2,39 +2,41 @@ import { type FormEvent, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { useSendLibraryKey } from "./libraryKeyApi";
 
-/** Password managers and the browser's own help stay out of the field. */
-const LEFT_ALONE = { autoComplete: "off", autoCorrect: "off", autoCapitalize: "off", spellCheck: false, "data-1p-ignore": "", "data-bwignore": "", "data-lpignore": "true", "data-form-type": "other" } as const;
+export interface KeyRefusal { code?: string; status?: number }
+
+/** Password managers and the browser's own help stay out of the field. "off" is not kept for a password: "new-password" is what fills in no saved one. */
+const LEFT_ALONE = { autoComplete: "new-password", autoCorrect: "off", autoCapitalize: "off", spellCheck: false, "data-1p-ignore": "", "data-bwignore": "", "data-lpignore": "true", "data-form-type": "other" } as const;
 
 /**
  * The fallback where VStream gives the panel no key for this library by itself (Supervisor, 30 Dec 21:35): an Owner pastes
  * it once. The value lives in the input alone: it is read when the form is sent, and the input is emptied at that moment,
- * whatever the answer will be. To remove the fallback, delete this file, libraryKeyApi.ts, their test and the one place in
- * VideoLibraryCard.tsx.
+ * whatever the answer will be. A refusal is the card's to say, as the read after it may take this field away. To remove the
+ * fallback, delete this file, libraryKeyApi.ts, their test and its places in VideoLibraryCard.tsx (the field and `keyNotice`).
  */
-export function LibraryKeyField({ clientId, action, version, busy, words }: {
-  clientId: string; action: "setup" | "rotate"; version: number; busy: boolean; /** A refusal in words. */ words: (error: unknown, fill: FilledText) => string;
+export function LibraryKeyField({ clientId, action, version, busy, answered }: {
+  clientId: string; action: "setup" | "rotate"; version: number; busy: boolean; /** Null when a key is on its way; then why it was refused, if it was. Never the value. */ answered: (error: KeyRefusal | null) => void;
 }) {
   const fill = useFilledBoardText();
   const id = useId();
   const { send } = useSendLibraryKey(clientId);
   const [empty, setEmpty] = useState(false);
-  const [refused, setRefused] = useState<{ code?: string; status?: number } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const field = event.currentTarget.elements.namedItem("library_key") as HTMLInputElement;
     const value = field.value.trim(); // the spaces and the line ends that a copy takes along
     field.value = "";
-    setRefused(null);
     setEmpty(!value);
     if (!value) return field.focus();
+    answered(null);
     const sent = send({ clientId, action, version }, value);
-    const error = (await sent)?.error ?? null;
-    setRefused(error?.code === "invalid" ? { ...error, code: "invalid_library_key" } : error); // the key is the only thing typed here: one too long fails the form's check
+    const answer = await sent;
+    const error = answer ? answer.error ?? null : { code: "job_active", status: 409 }; // not sent at all: another request was quicker
+    answered(error?.code === "invalid" ? { ...error, code: "invalid_library_key" } : error); // the key is the only thing typed here: one too long fails the form's check
   }
 
   return (
@@ -49,7 +51,6 @@ export function LibraryKeyField({ clientId, action, version, busy, words }: {
         <span id={`${id}-note`} className="text-t3">{fill("It goes to the client's servers. Until then the panel keeps it sealed, for ten minutes at most.")}</span>
       </div>
       {empty && <p role="alert" className="m-0 text-bad">{fill("The field was empty, so nothing was sent. Paste the library's key first.")}</p>}
-      {refused && !busy && <p role="alert" className="m-0 text-bad">{words(refused, fill)}{refused.code !== "owner_required" && ` ${fill("The field was emptied. Paste the key again.")}`}</p>}
     </form>
   );
 }

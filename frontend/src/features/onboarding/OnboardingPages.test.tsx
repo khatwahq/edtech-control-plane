@@ -235,6 +235,31 @@ describe("the onboarding wizard (W-1)", () => {
     expect(screen.queryByText(waits)).toBeNull();
   });
 
+  it.each([
+    ["en", "The library's key", "Send the key", "The key was not sent on: a request about this library was already under way. When the panel asks for the key, paste it again."],
+    ["ar", "مفتاح المكتبة", "ابعت المفتاح", "المفتاح ما اتبعتش: كان فيه طلب شغّال على المكتبة دي. لما اللوحة تطلب المفتاح، الصقه تاني."],
+  ] as const)("(%s) in the video step too, a refused key is said after its field is gone", async (language, label, button, text) => {
+    const user = userEvent.setup();
+    const base = detail();
+    const video = { ...base.steps[0]!, key: "video", title: "Video library", state: "current" as const, number: null, optional: true };
+    const AT = "2026-12-30T10:00:00Z", ID = "11111111-1111-4111-8111-111111111111";
+    const step = (name: string, state: string) => ({ name, state, failure_code: "", at: null });
+    const job = { id: "j1", action: "setup", state: "done", failure_code: "", library_name: "x", domains: [], library_id: ID, settings_before: [], settings: [], created_at: AT, finished_at: AT as string | null, needs: "library_key" as string | null,
+      steps: [step("create", "done"), step("settings", "done"), step("server", "waiting"), step("test", "waiting")] };
+    let library = { library_version: 1, library_id: ID, connection: null, old_key: null, job };
+    const rest = wizard(detail({ resume_step: "video", steps: [...base.steps, video] }));
+    renderApp("/onboarding/o1", { ...meWith("clients.onboard", "clients.view", "video.view", "video.manage"), language, roles: [{ id: "r0", name: "Owner", is_system: true }] }, (request, url) => {
+      if (url.pathname === "/api/video/clients/c1/library/job/") return Response.json(library);
+      if (url.pathname === "/api/video/clients/c1/library/setup/") { library = { ...library, job: { ...job, id: "j2", state: "running", finished_at: null, needs: null } }; return apiError(409, "job_active"); }
+      if (url.pathname === "/api/clients/c1/") return Response.json({ id: "c1", name: "Client A", slug: "client-a", domain: "a.example.test", status: "active", contacts: [], version: 1 });
+      return rest(request, url);
+    });
+    await user.type(await screen.findByLabelText(label), "made-up-value-for-this-test-3316");
+    await user.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(screen.queryByLabelText(label)).toBeNull());
+    expect(screen.getByText(text)).toBeVisible();
+  });
+
   it("opens the step to resume when the video step it was on is gone from a newer answer", async () => {
     const base = detail({ resume_step: "contract" });
     let d = detail({ resume_step: "video", steps: [...base.steps, { ...base.steps[0]!, key: "video", number: null, optional: true }] });

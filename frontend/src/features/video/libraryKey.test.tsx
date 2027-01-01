@@ -133,7 +133,7 @@ describe("the library's key, pasted once", () => {
     open(asking(), () => Response.json({}, { status: 202 }), language);
     const input = await field(language);
     expect(input).toHaveAttribute("type", "password");
-    expect(input).toHaveAttribute("autocomplete", "off");
+    expect(input).toHaveAttribute("autocomplete", "new-password"); // "off" is not kept by browsers for a password
     expect(input).toHaveAttribute("spellcheck", "false");
     expect(input).toHaveAttribute("dir", "ltr");
     expect(input).not.toHaveAttribute("placeholder");

@@ -212,6 +212,12 @@ export const VIDEO_AR: Record<string, string> = {
   "The pasted key waited for more than ten minutes, so the panel erased it, and no server got it. It has to be pasted again.": "المفتاح اللي اتلصق استنى أكتر من عشر دقايق، فاللوحة مسحته، ومفيش سيرفر خده. لازم يتلصق من جديد.",
   "This does not look like a key from VStream. Nothing was sent.": "ده مش شكل مفتاح من VStream. مفيش حاجة اتبعتت.",
   "The panel cannot take a key yet. Nothing was sent. Try again in about a minute.": "اللوحة لسه مش جاهزة تستلم مفتاح. مفيش حاجة اتبعتت. حاول تاني بعد حوالي دقيقة.",
+  "The key was not sent on: a request about this library was already under way.": "المفتاح ما اتبعتش: كان فيه طلب شغّال على المكتبة دي.",
+  "The key was not sent on: someone else changed this library meanwhile.": "المفتاح ما اتبعتش: حد تاني غيّر حاجة في المكتبة دي في الوقت ده.",
+  "The key was not sent on: the client is archived.": "المفتاح ما اتبعتش: العميل ده متأرشف.",
+  "The key was not sent on: this client has no library.": "المفتاح ما اتبعتش: العميل ده مالوش مكتبة.",
+  "It is not known whether the key was sent: the answer was lost.": "مش معروف المفتاح اتبعت ولا لأ: الرد ضاع.",
+  "When the panel asks for the key, paste it again.": "لما اللوحة تطلب المفتاح، الصقه تاني.",
   "There is no old key left to delete.": "مفيش مفتاح قديم باقي يتمسح.",
   // the way by hand, until the API sets a library up by itself (LibraryByHand.tsx)
   "Get the two secrets from VStream": "هات السرّين من VStream",

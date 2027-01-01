@@ -136,6 +136,17 @@ export const REFUSAL_TEXT: Record<string, string> = {
   worker_not_ready: "The panel cannot take a key yet. Nothing was sent. Try again in about a minute.",
   no_old_key: "There is no old key left to delete.",
 };
+/** The same for a pasted key, where the read after it may take the field away: what became of the key, whatever the page shows by then. */
+export const KEY_NOT_SENT: Record<string, string> = {
+  job_active: "The key was not sent on: a request about this library was already under way.",
+  stale_version: "The key was not sent on: someone else changed this library meanwhile.",
+  client_archived: "The key was not sent on: the client is archived.",
+  not_linked: "The key was not sent on: this client has no library.",
+};
+export const KEY_UNSURE = "It is not known whether the key was sent: the answer was lost.";
+/** Beside the field, and where there is none now: only the panel knows whether it still needs a key. */
+export const KEY_AGAIN = "The field was emptied. Paste the key again.";
+export const KEY_ASKED_AGAIN = "When the panel asks for the key, paste it again.";
 
 /** The four steps: what each is called and what it does. */
 export const STEP_TEXT: Record<LibraryStepName, [title: string, text: string]> = {
@@ -297,8 +308,8 @@ export function protectionOf(job: LibraryJob | null, libraryId: string | null): 
   return read.length === PROTECTION.length && read.every((row) => row.state === "same") ? "right" : "unchecked";
 }
 
-export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, SERVER_FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT, NEXT_TEXT, NO_BUTTON_TEXT, NEEDS_TEXT].flatMap((texts) => Object.values(texts))
-  .concat(...Object.values(STEP_TEXT), ...Object.values(WAITING_TEXT), WAITS_OTHERWISE, LOST_ANSWER, STOPPED_UNSURE, LATE_KEY, KEY_EXPIRED, SITE_MAY_BE_DOWN, NEEDS_OTHERWISE, OWNER_ADDS_KEY, OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
+export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, SERVER_FAILURE_TEXT, REFUSAL_TEXT, KEY_NOT_SENT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT, NEXT_TEXT, NO_BUTTON_TEXT, NEEDS_TEXT].flatMap((texts) => Object.values(texts))
+  .concat(KEY_UNSURE, KEY_AGAIN, KEY_ASKED_AGAIN, ...Object.values(STEP_TEXT), ...Object.values(WAITING_TEXT), WAITS_OTHERWISE, LOST_ANSWER, STOPPED_UNSURE, LATE_KEY, KEY_EXPIRED, SITE_MAY_BE_DOWN, NEEDS_OTHERWISE, OWNER_ADDS_KEY, OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>
