@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useT } from "@/i18n";
 import { STEP_UP_AR } from "@/i18n/stepUpPurposes";
 import type { ApiError } from "@/lib/api/errors";
-import { setStepUpHandler } from "@/lib/api/stepUp";
+import { setStepUpCanceller, setStepUpHandler } from "@/lib/api/stepUp";
 
 import { AuthProblem } from "./AuthProblem";
 import { useAuthError } from "./authErrors";
@@ -47,7 +47,13 @@ export function StepUpDialog() {
           setPending(next);
         }),
     );
-    return () => setStepUpHandler(null);
+    setStepUpCanceller((purpose) => {
+      if (pendingRef.current?.purpose !== purpose) return;
+      pendingRef.current.resolve(false);
+      pendingRef.current = null;
+      setPending(null);
+    });
+    return () => { setStepUpHandler(null); setStepUpCanceller(null); };
   }, []);
 
   function close(ok: boolean) {
@@ -61,6 +67,7 @@ export function StepUpDialog() {
     if (!pending) return;
     setError(null);
     const result = await stepUp({ purpose: pending.purpose, code });
+    if (pendingRef.current !== pending) return; // cancelled, or another question, while the code was checked
     if (!result.error) return close(true);
     const wrong = (result.error as Partial<ApiError>).code === "invalid_credentials";
     if (wrong) {

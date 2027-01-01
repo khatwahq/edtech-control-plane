@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { routes } from "@/app/router";
 import { signOutFromMenu } from "@/test/api";
 import { api } from "@/lib/api/api";
-import { requestStepUp } from "@/lib/api/stepUp";
+import { cancelStepUp, requestStepUp } from "@/lib/api/stepUp";
 
 import { StepUpDialog } from "./StepUpDialog";
 
@@ -268,6 +268,27 @@ describe("step-up dialog", () => {
     await user.click(screen.getByRole("button", { name: "Confirm" }));
     await expect(outcome).resolves.toBe(true);
     expect(sent.at(-1)?.body).toEqual({ purpose: "step_up.test", code: "123456" });
+  });
+
+  it("is closed as cancelled by the page that asked, also while the code is checked; a question for another purpose stays", async () => {
+    let answer!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+    renderApp("/login");
+    let first: Promise<boolean> = Promise.resolve(true), second: Promise<boolean> = Promise.resolve(true);
+    act(() => { first = requestStepUp("step_up.test"); });
+    await screen.findByRole("dialog");
+    act(() => cancelStepUp("recovery_codes.regenerate"));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    const user = userEvent.setup();
+    await user.type(screen.getAllByLabelText("Authenticator code").at(-1)!, "123456");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    act(() => cancelStepUp("step_up.test"));
+    await expect(first).resolves.toBe(false);
+    act(() => { second = requestStepUp("recovery_codes.regenerate"); });
+    await act(async () => answer(new Response(null, { status: 204 }))); // the code of the question that was cancelled
+    expect(await screen.findByRole("dialog")).toBeVisible(); // the new question is still open
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await expect(second).resolves.toBe(false);
   });
 
   it("resolves false when cancelled", async () => {
