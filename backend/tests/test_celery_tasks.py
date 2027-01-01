@@ -17,7 +17,7 @@ TASK = re.compile(r"^@(shared_task|app\.task)\b", re.MULTILINE)
 def _sources():
     root = Path(settings.BASE_DIR)
     for path in root.rglob("*.py"):
-        if path.relative_to(root).parts[0] != "tests":
+        if path.relative_to(root).parts[0] not in ("tests", ".venv"):
             yield ".".join(path.relative_to(root).with_suffix("").parts), path.read_text()
 
 
