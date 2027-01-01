@@ -46,16 +46,22 @@ export function valueOf(server: SiteServer, key: FieldKey): string | null | unde
 const plain = (key: FieldKey, value: string | null | undefined) => (blockOf(key) === "payment" && value === null ? "" : value);
 export const sameValue = (key: FieldKey, a: string | null | undefined, b: string | null | undefined) => plain(key, a) === plain(key, b);
 
-/** Marks that a paste may bring along and nobody can see: writing direction, zero width, byte order. */
-const HIDDEN = /[\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
-export const clean = (value: string) => value.replace(HIDDEN, "").replace(/\r\n?/g, "\n").trim();
+/** Marks that a paste may bring along and nobody can see (writing direction, zero width, byte order): the server refuses them. */
+const HIDDEN = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+/** The zero-width joiners: part of how Arabic and emoji are written, so the instructions may hold them. */
+const JOINERS = /[\u200c\u200d]/g;
+const withoutMarks = (value: string, key?: FieldKey) => (key === "payment.instructions" ? value : value.replace(JOINERS, "")).replace(HIDDEN, "");
+export const clean = (value: string, key?: FieldKey) => withoutMarks(value, key).replace(/\r\n?/g, "\n").trim();
 
 /** ٠-٩ and ۰-۹ as 0-9, one for one; everything else stays as typed. */
 export const latinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf));
 
+/** What a field makes of a typed or pasted text at once, so that the eye sees what is sent: no hidden marks, and 0-9 where the server takes only these. */
+export const tidy = (field: SiteField, value: string) => { const text = withoutMarks(value, field.key); return field.digits ? latinDigits(text) : text; };
+
 /** What the contract does not accept in this field (CLIENT_CONFIG_CONTRACT.md, "Fields"). An empty field is always good. */
 export function problemOf(key: FieldKey, raw: string): string | undefined {
-  const value = clean(raw);
+  const value = clean(raw, key);
   if (!value) return undefined;
   const length = [...value].length;
   switch (key) {
@@ -90,7 +96,7 @@ export const hasArabicDigits = (field: SiteField, value: string | null | undefin
 
 /** What to look at again in a value that the contract takes. Only a hint, it never stops anyone. */
 export function hintsOf(field: SiteField, raw: string | null | undefined): string[] {
-  const value = clean(raw ?? "");
+  const value = clean(raw ?? "", field.key);
   if (field.key === "payment.instructions") return /[0-9٠-٩۰-۹][ \u00a0]+[0-9٠-٩۰-۹]/.test(value) ? ["Numbers with spaces can appear in reverse order in Arabic text. Write them without spaces."] : [];
   const digits = latinDigits(value);
   const hints: string[] = [];
@@ -119,7 +125,7 @@ export function linesOf(draft: Draft, servers: SiteServer[], allowed: Record<Blo
   return FIELDS.flatMap((field) => {
     const raw = draft[field.key];
     if (raw === undefined || !allowed[blockOf(field.key)]) return [];
-    const value = clean(field.digits ? latinDigits(raw) : raw);
+    const value = clean(tidy(field, raw), field.key);
     if (servers.every((server) => sameValue(field.key, valueOf(server, field.key), value))) return [];
     return [{ field, value, from: valuesOn(servers, field.key) }];
   });
@@ -163,7 +169,7 @@ export function openExams(server: SiteServer, readAgain: boolean): number | null
 
 interface ReasonText {
   /** What it means for the site. */
-  site: "unchanged" | "untouched" | "old" | "down" | "unknown";
+  site: "unchanged" | "untouched" | "old" | "down" | "unknown" | "read";
   text: string;
   /** What "Try again" opens: the fields, the confirm step, or nothing (there is no point in asking again). */
   again: "edit" | "confirm" | null;
@@ -190,15 +196,27 @@ export const SITE_TEXT: Record<ReasonText["site"], string | null> = {
   old: "The old values are back on the site.",
   down: "Call whoever looks after the servers now, and open the site to check it.",
   unknown: null,
+  read: null,
+};
+/** Why a read failed. It changed nothing, so nothing is said about the site. The server's `state` is the same for all of these. */
+const READ_FAILED: Record<string, string> = {
+  not_offered: REASONS.not_offered!.text,
+  config: REASONS.config!.text,
+  deploy_running: "A deployment or a change is at work there. Read it again in a minute.",
+  unreachable: "There was no connection to the server.",
+  no_answer: "The server did not give a whole answer.",
 };
 export function reasonOf(job: SiteJob): ReasonText {
-  if (job.action === "show") return { site: "unchanged", again: null, text: job.reason === "not_offered" ? REASONS.not_offered!.text : "The server could not be read." };
+  if (job.action === "show") return { site: "read", again: null, text: job.reason && Object.hasOwn(READ_FAILED, job.reason) ? READ_FAILED[job.reason]! : "The server could not be read." };
   if (job.reason && Object.hasOwn(REASONS, job.reason)) return REASONS[job.reason]!;
   return job.state === "unclear" ? REASONS.no_answer! : { site: "unchanged", again: "confirm", text: "It stopped before the change." };
 }
 
 /** Whether the normal form may write to it. A cut-off change is finished or corrected first, alone; "not known" closes nothing. */
 export const takesEdits = (server: SiteServer) => server.state === "known" && server.unfinished_change !== true;
+
+/** The read that failed last, when it is what ran last: then it says why the server's values are old. */
+export const failedReadOf = (server: SiteServer) => (server.job?.action === "show" && server.job.state === "failed" ? server.job : null);
 
 /** What a job says about the site. On a server with a cut-off change nobody can say that it "keeps its old values". */
 export const siteOf = (job: SiteJob, server: SiteServer) => {

@@ -58,6 +58,10 @@ describe("the second typing", () => {
   });
   it("marks nobody sees, brought by a paste, do not get into a value", () => {
     expect(clean("\u200f000\u202c 111\ufeff ")).toBe("000 111");
+    for (const mark of ["\u061c", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u202a", "\u202e", "\u2060", "\u2066", "\u2069", "\ufeff"]) expect(clean(`0${mark}1`), mark.charCodeAt(0).toString(16)).toBe("01");
+  });
+  it("the instructions keep the two joiners, which Arabic and emoji are written with; the server takes them there", () => {
+    expect(clean("a\u200cb\u200dc\u200f", "payment.instructions")).toBe("a\u200cb\u200dc");
   });
 });
 

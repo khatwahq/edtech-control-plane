@@ -29,7 +29,7 @@ export interface SiteServer {
   server: string;
   name: string;
   stage: "uat" | "live";
-  /** `not_offered`: the server's scripts or its release are older than this function. */
+  /** `not_offered`: the server's scripts or its release are older than this function. `unreachable`: the last read failed, for whatever reason (`job.reason`). */
   state: "known" | "never_read" | "not_offered" | "unreachable";
   /**
    * true: an earlier change was cut off. The values are those in the server's file, and the site may still run with the
@@ -52,9 +52,10 @@ export interface SiteServer {
 }
 
 export interface SiteSettings {
-  /** Moves when a stored value or the list of servers changes. */
+  /** Another number when a stored value or the list of servers changes. It is no counter: compare it for equality only. */
   version: number;
   can_edit: { contact: boolean; payment: boolean };
+  /** The servers that are set up; a planned one is not in it. */
   servers: SiteServer[];
 }
 
@@ -81,7 +82,7 @@ export const siteSettingsApi = api.injectEndpoints({
       providesTags: ["SiteSettings"],
       extraOptions: { silent: true },
     }),
-    /** Reads every server again. */
+    /** Reads every server again. Only for a person with one of the two edit permissions, and not for an archived client. */
     refreshSiteSettings: build.mutation<SiteSettings, string>({
       query: (clientId) => ({ url: path(clientId, "refresh/"), method: "POST" }),
       extraOptions: { silent: true },

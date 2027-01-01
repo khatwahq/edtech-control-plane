@@ -15,7 +15,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useGetSiteSettingsQuery, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
-import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, WHO_FINISHES, hasArabicDigits, isWorking, takesEdits, valueOf, valuesOn } from "./siteSettingsRules";
+import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, WHO_FINISHES, failedReadOf, hasArabicDigits, isWorking, takesEdits, valueOf, valuesOn } from "./siteSettingsRules";
 import { SiteSettingsSheet } from "./SiteSettingsSheet";
 import { namesOf, useWhen } from "./text";
 
@@ -62,8 +62,8 @@ function CutOff({ server, mayFinish, open }: { server: SiteServer; /** null: nob
 }
 
 /** One server: where its values stand, then the values it had when it was last read. */
-function ServerPart({ server, seesPayment, seesState, mayFinish, open, first }: {
-  server: SiteServer; seesPayment: boolean; seesState: boolean; mayFinish: boolean | null; open: (sheet: Open) => void; first: boolean;
+function ServerPart({ server, seesPayment, seesState, mayRead, mayFinish, open, first }: {
+  server: SiteServer; seesPayment: boolean; seesState: boolean; mayRead: boolean; mayFinish: boolean | null; open: (sheet: Open) => void; first: boolean;
 }) {
   const fill = useFilledBoardText();
   const when = useWhen();
@@ -77,7 +77,7 @@ function ServerPart({ server, seesPayment, seesState, mayFinish, open, first }: 
         <StatusBadge>{fill(server.stage === "live" ? "Live" : "UAT")}</StatusBadge>
         {server.state === "never_read" && <StatusBadge>{fill("Not read yet")}</StatusBadge>}
         {server.state === "not_offered" && <StatusBadge tone="warn" dot>{fill("Not on this server yet")}</StatusBadge>}
-        {server.state === "unreachable" && <StatusBadge tone="bad" dot>{fill("The server does not answer")}</StatusBadge>}
+        {server.state === "unreachable" && !failedReadOf(server) && <StatusBadge tone="warn" dot>{fill("Could not be read · state")}</StatusBadge>}
         {server.read_at && <span className="text-[12px] text-t3">{fill("Read: {when}", { when: when(server.read_at) })}</span>}
         {server.changed_at && <span className="text-[12px] text-t3">{server.changed_by
           ? fill("Last changed from here: {when}, {name}", { when: when(server.changed_at), name: server.changed_by })
@@ -86,9 +86,9 @@ function ServerPart({ server, seesPayment, seesState, mayFinish, open, first }: 
       {change && <JobLine job={change} server={server} seesState={seesState} />}
       {server.job?.action === "show" && <JobLine job={server.job} server={server} />}
       {server.unfinished_change === true && <CutOff server={server} mayFinish={mayFinish} open={open} />}
-      {server.state === "never_read" && !isWorking(server.job) && <NotAvailable>{fill("Nobody has read this server yet, so what students see is not known here. Press Read again.")}</NotAvailable>}
+      {server.state === "never_read" && !isWorking(server.job) && <NotAvailable>{fill(mayRead ? "Nobody has read this server yet, so what students see is not known here. Press Read again." : "Nobody has read this server yet, so what students see is not known here.")}</NotAvailable>}
       {server.state === "not_offered" && <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("It needs a newer release, and its server scripts refreshed once after it. Until then these values are changed on the server itself.")}</p>}
-      {server.state === "unreachable" && hasValues && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill("These are the values of the last read. They may have changed since.")}</p>}
+      {(server.state === "unreachable" || server.state === "not_offered") && hasValues && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill("These are the values of the last read. They may have changed since.")}</p>}
       {hasValues && (
         <div className="grid grid-cols-1 items-start gap-x-10 gap-y-4 min-[1100px]:grid-cols-2">
           {server.contact && <Fields title={fill("Contact details")} fields={CONTACT_FIELDS} server={server} />}
@@ -144,6 +144,7 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
   if ((settings.error as { status?: number } | undefined)?.status === 404) return null;
   if (!data) return <Card title={title}>{settings.isError ? <QueryError compact title={fill("Could not load")} error={settings.error} retry={settings.refetch} /> : <NotAvailable>…</NotAvailable>}</Card>;
 
+  // a read opens connections to the servers: the API takes it from the same people, and this card never asks for it by itself
   const mayEdit = client.status !== "archived" && (data.can_edit.contact || data.can_edit.payment);
   const seesPayment = data.can_edit.payment || data.servers.some((server) => server.payment !== null);
   const reading = refreshing.isLoading || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
@@ -155,17 +156,17 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
     setRefused(result.error ?? null);
   }
   return (
-    <Card title={title} action={data.servers.length > 0 && (
+    <Card title={title} action={mayEdit && data.servers.length > 0 && (
       <span className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" size="compact" disabled={reading || changing} onClick={() => void readAgain()}>{fill(reading ? "Reading…" : "Read again")}</Button>
-        {mayEdit && <Button type="button" size="compact" disabled={changing || !anyOpen} onClick={() => setSheet({ way: "edit" })}>{fill("Edit")}</Button>}
+        <Button type="button" size="compact" disabled={changing || !anyOpen} onClick={() => setSheet({ way: "edit" })}>{fill("Edit")}</Button>
       </span>
     )}>
       <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("Contact details stand at the foot of the site and on its legal pages. Payment numbers stand on the page of an order that is not paid yet.")}</p>
       <FormError message={refused ? describeApiError(refused) : settings.isError ? describeApiError(settings.error) : null} />
-      {data.servers.length === 0 && <NotAvailable>{fill("This client has no server yet.")}</NotAvailable>}
+      {data.servers.length === 0 && <NotAvailable>{fill("No server of this client is set up yet, so there is nothing to show. Its values appear here once one is.")}</NotAvailable>}
       <Differences data={data} seesPayment={seesPayment} />
-      {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} seesState={seesState} mayFinish={mayFinish} open={setSheet} first={index === 0} />)}
+      {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} seesState={seesState} mayRead={mayEdit} mayFinish={mayFinish} open={setSheet} first={index === 0} />)}
       {sheet && <SiteSettingsSheet clientId={client.id} clientName={client.name} data={data} start={sheet.way} only={sheet.way === "edit" ? undefined : sheet.server} close={() => setSheet(null)} />}
     </Card>
   );

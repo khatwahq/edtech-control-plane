@@ -17,8 +17,8 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { Hints, JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
 import {
-  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, WHO_FINISHES, changeOf, clean, hasArabicDigits, hintsOf, inOrder, latinDigits, isWorking, linesOf, openExams, problemOf,
-  reasonOf, sameValue, secondAgrees, takesEdits, valueOf, valuesOn,
+  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, WHO_FINISHES, changeOf, clean, failedReadOf, hasArabicDigits, hintsOf, inOrder, latinDigits, isWorking, linesOf, openExams, problemOf,
+  reasonOf, sameValue, secondAgrees, takesEdits, tidy, valueOf, valuesOn,
 } from "./siteSettingsRules";
 import { namesOf } from "./text";
 
@@ -44,18 +44,23 @@ function Tick({ checked, onChange, children }: { checked: boolean; onChange: (on
   );
 }
 
-/** Turns Arabic digits into 0-9 in the field itself, with the cursor where it was, so that what the eye sees is what is sent. */
-function turnDigits(input: HTMLInputElement | HTMLTextAreaElement): boolean {
-  const turned = latinDigits(input.value);
-  if (turned === input.value) return false;
-  const { selectionStart, selectionEnd } = input;
-  input.value = turned; // one digit for one digit: the places stay
-  input.setSelectionRange(selectionStart, selectionEnd);
-  return true;
+/** What was done to a typed text in its field. */
+interface Tidied { digits: boolean; marks: boolean }
+const AS_TYPED: Tidied = { digits: false, marks: false };
+/** Tidies the text in the field itself, with the cursor where it was, so that what the eye sees is what is sent. */
+function tidyField(field: SiteField, input: HTMLInputElement | HTMLTextAreaElement, before: Tidied): Tidied {
+  const typed = input.value;
+  const tidied = tidy(field, typed);
+  if (tidied === typed) return before;
+  const places = [input.selectionStart, input.selectionEnd].map((place) => tidy(field, typed.slice(0, place ?? typed.length)).length); // a mark before the cursor is gone
+  input.value = tidied;
+  input.setSelectionRange(places[0]!, places[1]!);
+  return { digits: before.digits || (field.digits === true && latinDigits(typed) !== typed), marks: before.marks || tidied.length < typed.length };
 }
-function Turned() {
+function TidiedNote({ done }: { done: Tidied }) {
   const fill = useFilledBoardText();
-  return <span role="status" className="text-[12px] leading-[1.6] text-t3">{fill("Arabic digits were turned into 0-9.")}</span>;
+  const said = [done.digits && fill("Arabic digits were turned into 0-9."), done.marks && fill("Hidden marks that came with the text were taken out.")].filter((text) => text !== false);
+  return said.length > 0 && <span role="status" className="flex flex-col text-[12px] leading-[1.6] text-t3">{said.map((text) => <span key={text}>{text}</span>)}</span>;
 }
 
 /** One field of the edit step: what stands on the servers, what was typed, and in words what an empty field means. */
@@ -68,9 +73,9 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   const base = groups[0]?.value;
   const contact = field.key.startsWith("contact.");
   const problem = typed === undefined ? undefined : problemOf(field.key, typed);
-  const emptied = typed !== undefined && clean(typed) === "" && !servers.every((server) => sameValue(field.key, valueOf(server, field.key), ""));
+  const emptied = typed !== undefined && clean(typed, field.key) === "" && !servers.every((server) => sameValue(field.key, valueOf(server, field.key), ""));
   const builtIn = typed === undefined && contact && base === null;
-  const [turned, setTurned] = useState(false);
+  const [tidied, setTidied] = useState(AS_TYPED);
   const change = (value: string) => {
     // back to what stands there, or a null typed in and wiped again: not a change
     if (value === (base ?? "")) onType(undefined);
@@ -86,7 +91,7 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   const props = {
     ...PRIVATE, value: typed ?? base ?? "", dir: field.mono || field.ltr ? "ltr" : "auto",
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (field.digits && turnDigits(event.target)) setTurned(true);
+      setTidied(tidyField(field, event.target, tidied));
       change(event.target.value);
     },
   } as const;
@@ -95,11 +100,11 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
       <FormField label={fill(field.label)} help={help} error={error ?? (pressed && problem ? fill(problem) : undefined)}>
         {field.key === "payment.instructions" ? <TextAreaControl {...props} rows={4} /> : <TextControl {...props} mono={field.mono} style={field.mono ? inOrder(props.value) : undefined} inputMode={field.key === "contact.phone" || field.key === "contact.whatsapp" ? "tel" : undefined} />}
       </FormField>
-      {turned && typed !== undefined && <Turned />}
+      {typed !== undefined && <TidiedNote done={tidied} />}
       {(typed !== undefined || builtIn || hasArabicDigits(field, base)) && (
         <span className="flex flex-wrap gap-2">
-          {typed !== undefined ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => { setTurned(false); onUndo(); }}>{fill("Undo this change")}</Button>
-            : !builtIn ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => onType(latinDigits(base!))}>{fill("Write it in 0-9 digits")}</Button>
+          {typed !== undefined ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => { setTidied(AS_TYPED); onUndo(); }}>{fill("Undo this change")}</Button>
+            : !builtIn ? <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => onType(tidy(field, base!))}>{fill("Write it in 0-9 digits")}</Button>
             : <Button type="button" variant="ghost" size="compact" className="-ms-2" onClick={() => onType("")}>{fill("Show nothing instead")}</Button>}
         </span>
       )}
@@ -111,7 +116,7 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
               <Mono className="text-[12px] text-t2">{namesOf(group.servers, language)}</Mono>
               <span className="flex min-w-0 flex-1 basis-[160px]"><SiteValue field={field} value={group.value} /></span>
               {typeof group.value === "string" && group.value !== "" && (
-                <Button type="button" variant="secondary" size="compact" onClick={() => onType(field.digits ? latinDigits(group.value!) : group.value!)}
+                <Button type="button" variant="secondary" size="compact" onClick={() => onType(tidy(field, group.value!))}
                   aria-label={fill("{field}: use the value of {servers} on all", { field: fill(field.label), servers: namesOf(group.servers, language) })}>{fill("Use it on all")}</Button>
               )}
             </div>
@@ -167,7 +172,7 @@ function ChangeLine({ line, inFile, children }: { line: Line; /** The old value 
 function SecondStep({ line, second, error, pressed, onGive }: { line: Line; second: Second; error?: string; pressed: boolean; onGive: (value: string | true | undefined) => void }) {
   const fill = useFilledBoardText();
   const [pasted, setPasted] = useState(false);
-  const [turned, setTurned] = useState(false);
+  const [tidied, setTidied] = useState(AS_TYPED);
   const money = line.field.money!;
   const given = second[money];
   if (line.value === "") return <><Tick checked={given === true} onChange={(on) => onGive(on || undefined)}>{fill(line.field.emptying!)}</Tick><FormError message={error} /></>;
@@ -181,9 +186,9 @@ function SecondStep({ line, second, error, pressed, onGive }: { line: Line; seco
         error={error ?? (differs ? fill("It is not the same as the new value above. Check both.") : pressed && !agrees ? fill("Type the new value a second time.") : undefined)}
         help={pasted && !agrees ? <span className="text-warn-text">{fill("Paste is off here: a copied mistake would pass this check. Type it by hand.")}</span>
           : agrees ? fill("The two are the same.") : fill("By hand, not pasted: students send their money to this.")}>
-        <TextControl {...PRIVATE} mono style={inOrder(typed)} value={typed} onPaste={refuse} onDrop={refuse} onChange={(event) => { if (turnDigits(event.target)) setTurned(true); onGive(event.target.value); }} />
+        <TextControl {...PRIVATE} mono style={inOrder(typed)} value={typed} onPaste={refuse} onDrop={refuse} onChange={(event) => { setTidied(tidyField(line.field, event.target, tidied)); onGive(event.target.value); }} />
       </FormField>
-      {turned && typed !== "" && <Turned />}
+      {typed !== "" && <TidiedNote done={tidied} />}
     </div>
   );
 }
@@ -232,7 +237,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   const readAgain = refreshing.isSuccess;
 
   const known = data.servers.filter(only ? (server) => server.server === only && server.state === "known" : takesEdits);
-  const others = only ? [] : data.servers.filter((server) => !takesEdits(server));
+  const others = data.servers.filter(only ? (server) => server.server === only && server.state !== "known" : (server) => !takesEdits(server)); // left out, each with its reason
   const onlyName = data.servers.find((server) => server.server === only)?.name ?? "";
   const targets = known.filter((server) => !left.includes(server.server));
   const allowed = data.can_edit;
@@ -440,15 +445,15 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
         {readingLine}
         {!reading && refreshing.isError && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
         {cut && <Note tone="warn">{fill("An earlier change on this server was cut off. You start from the values in its file. What you send goes to this server alone.")}</Note>}
-        {!only && data.servers.length > 1 && (
+        {(others.length > 0 || (!only && data.servers.length > 1)) && (
           <div role="group" aria-label={fill("Servers")} className="flex flex-col gap-2">
-            <span className="text-[12.5px] font-medium text-t2">{fill("Change it on")}</span>
+            {known.length > 0 && <span className="text-[12.5px] font-medium text-t2">{fill("Change it on")}</span>}
             {known.map((server) => (
               <Tick key={server.server} checked={!left.includes(server.server)} onChange={(on) => setLeft((before) => (on ? before.filter((id) => id !== server.server) : [...before, server.server]))}>{server.name}</Tick>
             ))}
             {others.map((server) => (
               <span key={server.server} className="text-[12.5px] leading-[1.6] text-t3">
-                {fill(server.state === "known" ? "{server}: an earlier change there was cut off, so it is left out. Finish it or correct it on its own line." : server.state === "not_offered" ? "{server}: not on this server yet, so it is left out." : server.state === "unreachable" ? "{server}: it does not answer, so it is left out." : "{server}: not read yet, so it is left out.", { server: server.name })}
+                {fill(server.state === "known" ? "{server}: an earlier change there was cut off, so it is left out. Finish it or correct it on its own line." : server.state === "not_offered" ? "{server}: not on this server yet, so it is left out." : server.state === "unreachable" ? "{server}: it could not be read, so it is left out." : "{server}: not read yet, so it is left out.", { server: server.name })}{server.state === "unreachable" && failedReadOf(server) && ` ${fill(reasonOf(failedReadOf(server)!).text)}`}
               </span>
             ))}
           </div>

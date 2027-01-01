@@ -27,6 +27,12 @@ const server = (id: string, over: Partial<SiteServer> = {}): SiteServer => ({
   payment: { instapay: OLD_PAY, wallet: WALLET, instructions: "" }, open_timed_exams: 0, changed_at: "2026-12-30T09:00:00Z", changed_by: "Sample Owner", job: null, last_change: over.job?.action === "set" ? over.job : null, ...over,
 });
 const job = (over: Partial<SiteJob> = {}): SiteJob => ({ id: "j1", action: "set", state: "done", result: "updated", reason: null, field: null, at: "2026-12-31T10:05:00Z", ...over });
+/** The API's answer for a server whose newest read failed: the values and their time stay, the rest is not known (its tests, "says_why_and_keeps_the_old_values"). */
+const failedRead = (id: string, reason: string, over: Partial<SiteServer> = {}) => server(id, {
+  state: reason === "not_offered" ? "not_offered" : "unreachable", unfinished_change: null, open_timed_exams: null,
+  job: job({ id: "r1", action: "show", state: "failed", result: null, reason }), ...over,
+});
+const NO_VALUES = { read_at: null, contact: null, payment: null, changed_at: null, changed_by: null, unfinished_change: null, open_timed_exams: null };
 const settings = (servers: SiteServer[], over: Partial<SiteSettings> = {}): SiteSettings => ({ version: 7, can_edit: { contact: true, payment: true }, servers, ...over });
 
 /** The API: GET answers `now`, a refresh `afterRefresh` (or the same), a change is kept in `sent` and answered by `onSend`. */
@@ -97,9 +103,9 @@ describe("the card", () => {
   });
 
   it.each([
-    ["never_read", "Not read yet"], ["not_offered", "Not on this server yet"], ["unreachable", "The server does not answer"],
+    ["never_read", "Not read yet"], ["not_offered", "Not on this server yet"], ["unreachable", "Could not be read"],
   ] as const)("a server that is %s says so, shows no value and cannot be edited", async (state, words) => {
-    open(world(settings([server("1", { state, read_at: null, contact: null, payment: null, changed_at: null })])));
+    open(world(settings([server("1", { ...NO_VALUES, state })])));
     const box = await card();
     expect(box.getByText(words)).toBeVisible();
     expect(box.queryByText("Nothing is shown")).toBeNull();
@@ -197,6 +203,43 @@ describe("the sheet", () => {
     expect(sheet.getByText("The two are the same.")).toBeVisible();
     await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
     await waitFor(() => expect(it_.state.sent[0]).toMatchObject({ contact: { phone: "0000 0001" }, payment: { wallet: "000 01" }, confirm_payment: { wallet: "000 01" } }));
+  });
+
+  it("a number pasted with marks nobody sees: the field, the confirmation and the request hold the cleaned one", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([server("1")]));
+    open(it_);
+    const sheet = await openSheet(user);
+    const paste = async (label: string, text: string) => { const field = sheet.getByLabelText(label); await user.clear(field); await user.click(field); await user.paste(text); return field; };
+    expect(await paste("Mobile wallet", "\u202a\u061c\u200f٠١٠ 0000\u200b 0002\u202c\ufeff")).toHaveValue("010 0000 0002");
+    expect(sheet.getByText("Arabic digits were turned into 0-9.")).toBeVisible();
+    expect(await paste("WhatsApp", "\u2066+00 000\u200d 000 0001\u2069")).toHaveValue("+00 000 000 0001");
+    expect(sheet.getAllByText("Hidden marks that came with the text were taken out.")).toHaveLength(2);
+    expect(await paste("Email", "\u200enew@example.test\u200c")).toHaveValue("new@example.test");
+    expect(await paste("Phone", "\u200e0000 0001\u2060")).toHaveValue("0000 0001");
+    expect(await paste("InstaPay", `\u200e${NEW_PAY}\u200e`)).toHaveValue(NEW_PAY);
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    expect(sheet.getByText("010 0000 0002").textContent).toBe("010 0000 0002");
+    expect(sheet.getByText(NEW_PAY).textContent).toBe(NEW_PAY);
+    await user.type(sheet.getByLabelText("Type it again: InstaPay"), NEW_PAY);
+    const again = sheet.getByLabelText("Type it again: Mobile wallet");
+    await user.type(again, "\u200f010 0000 0002");
+    expect(again).toHaveValue("010 0000 0002");
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    await waitFor(() => expect(it_.state.sent[0]).toMatchObject({
+      contact: { phone: "0000 0001", whatsapp: "+00 000 000 0001", email: "new@example.test" }, payment: { wallet: "010 0000 0002", instapay: NEW_PAY }, confirm_payment: { wallet: "010 0000 0002", instapay: NEW_PAY },
+    }));
+  });
+
+  it("a hidden mark in front of the cursor does not move it", async () => {
+    const user = userEvent.setup();
+    open(world(settings([server("1")])));
+    const wallet = (await openSheet(user)).getByLabelText<HTMLInputElement>("Mobile wallet");
+    await retype(user, wallet, "0004");
+    wallet.setSelectionRange(3, 3);
+    await user.paste("\u200f2\u200f3");
+    expect(wallet).toHaveValue("000234");
+    expect(wallet.selectionStart).toBe(5);
   });
 
   it("an Arabic digit in the middle leaves the cursor where it is", async () => {
@@ -351,10 +394,10 @@ describe("the sheet", () => {
 
   it("servers that differ: a value is chosen for all, and only then sent, with every server named", async () => {
     const user = userEvent.setup();
-    const it_ = world(settings([server("1"), server("2", { payment: { instapay: NEW_PAY, wallet: WALLET, instructions: "" } }), server("3", { state: "unreachable" })]));
+    const it_ = world(settings([server("1"), server("2", { payment: { instapay: NEW_PAY, wallet: WALLET, instructions: "" } }), failedRead("3", "unreachable")]));
     open(it_);
     const sheet = await openSheet(user);
-    expect(sheet.getByText("sample-3: it does not answer, so it is left out.")).toBeVisible();
+    expect(sheet.getByText("sample-3: it could not be read, so it is left out. There was no connection to the server.")).toBeVisible();
     await user.click(sheet.getByRole("button", { name: "InstaPay: use the value of sample-1 on all" }));
     await user.click(sheet.getByRole("button", { name: "Continue" }));
     await user.type(sheet.getByLabelText("Type it again: InstaPay"), OLD_PAY);
@@ -699,6 +742,98 @@ describe.each(BOTH)("a change that was cut off (%s)", (language) => {
   });
 });
 
+describe.each(BOTH)("the read half as the API has it (%s)", (language) => {
+  const { say, is } = speaks(language);
+  const me = (...keys: string[]): Me => ({ ...meWith("clients.view", ...keys), language });
+  const BIG = 2 ** 48 - 1; // the API's version: a large number that is no counter
+  const named = () => card(say("Contact and payment: what students see"));
+  const reads = (fetch: Parameters<typeof requestsOf>[0]) => requestsOf(fetch).filter((line) => line.endsWith("/refresh/"));
+
+  it("without either edit permission: the values last read stand there, and nothing ever asks for a read", async () => {
+    const { fetch } = open(world(settings([server("1", { payment: null })], { version: BIG, can_edit: { contact: false, payment: false } })), me("clients.onboard"));
+    const box = await named();
+    expect(box.getByText("1 Sample street")).toBeVisible();
+    expect(box.getByText(/31/, { selector: "span" })).toBeVisible();
+    expect(box.queryByRole("button")).toBeNull();
+    expect(reads(fetch)).toEqual([]);
+  });
+
+  it("such a person is not told to press a button that is not there", async () => {
+    open(world(settings([server("1", { ...NO_VALUES, state: "never_read" })], { can_edit: { contact: false, payment: false } })), me("clients.onboard"));
+    const box = await named();
+    expect(box.getByText(is("Nobody has read this server yet, so what students see is not known here."))).toBeVisible();
+    expect(box.queryByText(is("Nobody has read this server yet, so what students see is not known here. Press Read again."))).toBeNull();
+  });
+
+  it("an archived client is not read either: the API refuses it", async () => {
+    const { fetch } = open(world(settings([server("1")]), { client: { ...CLIENT, status: "archived" } as ClientDetail }), me("clients.contact_edit", "clients.payment_edit"));
+    expect((await named()).queryByRole("button")).toBeNull();
+    expect(reads(fetch)).toEqual([]);
+  });
+
+  it.each([["clients.contact_edit", { contact: true, payment: false }], ["clients.payment_edit", { contact: false, payment: true }]] as const)("with %s alone a read can be asked for", async (key, can_edit) => {
+    const user = userEvent.setup();
+    const { fetch } = open(world(settings([server("1")], { can_edit })), me(key));
+    await user.click((await named()).getByRole("button", { name: say("Read again") }));
+    await waitFor(() => expect(reads(fetch)).toHaveLength(1));
+  });
+
+  const NO_CONNECTION = "There was no connection to the server.";
+  it.each([
+    ["deploy_running", "A deployment or a change is at work there. Read it again in a minute."],
+    ["config", "The settings file on the server is broken, or its site does not answer. Somebody has to look at the server."],
+    ["unreachable", NO_CONNECTION],
+    ["no_answer", "The server did not give a whole answer."],
+    ["internal", "The server could not be read."],
+    ["something_new", "The server could not be read."],
+  ])("a read that failed with %s says just that, beside the values of the last read", async (reason, words) => {
+    open(world(settings([failedRead("1", reason)])), me("clients.contact_edit", "clients.payment_edit"));
+    const box = await named();
+    expect(box.getByText(say(words))).toBeVisible();
+    expect(box.getAllByText(say("Could not be read · state"))).toHaveLength(1);
+    expect(box.queryByText(say(NO_CONNECTION)) !== null).toBe(reason === "unreachable");
+    expect(box.getByText(OLD_PAY)).toBeVisible();
+    expect(box.getByText(is("These are the values of the last read. They may have changed since."))).toBeVisible();
+    expect(box.getByRole("button", { name: say("Edit") })).toBeDisabled();
+  });
+
+  it("the sheet's own read fails: it says why, and there is nothing to send", async () => {
+    const user = userEvent.setup();
+    open(world(settings([server("1")]), { afterRefresh: settings([failedRead("1", "deploy_running")]) }), me("clients.contact_edit", "clients.payment_edit"));
+    await user.click((await named()).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    const words = `${say("{server}: it could not be read, so it is left out.", { server: "sample-1" })} ${say("A deployment or a change is at work there. Read it again in a minute.")}`;
+    expect(await sheet.findByText((content) => plainText(content) === words)).toBeVisible();
+    expect(sheet.getByRole("button", { name: say("Continue · control") })).toBeDisabled();
+  });
+
+  it("any other version is another one, also a smaller one", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([server("1")], { version: BIG }));
+    const { store } = open(it_, me("clients.contact_edit", "clients.payment_edit"));
+    await user.click((await named()).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    const next = sheet.getByRole("button", { name: say("Continue · control") });
+    await waitFor(() => expect(next).toBeEnabled());
+    await retype(user, sheet.getByLabelText(say("Email")), "new@example.test");
+    await user.click(next);
+    it_.state.now = settings([server("1", { payment: { instapay: NEW_PAY, wallet: WALLET, instructions: "" } })], { version: 12 });
+    act(() => { store.dispatch(api.util.invalidateTags(["SiteSettings"])); });
+    expect(await sheet.findByText(is("The values or the servers changed meanwhile. The new ones are shown now: look, then go on."))).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: say("Continue · control") }));
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    await waitFor(() => expect(it_.state.sent[0]?.version).toBe(12));
+  });
+
+  it("no server is set up yet: one clear sentence, no button", async () => {
+    const { fetch } = open(world(settings([])), me("clients.contact_edit", "clients.payment_edit"));
+    const box = await named();
+    expect(box.getByText(is("No server of this client is set up yet, so there is nothing to show. Its values appear here once one is."))).toBeVisible();
+    expect(box.queryByRole("button")).toBeNull();
+    expect(reads(fetch)).toEqual([]);
+  });
+});
+
 describe("in Arabic", () => {
   it("no Latin word is left in it, and no و stands against a Latin word, a digit or a name", () => {
     const words = Object.values(SITE_AR);
@@ -713,7 +848,7 @@ describe("in Arabic", () => {
     expect(called.length).toBeGreaterThan(60);
     const base = { id: "j", action: "set", state: "failed", result: null, field: null, at: "" } as const;
     const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal"]
-      .map((reason) => reasonOf({ ...base, reason }).text);
+      .flatMap((reason) => [reasonOf({ ...base, reason }).text, reasonOf({ ...base, action: "show", reason }).text]);
     const fields = FIELDS.flatMap((field) => [field.label, field.help, field.emptying]);
     const all = [...called, ...reasons, ...fields, DIGITS_HINT, ...["payment.wallet", "payment.instructions"].flatMap((key) => hintsOf(FIELDS.find((field) => field.key === key)!, "0 0")), ...Object.values(SITE_TEXT), ...Object.values(REFUSED)].filter((text): text is string => Boolean(text));
     expect(all.filter((text) => !Object.hasOwn(BOARD_AR, text))).toEqual([]);

@@ -67,7 +67,7 @@ export function JobLine({ job, server, seesState = false }: { job: SiteJob; serv
   return (
     <div role={down ? "alert" : undefined} className={cn("flex flex-col items-start gap-1.5", down && "rounded-lg bg-bad-tint px-3 py-2.5")}>
       <span className="flex flex-wrap items-center gap-2">
-        <StatusBadge tone={down ? "bad" : "warn"} dot>{fill(down ? "The site may be down" : unclear ? "Not clear" : job.action === "show" ? "Could not be read" : "Not changed")}</StatusBadge>
+        <StatusBadge tone={down ? "bad" : "warn"} dot>{fill(down ? "The site may be down" : unclear ? "Not clear" : job.action === "show" ? "Could not be read · state" : "Not changed")}</StatusBadge>
         <span className="text-[12px] text-t3">{when(job.at)}</span>
       </span>
       <span className={cn("text-[12.5px] leading-[1.7]", down ? "text-bad" : "text-t2")}>{reasonText(job, server, fill)}</span>
