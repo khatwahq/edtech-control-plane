@@ -122,6 +122,14 @@ describe.each(["en", "ar"] as const)("The video library with the API that sets i
     }
   });
 
+  it("no connection at all, after a check: it says only what the panel knows, as a first setup may have been lost", async () => {
+    open(library({ action: "check", steps: undefined, needs: undefined }));
+    const step = words((await items())[2]!);
+    expect(step).toContain(say("The panel knows of no server that has the library's values."));
+    expect(words(document.querySelector("main"))).not.toMatch(/not connected|ماتوصّلتش/);
+    expect(await start()).toEqual(["Finish the setup"]);
+  });
+
   it("`unsure` stays said while the setup asks for the key", async () => {
     open({ ...withRow({ unsure: true }, WAITS_FOR_KEY), job: job({ needs: "library_key", steps: WAITS_FOR_KEY }) });
     expect(words((await items())[2]!)).toContain(say("Not sure"));

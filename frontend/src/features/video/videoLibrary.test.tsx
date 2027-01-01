@@ -761,7 +761,7 @@ describe("Where the videos are, in Data and video", () => {
   it.each([
     ["no library", [NONE], "On the server"],
     ["the switch is off", [apiError(404, "not_found")], "On the server"],
-    ["a library not connected", [LINKED], "VStream library linked, not connected yet"],
+    ["a library not connected", [LINKED], "VStream library linked, its setup is not finished"],
     ["a connected library", [CONNECTED], "VStream library set up"],
     ["a library connected through an older API", [{ library_version: 1, library_id: LIBRARY, connected_at: AT, job: null }], "VStream library set up"],
   ] as [string, (VideoLibrary | Response)[], string][])("with %s says so, from the library's own answer, asked for once", async (_case, answers, text) => {

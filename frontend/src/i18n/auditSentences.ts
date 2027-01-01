@@ -133,6 +133,7 @@ export const AUDIT_SENTENCES: Record<string, Sentence> = {
   "video.library_unlinked": ["Unlinked the video library[ of {t}]", "فكّ ربط مكتبة الفيديو[ بتاعة {t}]"],
   "video.library_job_requested": ["Asked the video service to work on the library[ of {t}]", "طلب من خدمة الفيديو شغل على المكتبة[ بتاعة {t}]"],
   "video.library_job_finished": ["The video service answered the library request[ of {t}]", "خدمة الفيديو ردّت على طلب المكتبة[ بتاع {t}]"],
+  "video.old_key_deleted": ["Said that the video library's old key is deleted at VStream[, for {t}]", "سجّل إن مفتاح مكتبة الفيديو القديم اتمسح من VStream[، للعميل {t}]"],
   "video.plan_recorded": ["Recorded the video plan[ of {t}]", "سجّل باقة الفيديو[ بتاعة {t}]"],
   "video.rates_recorded": ["Recorded what the video service costs us", "سجّل تكلفة خدمة الفيديو"],
   "video.prices_recorded": ["Recorded what we sell the video service for", "سجّل أسعار بيع خدمة الفيديو"],

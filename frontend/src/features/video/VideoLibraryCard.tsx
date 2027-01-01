@@ -166,6 +166,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
         </Step>
         <Step n={3} step={byName.server} when={when} fill={fill}>
           {byName.server.state !== "done" && plain(byName.server)}
+          {linked && key === null && !job?.steps && <span>{fill("The panel knows of no server that has the library's values.")}</span>}
           {key?.key_last4 && keyIsKnown(byName.server) && <span>{key.key_set_at ? fill("The library's key ends in {last4}, set {when}.", { last4: key.key_last4, when: when(key.key_set_at) }) : fill("The library's key ends in {last4}.", { last4: key.key_last4 })}</span>}
           <Servers rows={servers} step={byName.server} when={when} fill={fill} />
         </Step>
