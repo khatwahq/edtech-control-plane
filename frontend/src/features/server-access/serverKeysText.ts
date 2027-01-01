@@ -41,15 +41,18 @@ export const REFUSED: Record<string, string> = {
   not_found: "This person is not on the list any more.",
   bad_fingerprint: "The server does not know a key by this fingerprint. Nothing was asked for.",
 };
+/** server_state for an adding: also a server without a client. */
+export const NO_ADDING = "No key can be added here now: this server has no client, or the panel has no way in to it. Nothing was changed.";
 export const REFUSED_UNKNOWN = "That did not work. Read the server again, then try once more.";
 const KEY_REFUSED: Record<string, string> = { ...KEY_ERRORS, already_listed: "This key is already on the list: choose its person there." };
 
 /** What is wrong with the pasted key itself; it stands under the key. */
 export const keyRefusal = (error: unknown) => own(KEY_REFUSED, (error as Partial<ApiError> | null)?.code);
 /** Any refusal in the reader's language. The checks of the server itself are a deploy's, in its words; an unknown code gets a general sentence. */
-export function refusalText(error: unknown, fill: FilledText, language: Language): string {
+export function refusalText(error: unknown, fill: FilledText, language: Language, adding = false): string {
   const { code } = error as Partial<ApiError>;
   if (code === "throttled") return describeApiError(error);
+  if (adding && code === "server_state") return fill(NO_ADDING);
   const words = own(REFUSED, code) ?? keyRefusal(error);
   return !words && code && Object.hasOwn(REFUSAL_TEXT, code) ? describeCodeIn(code, language) : fill(words ?? REFUSED_UNKNOWN);
 }
@@ -90,6 +93,11 @@ export const LOST = {
 } as const;
 export type LostRead = keyof typeof LOST;
 export const READ_LOST = "No answer came back, so it is not known whether the read was started.";
+
+/** Of a server that is archived: the panel does not connect to it. */
+export const NO_WAY_IN = "archived: the panel cannot take it off there";
+export const ARCHIVED_ONLY = "The panel cannot take it off an archived server: {servers}.";
+export const ARCHIVED_WAY = "If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine.";
 
 export const CODE_AND_MAIL = "It asks for a code from your authenticator, and every Owner gets a mail.";
 /** Adding one also raises the alert server.access_added. */

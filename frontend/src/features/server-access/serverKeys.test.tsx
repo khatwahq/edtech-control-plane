@@ -22,7 +22,7 @@ const person = (over: Partial<ServerPerson>): ServerPerson => ({ id: "p1", name:
 const change = (over: Partial<LastChange>): LastChange => ({ action: "add", name: "Sample Helper", fingerprint: "SHA256:examplehelper", state: "done", reason: null, by: "Sample Owner", at: "2030-01-07T10:00:00Z", ...over });
 const OFF = person({ id: "p2", name: "Sample Helper", fingerprint: "SHA256:examplehelper", state: "off", added_on: null });
 const RSA = person({ id: "p3", name: "Sample Veteran", type: "ssh-rsa", fingerprint: "SHA256:exampleveteran", state: "off", can_add: false, added_on: null });
-const keys = (over: Partial<ServerKeys> = {}): ServerKeys => ({ state: "known", read_at: "2030-01-06T10:00:00Z", people: [person({}), OFF, RSA], other_keys: [], job: null, last_change: null, ...over });
+const keys = (over: Partial<ServerKeys> = {}): ServerKeys => ({ state: "known", read_at: "2030-01-06T10:00:00Z", people: [person({}), OFF, RSA], other_keys: [], other_keys_more: 0, job: null, last_change: null, ...over });
 
 const LOST_ANSWER = () => new Response("", { status: 502 });
 type Answer = () => Response | Promise<Response>;
@@ -62,7 +62,7 @@ describe("Who can log in to a server: the card", () => {
     expect(first.getByText("SHA256:exampleengineer")).toBeVisible();
     expect(first.getByText("ssh-ed25519")).toBeVisible();
     expect(first.getByText("Added 5 Jan 2030")).toBeVisible();
-    for (const [name, state] of [["Sample Engineer", "On this server"], ["Sample B", "Not on this server"], ["Sample C", "Being added"], ["Sample D", "Being removed"], ["Sample E", "Not known yet"], ["Sample F", "Not read yet"], ["Sample G", "Off the list, still on this server"], ["Sample H", "Off the list"]] as const) {
+    for (const [name, state] of [["Sample Engineer", "On this server"], ["Sample B", "Not on this server"], ["Sample C", "Being added"], ["Sample D", "Being removed"], ["Sample E", "Not known yet"], ["Sample F", "Not known if it is there"], ["Sample G", "Off the list, still on this server"], ["Sample H", "Off the list"]] as const) {
       expect((await row(name)).getByText(state)).toBeVisible();
     }
     expect(screen.getByText("Read: 6 Jan 2030, 12:00")).toBeVisible();
@@ -104,6 +104,39 @@ describe("Who can log in to a server: the card", () => {
     expect(await screen.findByText(said)).toBeVisible();
     expect(screen.getByRole("button", { name: "Add a key" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Read again" })).toBeEnabled();
+  });
+
+  it("a key that is unknown although the server was read: it says so, and it can be taken off", async () => {
+    const user = userEvent.setup();
+    const state = open(keys({ people: [person({ state: "unknown", added_on: null }), person({ id: "p4", name: "Sample Leaver", fingerprint: "SHA256:exampleleaver", on_list: false, state: "unknown" })] }));
+    for (const name of ["Sample Engineer", "Sample Leaver"]) {
+      const one = await row(name);
+      expect(one.getByText("Not known if it is there")).toBeVisible();
+      expect(one.getByText(/Read the server again to find out\.$/)).toBeVisible();
+      expect(one.queryByText("Not read yet")).toBeNull();
+      expect(one.getByRole("button")).toBeEnabled();
+    }
+    expect((await row("Sample Leaver")).getByText("Off the list")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Read again" })).toBeEnabled();
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() => expect(state.sent).toEqual([["remove/", { fingerprint: "SHA256:exampleengineer" }]]));
+  });
+
+  it("an unknown key that was put there by hand has no button, and a server that was never read says so", async () => {
+    open(keys({ people: [person({ state: "unknown", can_remove: false })] }));
+    expect((await row("Sample Engineer")).queryByRole("button")).toBeNull();
+    cleanup();
+    open(keys({ state: "never_read", read_at: null, people: [person({ state: "unknown" })] }));
+    expect((await row("Sample Engineer")).getByText("Not read yet")).toBeVisible();
+    expect((await row("Sample Engineer")).queryByRole("button")).toBeNull();
+  });
+
+  it.each([[0, null], [1, "and 1 more key that was not put there from the panel"], [12, "and 12 more keys that were not put there from the panel"]] as const)("further keys written by hand: %s", async (more, said) => {
+    open(keys({ other_keys: [{ fingerprint: "SHA256:exampleforeign", type: "ssh-rsa", label: null, can_remove: false }], other_keys_more: more }));
+    await row("Key without a name");
+    if (said) expect(screen.getByText(said)).toBeVisible();
+    else expect(screen.queryByText(/^and /)).toBeNull();
   });
 
   it("loading, then an empty server", async () => {
@@ -334,7 +367,7 @@ describe("Who can log in to a server: removing", () => {
     const dialog = await openRemove(user);
     expect(dialog.getByText(text.SESSION_STAYS)).toBeVisible();
     expect(dialog.getByText(text.CODE_AND_MAIL)).toBeVisible();
-    expect(dialog.getByText("The person stays on the list, so the key comes back when a server is prepared, this one too. If they are leaving, remove them in Settings, Server access.")).toBeVisible();
+    expect(dialog.getByText("The person stays on the list, so servers prepared for the first time still get the key. If they are leaving, remove them in Settings, Server access.")).toBeVisible();
     await user.dblClick(dialog.getByRole("button", { name: "Remove the key" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(state.sent).toEqual([["remove/", { fingerprint: "SHA256:exampleengineer" }]]);
@@ -375,6 +408,71 @@ describe("Who can log in to a server: removing", () => {
     expect(await screen.findByText("The key of Sample Engineer is being taken off…")).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(state.sent).toHaveLength(1);
+  });
+
+  it("a second lost answer is judged by the read before it, never by older data", async () => {
+    const shown: (string | null)[] = [];
+    function Bare() { // nothing here follows the query: the newest read is the one the first lost answer made
+      const change = useKeyChange("s1");
+      shown.push(change.lost);
+      return <button onClick={() => void change.send({ action: "remove", fingerprint: "SHA256:exampleengineer" })}>Send</button>;
+    }
+    const sent: string[] = [];
+    renderPart(<Bare />, KEEPER, (request, url) => {
+      if (request.method === "GET") return url.pathname.endsWith("/access/") ? Response.json(keys({ last_change: change({}) })) : undefined;
+      sent.push(url.pathname);
+      return LOST_ANSWER();
+    });
+    for (const wanted of ["other", "not_taken"]) { // nothing was read before the first; before the second, the same change stood there
+      fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+      await waitFor(() => expect(shown.at(-1)).toBe(wanted));
+    }
+    expect(sent).toHaveLength(2);
+  });
+
+  it("not taken by the read after it, and there by a later one: the window closes, and nothing is sent again", async () => {
+    const user = userEvent.setup();
+    const state = open(keys(), KEEPER, LOST_ANSWER);
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(text.LOST.not_taken)).toBeVisible();
+    state.answer = undefined;
+    state.keys = keys({ people: [person({ state: "removing" }), OFF], last_change: change({ action: "remove", name: "Sample Engineer", fingerprint: "SHA256:exampleengineer", state: "running" }) });
+    fireEvent.click(screen.getByRole("button", { name: "Read again", hidden: true }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await screen.findByText("The key of Sample Engineer is being taken off…")).toBeVisible();
+    expect(screen.queryByText(text.LOST.not_taken)).toBeNull();
+    state.keys = keys({ last_change: change({ at: "2030-01-09T10:00:00Z" }) }); // later still, another change: nothing of it comes back
+    await user.click(screen.getByRole("button", { name: "Read again" }));
+    expect(await screen.findByText("The key of Sample Helper was put on this server.")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(state.sent.filter(([to]) => to === "remove/")).toHaveLength(1);
+  });
+
+  it("not taken by the read after it, and somebody else's change by a later one: it says that instead", async () => {
+    const user = userEvent.setup();
+    const state = open(keys(), KEEPER, LOST_ANSWER);
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(text.LOST.not_taken)).toBeVisible();
+    state.answer = undefined;
+    state.keys = keys({ last_change: change({}) });
+    fireEvent.click(screen.getByRole("button", { name: "Read again", hidden: true }));
+    expect(await dialog.findByText(text.LOST.other)).toBeVisible();
+  });
+
+  it("server_state says what adding needs, and for a removal that there is no way in", async () => {
+    const user = userEvent.setup();
+    open(keys({ people: [person({}), OFF] }), KEEPER, () => apiError(409, "server_state"));
+    const sheet = await openAdd(user);
+    await chooseOption(user, sheet.getByRole("combobox", { name: "Person" }), "Sample Helper");
+    await user.click(sheet.getByRole("button", { name: "Add the key" }));
+    expect(await sheet.findByText(text.NO_ADDING)).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Cancel" }));
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(text.REFUSED.server_state!)).toBeVisible();
   });
 
   it("a lost answer behind somebody else's change: the key's own state says that it was taken", async () => {
@@ -528,7 +626,7 @@ describe("Who can log in to a server: what belongs to one server stays with it",
   it("a change asked for on one server is never sent to another", async () => {
     function Bare() {
       const [id, setId] = useState("s1");
-      const change = useKeyChange(id, undefined);
+      const change = useKeyChange(id);
       return <><button onClick={() => setId("s2")}>Other server</button><button onClick={() => void change.send({ action: "remove", fingerprint: "SHA256:x" })}>Send</button></>;
     }
     const sent = two(<Bare />, () => Response.json(keys(), { status: 202 }));

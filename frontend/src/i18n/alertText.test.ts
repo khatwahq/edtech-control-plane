@@ -66,6 +66,14 @@ describe("the server's alert sentences in Arabic", () => {
     expect(arabic).not.toMatch(/somebody|come off|remove/);
   });
 
+  it.each(["Sample Engineer", "Sample (Ops) Jr.", "somebody who is not on the list"])("the same on an archived server, where the panel cannot go: %s", (person) => {
+    const arabic = alertTextAr(`The SSH key of ${person} (SHA256:Example+Fingerprint/0) was to come off the server sample.prod-1, and that is not done: this person may still be able to log in there. The panel does not connect to an archived server. If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine. If it is gone, mark this as seen.`);
+    expect(arabic).toContain(person === "somebody who is not on the list" ? "بتاع حد مش في القايمة (" : `بتاع \u2068${person}\u2069 (`);
+    expect(arabic).toContain("متأرشف");
+    expect(arabic).not.toContain("اقرا مفاتيحه تاني"); // the other ending
+    expect(arabic).not.toMatch(/somebody|come off|archived/);
+  });
+
   it("leaves a sentence it does not know as the server sent it", () => {
     for (const text of ["Something new happened on server s-1.", "A thing nobody named on server s-1.", "The provider renewal of server s-1 is in some days."]) {
       expect(alertTextAr(text)).toBeNull();

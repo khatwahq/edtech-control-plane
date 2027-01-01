@@ -2,8 +2,8 @@
 export const SERVER_ACCESS_AR: Record<string, string> = {
   "Server access (SSH)": "دخول السيرفرات (SSH)",
   "For emergencies only. Daily work is done with the panel's buttons.": "ده للطوارئ بس. الشغل اليومي من زراير اللوحة.",
-  "Each server prepared from now on lets these people in, also one that is prepared again. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.":
-    "كل سيرفر هيتجهّز من دلوقتي هيدخّل الناس دي، حتى لو بيتجهّز تاني. لازم يبقى فيه مفتاح واحد على الأقل، وإلا التجهيز مش هيبدأ. علشان تضيف حد على سيرفر شغّال، افتح صفحة السيرفر.",
+  "Each server prepared from now on lets these people in. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.":
+    "كل سيرفر هيتجهّز من دلوقتي هيدخّل الناس دي. لازم يبقى فيه مفتاح واحد على الأقل، وإلا التجهيز مش هيبدأ. علشان تضيف حد على سيرفر شغّال، افتح صفحة السيرفر.",
   "Could not load the list": "معرفناش نحمّل القايمة",
   "No one is on the list yet": "لسه مفيش حد في القايمة", "Add at least one person, so that a new server can be prepared.": "ضيف شخص واحد على الأقل، علشان تقدر تجهّز سيرفر جديد.",
   "People who can log in": "الناس اللي تقدر تدخل", "Key fingerprint": "بصمة المفتاح", "Added": "اتضاف", "Servers it is on": "موجود على", "On no server yet": "مش على أي سيرفر لسه",
@@ -67,7 +67,7 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "Take the key of {name} off {server}?": "تشيل مفتاح {name} من على {server}؟", "Take this key off {server}?": "تشيل المفتاح ده من على {server}؟",
   "Whoever holds this key cannot log in to this server with it any more.": "اللي معاه المفتاح ده مش هيقدر يدخل السيرفر ده بيه تاني.",
   "Removing a key does not close a session that is open now.": "لما المفتاح يتشال، الجلسة المفتوحة دلوقتي مبتتقفلش.",
-  "The person stays on the list, so the key comes back when a server is prepared, this one too. If they are leaving, remove them in Settings, Server access.": "الشخص هيفضل في القايمة، فالمفتاح هيرجع لما أي سيرفر يتجهّز، حتى السيرفر ده. لو هيسيب الشغل، شيله من الإعدادات، «دخول السيرفرات».",
+  "The person stays on the list, so servers prepared for the first time still get the key. If they are leaving, remove them in Settings, Server access.": "الشخص هيفضل في القايمة، فالسيرفرات اللي هتتجهّز لأول مرة هيبقى عليها المفتاح. لو هيسيب الشغل، شيله من الإعدادات، «دخول السيرفرات».",
   "This key is not on the server any more.": "المفتاح ده مبقاش على السيرفر.",
   // serverKeysText.ts: why a change failed, why it was refused, and a lost answer
   "Nobody could sign in to this server any more. Put another key on first.": "كده محدش هيقدر يدخل السيرفر ده. حط مفتاح تاني الأول.",
@@ -95,6 +95,15 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "No answer came back, so it is not known whether the read was started.": "مجاش رد، فمش معروف إذا كانت القراية بدأت ولا لأ.",
   "The card could not be read again either. Until it is read, nothing more can be sent from here.": "الكارت كمان ما اتقراش تاني. لحد ما يتقرا، مفيش حاجة تانية هتتبعت من هنا.",
   "No answer came back. A key under the same name was recorded since, but it is not certain that it is the one you sent. Compare its fingerprint with the person's own, then decide.": "مجاش رد. اتسجّل بعدها مفتاح بنفس الاسم، بس مش أكيد إنه المفتاح اللي بعته. قارن بصمته ببصمة مفتاح الشخص نفسه، وبعدين قرر.",
+  // v1.2: an archived server, a key nobody is sure of, more keys than fit
+  "archived: the panel cannot take it off there": "متأرشف: اللوحة متقدرش تشيله من هناك",
+  "The panel cannot take it off an archived server: {servers}.": "اللوحة متقدرش تشيله من سيرفر متأرشف: {servers}.",
+  "If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine.": "لو الجهاز لسه شغّال، رجّع السيرفر من الأرشيف في اللوحة وشيل المفتاح تاني، أو امسح سطر المفتاح من الجهاز نفسه.",
+  "{name} is off the list.": "{name} اتشال من القايمة.",
+  "Not known if it is there": "مش معروف موجود ولا لأ", "Read the server again to find out.": "اقرا السيرفر تاني علشان تعرف.",
+  "and {n} more key that was not put there from the panel": "ومفاتيح تانية كمان ما اتحطتش من اللوحة، عددها {n}",
+  "and {n} more keys that were not put there from the panel": "ومفاتيح تانية كمان ما اتحطتش من اللوحة، عددها {n}",
+  "No key can be added here now: this server has no client, or the panel has no way in to it. Nothing was changed.": "مينفعش يتضاف مفتاح هنا دلوقتي: السيرفر ده مالوش عميل، أو اللوحة مالهاش دخول عليه. مفيش حاجة اتغيّرت.",
   // v1.1: everywhere at once, a replaced change, a second Owner, a key put there by hand
   "These people can still log in to the servers below. Take the key off all of them here, or off one on its own page.": "الناس دي لسه تقدر تدخل السيرفرات اللي تحت. شيل المفتاح منهم كلهم من هنا، أو من سيرفر واحد من صفحته.",
   "{name} is off the list. Taking the key off has started on: {servers}.": "{name} اتشال من القايمة. شيل المفتاح بدأ على: {servers}.",

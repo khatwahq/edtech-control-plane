@@ -27,6 +27,8 @@ const STATE: Record<ServerPerson["state"], [BadgeTone, string]> = {
   unclear: ["warn", "Not known yet"], unknown: ["neutral", "Not read yet"],
 };
 
+const UNSURE: [BadgeTone, string] = ["warn", "Not known if it is there"];
+
 /** One key: whose, how it stands, its fingerprint and kind, and its button. */
 function KeyRow({ name, badges, fingerprint, type, meta, action }: { name: string; badges: ReactNode; fingerprint: string | null; type: string | null; meta: string | null; action: ReactNode }) {
   const fill = useFilledBoardText();
@@ -42,16 +44,17 @@ function KeyRow({ name, badges, fingerprint, type, meta, action }: { name: strin
   );
 }
 
-function PersonRow({ person, remove }: { person: ServerPerson; remove: ReactNode }) {
+function PersonRow({ person, read, remove }: { person: ServerPerson; /** The server was read at some time. */ read: boolean; remove: ReactNode }) {
   const fill = useFilledBoardText();
   const { language } = useT();
-  const [tone, text] = STATE[person.state];
-  const stands = ["on", "waiting", "adding", "unclear"].includes(person.state); // a later removal takes the place of what came before it
+  const unsure = person.state === "unknown" && read; // sent there after that read, or a removal without a sure end
+  const [tone, text] = unsure ? UNSURE : STATE[person.state];
+  const stands = ["on", "waiting", "adding", "unclear", "unknown"].includes(person.state); // a later removal takes the place of what came before it
   const byHand = person.state === "on" && !person.can_remove;
   const stillThere = !person.on_list && person.state === "on";
   return (
     <KeyRow name={person.name} fingerprint={person.fingerprint} type={person.type}
-      meta={[person.added_on && fill("Added {day}", { day: formatDayIn(person.added_on, language) }), byHand && fill("Put there by hand: a technical person takes it off, on the server")].filter(Boolean).join(" · ")}
+      meta={[person.added_on && fill("Added {day}", { day: formatDayIn(person.added_on, language) }), byHand && fill("Put there by hand: a technical person takes it off, on the server"), unsure && fill("Read the server again to find out.")].filter(Boolean).join(" · ")}
       badges={stillThere ? <StatusBadge tone="warn" dot className={BADGE}>{fill("Off the list, still on this server")}</StatusBadge>
         : <><StatusBadge tone={tone} dot className={BADGE}>{fill(text)}</StatusBadge>{!person.on_list && <StatusBadge tone="warn" className={BADGE}>{fill("Off the list")}</StatusBadge>}</>}
       action={stands && person.can_remove && remove} />
@@ -147,7 +150,11 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
   const asking = useRef(false);
   const [open, setOpen] = useState<"add" | Target | null>(null);
   const data = query.currentData;
-  const change = useKeyChange(server.id, data);
+  const change = useKeyChange(server.id, { data, readAt: query.fulfilledTimeStamp });
+  if (change.arrived) { // once, while drawing: a still later read must not bring the window back
+    change.clear();
+    setOpen(null);
+  }
   const pace = data ? paceOf(data) : 0;
   useEffect(() => setPoll(pace), [pace]);
 
@@ -171,7 +178,7 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
   const sending = change.busy || change.notKnown;
   const problem = change.lost
     ? <LostNote read={change.lost} seen={change.seen} busy={change.busy} stuck="The card could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void change.lookAgain().then((taken) => { if (taken) close(); })} />
-    : change.refused ? <FormError message={refusalText(change.refused, fill, language)} /> : null;
+    : change.refused ? <FormError message={refusalText(change.refused, fill, language, change.adding)} /> : null;
   const removeButton = (target: Target) => whyNotRemove(data) === null && (
     <Button type="button" variant="danger" size="compact" className="flex-none" disabled={sending} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}
       onClick={() => show(target)}>{fill("Remove · section")}</Button>
@@ -192,16 +199,17 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
       <StateNote data={data} />
       {data.people.length > 0 && (
         <ul aria-label={fill("People and their keys")} className="m-0 flex list-none flex-col p-0">
-          {data.people.map((person) => <PersonRow key={person.id} person={person} remove={removeButton({ fingerprint: person.fingerprint, name: person.name, onList: person.on_list })} />)}
+          {data.people.map((person) => <PersonRow key={person.id} person={person} read={data.read_at !== null} remove={removeButton({ fingerprint: person.fingerprint, name: person.name, onList: person.on_list })} />)}
         </ul>
       )}
-      {data.state === "known" && data.people.length === 0 && data.other_keys.length === 0 && <p className="m-0 text-[13px] text-t2">{fill("No one is on the list, and there is no other key on this server.")}</p>}
-      {data.other_keys.length > 0 && (
+      {data.state === "known" && data.people.length === 0 && data.other_keys.length === 0 && !data.other_keys_more && <p className="m-0 text-[13px] text-t2">{fill("No one is on the list, and there is no other key on this server.")}</p>}
+      {(data.other_keys.length > 0 || data.other_keys_more > 0) && (
         <div className="flex flex-col gap-2 border-t border-line pt-3">
           <h4 className="m-0 text-[12.5px] font-semibold text-t2">{fill("Other keys on this server")}</h4>
           <ul aria-label={fill("Other keys on this server")} className="m-0 flex list-none flex-col p-0">
             {data.other_keys.map((row, index) => <OtherRow key={row.fingerprint ?? index} row={row} remove={row.fingerprint && removeButton({ fingerprint: row.fingerprint, name: row.label, onList: false })} />)}
           </ul>
+          {data.other_keys_more > 0 && <p className={`m-0 ${SMALL}`}>{fill(data.other_keys_more === 1 ? "and {n} more key that was not put there from the panel" : "and {n} more keys that were not put there from the panel", { n: data.other_keys_more })}</p>}
         </div>
       )}
       {open === "add" && <AddServerKey {...window} />}

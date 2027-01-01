@@ -21,8 +21,8 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { NewKeyFields } from "./KeyField";
 import { failure, keyError } from "./keyText";
 import { RemovePerson } from "./RemovePerson";
-import { type AccessKey, useAddAccessKeyMutation, useGetServerAccessQuery } from "./serverAccessApi";
-import { namesIn } from "./serverKeysText";
+import { type AccessKey, type KeyServer, useAddAccessKeyMutation, useGetServerAccessQuery } from "./serverAccessApi";
+import { ARCHIVED_WAY, NO_WAY_IN, namesIn } from "./serverKeysText";
 import { useNewKey } from "./useNewKey";
 
 const COLS = "min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_90px] min-[1180px]:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)_90px] max-[760px]:grid-cols-[minmax(0,1fr)_auto]!";
@@ -66,7 +66,19 @@ function AddForm({ done }: { done: () => void }) {
   );
 }
 
-const Servers = ({ servers }: { servers: AccessKey["servers"] }) => servers.map((server) => <Mono key={server.id} className="max-w-full truncate text-[12.5px] text-t2">{server.label}</Mono>);
+/** The servers of one key. `links`: each opens its page. */
+function Servers({ servers, links = false }: { servers: KeyServer[]; links?: boolean }) {
+  const fill = useFilledBoardText();
+  return servers.map((server) => {
+    const label = <Mono className="max-w-full truncate align-bottom text-[12.5px]">{server.label}</Mono>;
+    return (
+      <span key={server.id} className="flex max-w-full flex-wrap gap-x-1.5 text-t2">
+        {links ? <Link to={`/servers?server=${encodeURIComponent(server.id)}`} className="max-w-full font-medium text-primary-text hover:underline">{label}</Link> : label}
+        {server.archived && <span className="text-[12px] leading-[1.6] text-warn-text">{fill(NO_WAY_IN)}</span>}
+      </span>
+    );
+  });
+}
 
 function Row({ row, onLeaving }: { row: AccessKey; onLeaving: Leaving }) {
   const fill = useFilledBoardText();
@@ -95,8 +107,8 @@ function Row({ row, onLeaving }: { row: AccessKey; onLeaving: Leaving }) {
 }
 
 /** Keys off the list that still open a server. They come off all of them here, or off one on that server's page. */
-type Started = Record<string, AccessKey["servers"]>;
-type Leaving = (id: string, still: AccessKey["servers"] | null) => void;
+type Started = Record<string, KeyServer[]>;
+type Leaving = (id: string, still: KeyServer[] | null) => void;
 function StillThere({ rows, started, onLeaving }: { rows: AccessKey[]; /** By person: the servers where a removal was started from this page. */ started: Started; onLeaving: Leaving }) {
   const fill = useFilledBoardText();
   const { language } = useT();
@@ -108,6 +120,7 @@ function StillThere({ rows, started, onLeaving }: { rows: AccessKey[]; /** By pe
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="m-0 text-[14px] font-semibold text-t1">{fill("Removed, but still on a server")}</h2>
           <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("These people can still log in to the servers below. Take the key off all of them here, or off one on its own page.")}</p>
+          {rows.some((row) => row.servers.some((server) => server.archived)) && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill(ARCHIVED_WAY)}</p>}
         </div>
       </div>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
@@ -116,12 +129,10 @@ function StillThere({ rows, started, onLeaving }: { rows: AccessKey[]; /** By pe
             <span dir="auto" className="max-w-full truncate text-[13.5px] font-semibold text-t1">{row.name}</span>
             <span className={META}>{fill("Removed on {day} by {person}", { day: formatInstantDayIn(row.removed_at, language), person: row.removed_by ?? "—" })}</span>
             <Mono className="max-w-full whitespace-normal break-all ar:text-end text-[12px] text-t3">{row.fingerprint}</Mono>
-            <span className="flex max-w-full flex-wrap gap-x-3 text-[12.5px] text-t2">{fill("Still on:")} {!opensServers ? <Servers servers={row.servers} /> : row.servers.map((server) => (
-              <Link key={server.id} to={`/servers?server=${encodeURIComponent(server.id)}`} className="max-w-full font-medium text-primary-text hover:underline"><Mono className="max-w-full truncate align-bottom">{server.label}</Mono></Link>
-            ))}</span>
+            <span className="flex max-w-full flex-wrap gap-x-3 text-[12.5px] text-t2">{fill("Still on:")} <Servers servers={row.servers} links={opensServers} /></span>
             {started[row.id]?.length ? <span role="status" className="text-[12.5px] leading-[1.65] text-t2">{fill("Taking the key off has started on: {servers}. Each server's page shows how it ends.", { servers: namesIn(started[row.id]!.map((server) => server.label), language) })}</span> : null}
             </div>
-            <RemovePerson row={row} onLeaving={(still) => onLeaving(row.id, still)} />
+            {row.servers.some((server) => !server.archived) && <RemovePerson row={row} onLeaving={(still) => onLeaving(row.id, still)} />}
           </li>
         ))}
       </ul>
@@ -138,16 +149,16 @@ export function ServerAccessPage() {
   // a person who leaves: the servers take the key off one by one, and the page follows until none has it
   const [leaving, setLeaving] = useState(false);
   const [started, setStarted] = useState<Started>({});
-  const onLeaving: Leaving = (id, still) => { setLeaving(true); if (still) setStarted((before) => ({ ...before, [id]: still })); };
+  const onLeaving: Leaving = (id, still) => { setLeaving(true); if (still) setStarted((before) => ({ ...before, [id]: still.filter((server) => !server.archived) })); };
   const [poll, setPoll] = useState(0);
   const { currentData: data, error, refetch } = useGetServerAccessQuery(undefined, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
-  const follows = leaving && Boolean(data && data.removed.length > 0);
+  const follows = leaving && Boolean(data?.removed.some((row) => row.servers.some((server) => !server.archived)));
   useEffect(() => setPoll(follows ? 5_000 : 0), [follows]);
   return (
     <SettingsFrame at={SERVER_ACCESS_PATH} title={fill("Server access (SSH)")} sub={data && <Mono>{data.keys.length}</Mono>} action={data && data.keys.length > 0 && <AddKey />}>
       <div className="flex flex-col gap-1 rounded-xl bg-soft px-4 py-3.5 text-[13px] leading-[1.65] text-t2">
         <p className="m-0 font-semibold text-t1">{fill("For emergencies only. Daily work is done with the panel's buttons.")}</p>
-        <p className="m-0">{fill("Each server prepared from now on lets these people in, also one that is prepared again. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.")}</p>
+        <p className="m-0">{fill("Each server prepared from now on lets these people in. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.")}</p>
       </div>
       {error && !data ? <QueryError title={fill("Could not load the list")} error={error} retry={refetch} /> : !data ? <LoadingLine>{fill("Loading")}</LoadingLine> : (
         <>

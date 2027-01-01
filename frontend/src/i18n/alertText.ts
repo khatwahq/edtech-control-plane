@@ -37,8 +37,10 @@ export const ALERT_TEXTS: [en: string, ar: string][] = [
   // people's SSH keys on a server; only Owners get these
   ["{s} put the SSH key of {p} ({f:key}) on the server {x}. Did you expect it? Then mark this as seen. If not: remove the key on the server's page now, and change your panel password.",
     "{s} حط مفتاح SSH بتاع {p} ({f:key}) على سيرفر {x}. لو كنت متوقّع ده، علّم إنك شفته. لو لأ: شيل المفتاح من صفحة السيرفر دلوقتي، وغيّر كلمة السر بتاعتك في اللوحة."],
-  ["The SSH key of {p:person} ({f:key}) was to come off the server {x}, and that is not done: this person may still be able to log in there. Open the server's page, read its keys again and remove the key once more.",
+  ["The SSH key of {p:person} ({f:key}) was to come off the server {x}, and that is not done: this person may still be able to log in there. |Open the server's page, read its keys again and remove the key once more.",
     "مفتاح SSH بتاع {p:person} ({f:key}) كان المفروض يتشال من سيرفر {x}، وده لسه ما تمّش: ممكن الشخص ده لسه يقدر يدخل هناك. افتح صفحة السيرفر، اقرا مفاتيحه تاني، وشيل المفتاح مرة كمان."],
+  ["The SSH key of {p:person} ({f:key}) was to come off the server {x}, and that is not done: this person may still be able to log in there. |The panel does not connect to an archived server. If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine. If it is gone, mark this as seen.",
+    "مفتاح SSH بتاع {p:person} ({f:key}) كان المفروض يتشال من سيرفر {x}، وده لسه ما تمّش: ممكن الشخص ده لسه يقدر يدخل هناك. اللوحة مش بتتصل بسيرفر متأرشف. لو الجهاز لسه شغّال، رجّع السيرفر من الأرشيف في اللوحة وشيل المفتاح تاني، أو امسح سطر المفتاح من الجهاز نفسه. لو الجهاز مبقاش موجود، علّم إنك شفته."],
   // the monitoring agent
   ["The agent of server {s} has sent no report for {n:minutes} minutes; the server still answers.", "الإيجنت بتاع سيرفر {s} مبعتش تقرير من {n:minutes}، والسيرفر لسه بيرد."],
   ["The agent of server {s} has not reported for {n:minutes} minutes.", "الإيجنت بتاع سيرفر {s} مبعتش تقرير من {n:minutes}."],

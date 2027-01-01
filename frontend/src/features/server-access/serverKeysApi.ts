@@ -3,7 +3,7 @@ import type { AppDispatch } from "@/app/store";
 import { serverAccessApi } from "./serverAccessApi";
 
 /**
- * People's SSH keys on ONE running server (backend servers/<id>/access/, contract SERVER_ACCESS_API.md v1.1): only the login
+ * People's SSH keys on ONE running server (backend servers/<id>/access/, contract SERVER_ACCESS_API.md v1.2): only the login
  * `deploy`, never root. The panel asks, and a job does it on the server. The one place with this API's types and calls.
  */
 export interface ServerPerson {
@@ -17,7 +17,7 @@ export interface ServerPerson {
   can_remove: boolean;
   /** false: an RSA key. Servers take ed25519 and ecdsa only. */
   can_add: boolean;
-  /** `unknown`: the server was never read. `waiting`: for a second Owner (never sent today). */
+  /** `unknown`: the server was never read, or what was sent there since has no sure end. `waiting`: for a second Owner (never sent today). */
   state: "on" | "off" | "waiting" | "adding" | "removing" | "unclear" | "unknown";
   added_on: string | null;
 }
@@ -38,6 +38,7 @@ export interface LastChange {
   state: "queued" | "running" | "done" | "failed" | "unclear" | "waiting";
   reason: string | null;
   by: string;
+  /** When it ended; until then, when it was asked for. */
   at: string;
 }
 
@@ -47,6 +48,8 @@ export interface ServerKeys {
   read_at: string | null;
   people: ServerPerson[];
   other_keys: OtherKey[];
+  /** Further lines written by hand that are not in `other_keys`. */
+  other_keys_more: number;
   job: { id: string; action: "show" | "add" | "remove"; state: "queued" | "running"; at: string } | null;
   last_change: LastChange | null;
 }
@@ -94,6 +97,12 @@ export const keysSince = (serverId: string, since: number) => async (dispatch: A
     const read = await dispatch(serverKeysApi.endpoints.getServerKeys.initiate(serverId, { forceRefetch: true, subscribe: false }));
     if ((read.startedTimeStamp ?? since) >= since) return read.isSuccess ? read.data : null;
   }
+};
+
+/** The newest read there is, also before the page has drawn it. */
+export const keysNow = (serverId: string) => (_dispatch: AppDispatch, getState: () => unknown) => {
+  const select = serverKeysApi.endpoints.getServerKeys.select(serverId);
+  return select(getState() as Parameters<typeof select>[0]).data;
 };
 
 export const { useGetServerKeysQuery, useRefreshServerKeysMutation, useAddServerKeyMutation, useRemoveServerKeyMutation } = serverKeysApi;

@@ -105,7 +105,7 @@ export function RemoveServerKey({ target, label, data, change, problem, close }:
             <p className="m-0"><Code>{target.fingerprint}</Code></p>
             <p className="m-0">{fill("Whoever holds this key cannot log in to this server with it any more.")}</p>
             <p className="m-0 font-semibold text-t1">{fill(SESSION_STAYS)}</p>
-            {target.onList && <p className="m-0">{fill("The person stays on the list, so the key comes back when a server is prepared, this one too. If they are leaving, remove them in Settings, Server access.")}</p>}
+            {target.onList && <p className="m-0">{fill("The person stays on the list, so servers prepared for the first time still get the key. If they are leaving, remove them in Settings, Server access.")}</p>}
             <p className="m-0">{fill(CODE_AND_MAIL)}</p>
           </div>
         </AlertDialogDescription>

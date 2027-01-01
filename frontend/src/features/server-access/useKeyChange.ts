@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useAppDispatch } from "@/app/hooks";
 
 import { isLost } from "./keyText";
-import { keysSince, type LastChange, type NewKey, type ServerKeys, useAddServerKeyMutation, useRemoveServerKeyMutation } from "./serverKeysApi";
+import { keysNow, keysSince, type LastChange, type NewKey, type ServerKeys, useAddServerKeyMutation, useRemoveServerKeyMutation } from "./serverKeysApi";
 import type { LostRead } from "./serverKeysText";
 
 /** One change as the person asked for it. The fingerprint tells it from others after a lost answer; the panel does not know it for a new person's key. */
@@ -33,11 +33,22 @@ function sameName(now: ServerKeys, wanted: Wanted, before: Before): string | nul
   return now.people.find((person) => person.name === wanted.name && !Object.hasOwn(before.states, person.id))?.fingerprint ?? null;
 }
 
+/** What one read says of a request without an answer. */
+function judge(now: ServerKeys, wanted: Wanted, before: Before): { taken: boolean; read: LostRead; seen: string | null } {
+  const change = now.last_change;
+  const changed = stampOf(change) !== before.stamp;
+  if ((changed && change !== null && isIt(change, wanted)) || standsSo(now, wanted, before.states)) return { taken: true, read: "not_taken", seen: null };
+  const seen = sameName(now, wanted, before);
+  return { taken: false, read: seen ? "same_name" : changed ? "other" : "not_taken", seen };
+}
+
 /**
  * Sends one change of a server's keys at a time. It lives in the card, above the windows, so a window that is closed and
- * opened again cannot send a second one. It belongs to the server it began with, and sends nothing to another. After a lost answer nothing is sent until a new read has said how it stands.
+ * opened again cannot send a second one. It belongs to the server it began with, and sends nothing to another. After a lost
+ * answer nothing is sent until a new read has said how it stands; every later read of the page (`page`) is asked again,
+ * because the request may still arrive.
  */
-export function useKeyChange(serverId: string, data: ServerKeys | undefined) {
+export function useKeyChange(serverId: string, page?: { data: ServerKeys | undefined; /** When it came. */ readAt: number | undefined }) {
   const [add] = useAddServerKeyMutation();
   const [remove] = useRemoveServerKeyMutation();
   const dispatch = useAppDispatch();
@@ -45,8 +56,12 @@ export function useKeyChange(serverId: string, data: ServerKeys | undefined) {
   const under = useRef(false); // at once: several presses may come before `busy` is on the page
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<unknown>(null);
-  const [lost, setLost] = useState<{ wanted: Wanted; before: Before; read: LostRead; seen?: string | null } | null>(null);
-  const notKnown = lost?.read === "reading" || lost?.read === "failed";
+  const [adding, setAdding] = useState(false);
+  const [lost, setLost] = useState<{ wanted: Wanted; before: Before; read: LostRead; seen: string | null; /** When that was judged: an older read says nothing more. */ at: number } | null>(null);
+  const later = lost && !busy && page?.data && (page.readAt ?? 0) > lost.at ? judge(page.data, lost.wanted, lost.before) : null;
+  const arrived = later?.taken ?? false;
+  const shown = arrived ? null : later ?? lost;
+  const notKnown = shown?.read === "reading" || shown?.read === "failed";
 
   async function once(work: () => Promise<boolean>) {
     if (under.current) return false;
@@ -55,24 +70,26 @@ export function useKeyChange(serverId: string, data: ServerKeys | undefined) {
     try { return await work(); } finally { under.current = false; setBusy(false); }
   }
   async function findOut(wanted: Wanted, before: Before) {
-    setLost({ wanted, before, read: "reading" });
+    setLost({ wanted, before, read: "reading", seen: null, at: Date.now() });
     const now = await dispatch(keysSince(serverId, Date.now()));
-    const change = now?.last_change ?? null;
-    const changed = stampOf(change) !== before.stamp;
-    const taken = now !== null && ((changed && change !== null && isIt(change, wanted)) || standsSo(now, wanted, before.states));
-    const seen = now && sameName(now, wanted, before);
-    setLost(taken ? null : { wanted, before, seen, read: !now ? "failed" : seen ? "same_name" : changed ? "other" : "not_taken" });
+    const verdict = now && judge(now, wanted, before);
+    const taken = verdict?.taken ?? false;
+    setLost(taken ? null : { wanted, before, read: verdict?.read ?? "failed", seen: verdict?.seen ?? null, at: Date.now() });
     return taken;
   }
   return {
-    busy, refused, lost: lost?.read ?? null, notKnown,
+    busy, refused, /** What was refused is an adding. */ adding, lost: shown?.read ?? null, notKnown,
     /** The fingerprint of a key that may be the one that was sent. */
-    seen: lost?.seen ?? null,
+    seen: shown?.seen ?? null,
+    /** A later read shows the change after all: the window goes, and `clear` forgets it. */
+    arrived,
     /** true: the panel has taken it. How it ends is on the card. */
     send: (wanted: Wanted) => (notKnown || serverId !== own ? Promise.resolve(false) : once(async () => {
+      const data = dispatch(keysNow(serverId)); // not what the page shows: it may be one read behind
       const before = { stamp: stampOf(data?.last_change ?? null), states: Object.fromEntries(data?.people.map((person) => [person.id, person.state]) ?? []) };
       setRefused(null);
       setLost(null);
+      setAdding(wanted.action === "add");
       const { error } = wanted.action === "add" ? await add({ serverId, key: wanted.key }) : await remove({ serverId, fingerprint: wanted.fingerprint });
       if (!error) return true;
       if (isLost(error)) return findOut(wanted, before);
