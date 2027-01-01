@@ -244,6 +244,18 @@ describe("Who can log in to a server: the card", () => {
     expect(await screen.findByText(said)).toBeVisible();
     expect(document.body.textContent).not.toContain("brand_new_code");
   });
+
+  it("a removal that found the key in a line written by hand too: it says that the key still opens the server", async () => {
+    const ended = { name: "Sample Engineer", fingerprint: "SHA256:exampleengineer", state: "failed", reason: "not_managed" } as const;
+    open(keys({ people: [person({ can_remove: false })], last_change: change({ action: "remove", ...ended }) }));
+    expect(await screen.findByText("The key of Sample Engineer was not taken off.")).toBeVisible();
+    expect(screen.getByText("This key is there in a line that was not put there from the panel. Only a technical person can take it off, by hand on the server.")).toBeVisible();
+    expect(screen.getByText("The key still opens this server.")).toBeVisible();
+    cleanup();
+    open(keys({ last_change: change({ action: "add", ...ended }) }));
+    expect(await screen.findByText("The key of Sample Engineer was not added.")).toBeVisible();
+    expect(screen.queryByText("The key still opens this server.")).toBeNull();
+  });
 });
 
 describe("Who can log in to a server: adding", () => {

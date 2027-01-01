@@ -71,7 +71,8 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "This key is not on the server any more.": "المفتاح ده مبقاش على السيرفر.",
   // serverKeysText.ts: why a change failed, why it was refused, and a lost answer
   "Nobody could sign in to this server any more. Put another key on first.": "كده محدش هيقدر يدخل السيرفر ده. حط مفتاح تاني الأول.",
-  "This key was not put there from the panel. Only a technical person can take it off, by hand on the server.": "المفتاح ده ما اتحطش من اللوحة. حد تقني بس يقدر يشيله، بإيده على السيرفر.",
+  "This key is there in a line that was not put there from the panel. Only a technical person can take it off, by hand on the server.": "المفتاح ده موجود في سطر ما اتحطش من اللوحة. حد تقني بس يقدر يشيله، بإيده على السيرفر.",
+  "The key still opens this server.": "المفتاح لسه بيفتح السيرفر ده.",
   "The server did not accept it: it is one of the panel's own keys.": "السيرفر ما قبلوش: ده مفتاح من مفاتيح اللوحة نفسها.",
   "There are too many keys on this server. Take one off first.": "على السيرفر ده مفاتيح كتير أوي. شيل واحد الأول.",
   "The server did not accept this key.": "السيرفر ما قبلش المفتاح ده.", "Another change was at work on the server. Try once more.": "كان فيه تغيير تاني شغّال على السيرفر. حاول تاني.",

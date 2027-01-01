@@ -13,7 +13,7 @@ const own = (words: Record<string, string>, code: string | null | undefined) => 
 /** Why a change failed on the server (`last_change.reason`). */
 export const REASONS: Record<string, string> = {
   last_key: "Nobody could sign in to this server any more. Put another key on first.",
-  not_managed: "This key was not put there from the panel. Only a technical person can take it off, by hand on the server.",
+  not_managed: "This key is there in a line that was not put there from the panel. Only a technical person can take it off, by hand on the server.",
   panel_key: "The server did not accept it: it is one of the panel's own keys.",
   too_many: "There are too many keys on this server. Take one off first.",
   bad_key: "The server did not accept this key.",
@@ -25,6 +25,8 @@ export const REASONS: Record<string, string> = {
   internal: "Something went wrong on the way. Nothing was changed.",
   not_applied: "The answer was lost. The server was read again since, and nothing was changed.",
 };
+/** After a removal that ended with not_managed: the line written by hand stays. */
+export const STILL_OPENS = "The key still opens this server.";
 /** No fault: a later change of the same key took the place of this one. */
 export const REPLACED = "A later change of the same key took its place. Nothing went wrong.";
 /** A reason the panel does not know: it does not say that nothing was changed. */

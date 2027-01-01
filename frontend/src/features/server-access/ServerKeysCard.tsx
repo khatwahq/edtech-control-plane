@@ -16,7 +16,7 @@ import { isLost } from "./keyText";
 import { LostNote } from "./LostNote";
 import { AddServerKey, RemoveServerKey, type Target } from "./ServerKeyWindows";
 import { type LastChange, type OtherKey, type ServerKeys, type ServerPerson, useGetServerKeysQuery, useRefreshServerKeysMutation } from "./serverKeysApi";
-import { GIVES_SHELL, READ_LOST, REPLACED, SESSION_STAYS, isReading, isWorking, paceOf, reasonText, refusalText, whyNotAdd, whyNotRemove } from "./serverKeysText";
+import { GIVES_SHELL, READ_LOST, REPLACED, SESSION_STAYS, STILL_OPENS, isReading, isWorking, paceOf, reasonText, refusalText, whyNotAdd, whyNotRemove } from "./serverKeysText";
 import { useKeyChange } from "./useKeyChange";
 
 const SMALL = "text-[12px] leading-[1.6] text-t3";
@@ -112,6 +112,7 @@ function Ended({ change, name }: { change: LastChange; name: string }) {
     <div className="[overflow-wrap:anywhere]">
       <PartNote tone={tone} title={fill(title, { name })}>
         {text && <p className="m-0">{fill(text)}</p>}
+        {change.action === "remove" && change.state === "failed" && change.reason === "not_managed" && <p className="m-0 font-semibold">{fill(STILL_OPENS)}</p>}
         <p className={`m-0 ${SMALL}`}>{fill("Asked for by {person}, {time}", { person: change.by, time: formatExactIn(change.at, language) })}</p>
       </PartNote>
     </div>
