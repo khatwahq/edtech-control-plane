@@ -213,14 +213,9 @@ def _check_release(client: Client, release: Release) -> None:
         refuse("above_pin")
 
 
-def _check_server(client: Client, server: Server) -> None:
-    if server.client_id != client.pk:
+def _check_server(client: Client | None, server: Server) -> None:
+    if client is not None and server.client_id != client.pk:
         refuse("server_not_of_client")
-    check_way_in(server)
-
-
-def check_way_in(server: Server) -> None:
-    """The server and its channel, whichever client it belongs to: enough to take a person's key off it."""
     if server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED:
         refuse("server_archived")
     if server.status not in IN_SERVICE or not server.address:
@@ -231,6 +226,11 @@ def check_way_in(server: Server) -> None:
         refuse("host_hold")
     if fleet.active_ssh_key(server.pk, ServerCredential.Kind.SSH_EDTECH_OPS) is None:
         refuse("no_ssh_key")
+
+
+def check_way_in(server: Server) -> None:
+    """The server and its channel, whichever client it belongs to: enough to take a person's key off it."""
+    _check_server(None, server)
 
 
 def check_channel(client: Client, server: Server) -> None:

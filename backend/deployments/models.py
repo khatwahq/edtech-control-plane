@@ -883,7 +883,7 @@ class ServerLogins(BaseModel):
     found = models.JSONField(
         default=list
     )  # the lines of the file: fingerprint, type, label, added_by, added_on, managed
-    more = models.PositiveIntegerField(default=0)  # further lines that are not from the panel and were not kept
+    more = models.PositiveIntegerField(default=0)  # further lines without a fingerprint, counted only
     read_at = models.DateTimeField(null=True)
     last_read = models.CharField(max_length=16, blank=True)  # "" or why the newest read failed
 

@@ -182,7 +182,7 @@ def remove(actor, pk, *, request=None) -> AccessKey:
     with transaction.atomic():
         actor = _authorize(actor, request)
         # guard: unscoped-ok: servers.access.manage (scope all) checked under the account lock
-        row = AccessKey.objects.select_for_update().filter(pk=pk, removed_at__isnull=True).first()
+        row = AccessKey.objects.select_for_update(no_key=True).filter(pk=pk, removed_at__isnull=True).first()
         if row is None:
             raise NotFound("This key is not on the list.", "not_found")
         _spend_step_up(actor, request)

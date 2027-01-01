@@ -98,7 +98,7 @@ ACCESS_ADD = "access add"
 ACCESS_REMOVE = "access remove"
 ACCESS_FORM = re.compile(r"access (show|add|remove)")  # the second check: exactly a literal, nothing after it
 ACCESS_MAX = 1024  # bytes: the platform's limit for the request line
-ACCESS_LINE_MAX = 512 * 1024  # the answer: every line of authorized_keys, also those written by hand
+ACCESS_LINE_MAX = 8 * 1024 * 1024  # the answer for the fullest file the platform reads (64 KB, two bytes a line)
 ACCESS_KEY = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]{40,400}={0,2}")
 ACCESS_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,39}")
 ACCESS_FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")

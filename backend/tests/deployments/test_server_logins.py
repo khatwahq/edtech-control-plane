@@ -4,11 +4,14 @@ nobody holds a private half."""
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
 from django.core import mail
+from django.db import connection
 from django.utils import timezone
 
 from deployments import server_logins
@@ -16,11 +19,11 @@ from deployments.models import ServerLoginJob, ServerLogins
 from fleet import access_keys
 from fleet.models import AccessKey, AccessKeyPlacement, Client, Server
 from notifications.models import Alert
-from remote import server_login_jobs, transport
+from remote import actions, server_login_jobs, transport
 from tests.accounts.conftest import make_user
 from tests.fleet.conftest import make_client
 from tests.fleet.test_access_keys import ed, rsa
-from tests.rbac.conftest import sign_in
+from tests.rbac.conftest import as_request, sign_in
 from tests.remote.conftest import add_key, make_server, ready_server
 
 from .conftest import events
@@ -62,6 +65,8 @@ class Shell:
         says, self.says = self.says, None
         if isinstance(says, BaseException):
             raise says
+        if says == "lost before":
+            return transport.Outcome(None, [], True, 5)
         if says == 126:
             return transport.Outcome(126, [], False, 5)
         status, reason, code = "ok", None, 0
@@ -661,10 +666,12 @@ def test_add_and_leave_take_their_locks_in_one_order(box, go):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
+    held = []
+
     def locks(call) -> list[str]:
         with CaptureQueriesContext(connection) as seen:
             call()
-        held = [one["sql"] for one in seen if "FOR " in one["sql"] and "UPDATE" in one["sql"]]
+        held[:] = [one["sql"] for one in seen if "FOR " in one["sql"] and "UPDATE" in one["sql"]]
         names = [name for sql in held for name in ("fleet_accesskey", "fleet_server") if f'FROM "{name}"' in sql]
         return list(dict.fromkeys(names))
 
@@ -672,3 +679,134 @@ def test_add_and_leave_take_their_locks_in_one_order(box, go):
     order = ["fleet_accesskey", "fleet_server"]
     assert locks(lambda: go(url(box.server, "add"), {"key_id": str(sara.pk)}, work=False)) == order
     assert locks(lambda: go(f"/api/server-access/{sara.pk}/remove-everywhere/", work=False)) == order
+    # A job's foreign key takes a key-share lock on the person: it must not wait for those who change the list, or two
+    # Owners who remove and leave at once wait for each other.
+    assert held and all("FOR NO KEY UPDATE" in sql for sql in held if 'FROM "fleet_accesskey"' in sql)
+
+
+@pytest.mark.parametrize("asked", ["leaves", "removed"])
+def test_a_key_behind_hundreds_of_lines_by_hand_is_seen_and_its_removal_never_silent(boss, box, go, asked):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    junk = {**row(HAND, managed=False), "fingerprint": None, "type": None}
+    box.rows = [row(HAND, managed=False), *(junk for _ in range(700)), row(SARA, managed=False)]
+    go(url(box.server, "refresh"), step_up=False)
+    data = page(boss, box.server)
+    assert states(data) == {"sara": "on"} and data["people"][0]["can_remove"] is False
+    assert data["other_keys_more"] == 201 and servers_of(boss, "sara") == ["box-one"]
+    box.says = ("refused", "not_managed", 6)
+    if asked == "leaves":
+        leaves(go, sara)
+    else:
+        go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
+        server_logins.tick()
+    assert last(page(boss, box.server)) == ("remove", "failed", "not_managed")
+    assert servers_of(boss, "sara") == ["box-one"]
+    assert Alert.objects.get(kind="server.access_not_removed").resolved_at is None
+
+
+def test_an_unclear_removal_is_not_done_while_the_key_stands_behind_many_lines(boss, box, go, queue):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    box.says = "lost before"
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint}, work=False)
+    server_login_jobs.run(queue.waiting.pop(0))
+    junk = {**row(HAND, managed=False), "fingerprint": None, "type": None}
+    box.rows = [*(junk for _ in range(700)), row(SARA, managed=False)]
+    queue.work()
+    assert ServerLoginJob.objects.get(action="remove").state == J.UNCLEAR and servers_of(boss, "sara") == ["box-one"]
+
+
+def test_removed_is_not_believed_while_the_answer_still_shows_the_key(boss, box, go):
+    sara = listed("sara", SARA)
+    box.rows = [row(SARA), row(SARA, managed=False)]  # twice: by the panel and by hand
+    go(url(box.server, "refresh"), step_up=False)
+    box.says = ("removed", None, 0)
+    leaves(go, sara)
+    assert last(page(boss, box.server)) == ("remove", "failed", "not_managed")
+    assert Alert.objects.filter(kind="server.access_not_removed", resolved_at=None).exists()
+
+
+def test_seen_on_a_server_in_service_does_not_count_once_it_is_archived(boss, box, go):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    box.says = transport.ConnectFailed("timeout")
+    leaves(go, sara)
+    user, _ = make_user("seen@example.test")
+    seen = {"acknowledged_by": user, "acknowledged_at": timezone.now()}
+    alerts = Alert.objects.filter(kind="server.access_not_removed", resolved_at=None)
+    assert alerts.update(**seen) == 1
+    Server.objects.filter(pk=box.server.pk).update(archived_at=timezone.now())
+    server_logins.tick()
+    assert alerts.count() == 1
+    leaves(go, sara)  # again: now it says what an archived server needs, and seen means handled
+    server_logins.tick()
+    assert alerts.count() == 2 and alerts.filter(acknowledged_at=None).update(**seen) == 1
+    server_logins.tick()
+    assert alerts.count() == 0
+
+
+def test_the_fullest_file_the_platform_reads_is_understood(boss, box, go):
+    listed("sara", SARA)
+    junk = {**row(HAND, managed=False), "fingerprint": None, "type": None}
+    box.rows = [*(junk for _ in range(32_000)), row(SARA)]
+    assert len(json.dumps(box.rows)) < actions.ACCESS_LINE_MAX
+    go(url(box.server, "refresh"), step_up=False)
+    data = page(boss, box.server)
+    assert states(data) == {"sara": "on"} and data["other_keys_more"] == 31_500
+    assert len(ServerLogins.objects.get().found) == 501
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+@pytest.mark.parametrize("pair", ["remove and leave", "add and leave", "an answer and leave"])
+def test_two_at_once_never_wait_for_each_other(ssh_kek, monkeypatch, pair):
+    """Two real connections, several times: a deadlock would end one of them with an error."""
+    monkeypatch.setattr(server_logins, "_send", lambda pk: None)
+    monkeypatch.setattr("accounts.services.require_step_up", lambda *args, **kwargs: None)
+    owners = [make_user(f"owner{n}@example.test", owner=True)[0] for n in range(2)]
+    requests = [as_request(user) for user in owners]
+    server = ready_server(label="box-one")
+    add_key(server)
+    junk = [row(HAND, managed=False), row(SARA)]
+
+    def first(entry, job):
+        if pair == "remove and leave":
+            server_logins.remove(owners[0], server, fingerprint=entry.fingerprint, request=requests[0])
+        elif pair == "add and leave":
+            try:
+                server_logins.add(owners[0], server, entry_id=entry.pk, request=requests[0])
+            except Exception as exc:
+                if getattr(exc, "code", "") != "not_listed":  # the leave was first
+                    raise
+        else:
+            line = {"step": "access", "action": "remove", "request_id": str(job.pk), "status": "unchanged",
+                    "keys": junk, "reason": None, "exit_code": 0}  # fmt: skip
+            server_logins.record(job.pk, transport.Outcome(0, [json.dumps(line)], False, 5))
+
+    def leave(entry, job):
+        server_logins.remove_everywhere(owners[1], entry.pk, request=requests[1])
+
+    for _ in range(8):
+        entry = listed("sara", SARA)
+        access_keys.record_placements(server.pk, [entry.pk])
+        job = None
+        if pair == "an answer and leave":
+            common = {"server": server, "client": server.client, "fingerprint": entry.fingerprint, "entry": entry}
+            ServerLoginJob.objects.create(**common, action="remove", state="unclear", finished_at=timezone.now())
+            job = ServerLoginJob.objects.create(**common, action="remove", state="running", requested_by=owners[0])
+        barrier = Barrier(2)
+
+        def run(call, entry=entry, job=job, barrier=barrier):
+            try:
+                barrier.wait(timeout=10)
+                call(entry, job)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(2) as pool:
+            for done in [pool.submit(run, first), pool.submit(run, leave)]:
+                done.result(timeout=30)
+        entry.refresh_from_db()
+        assert entry.removed_at is not None
+        newest = ServerLoginJob.objects.order_by("-created_at").first()
+        assert newest.action == "remove"
