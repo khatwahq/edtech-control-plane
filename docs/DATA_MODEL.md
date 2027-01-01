@@ -380,6 +380,7 @@ Relations: `Client 1─1 Server`, `Client 1─1 RegistryAccount`, `Client 1─* 
 | --- | --- | --- |
 | `SealedCopy` | client, server (nullable), number, armored (age ciphertext), sha256, size, recipient_tag, uploaded_by | unique (client, server, number); append-only (triggers) |
 | `RestoreDrill` | copy, result (`passed`/`failed`), performed_on, recorded_by | append-only (triggers); no free text |
+| `PanelBackup` | watched_since, newest_at (one row) | when the panel's own database was last backed up, marked by `deploy/scripts/backup.sh`; older than 26 hours is the alert `panel.backup_missing` |
 
 ## 2. State machines
 

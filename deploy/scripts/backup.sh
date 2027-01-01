@@ -93,6 +93,11 @@ rm -f "$partial"
 trap - EXIT
 size="$(du -h "$final" | cut -f1)"
 
+# The panel warns when this time is more than a day old (backend/envbackup/panel_backup.py). The backup is good without
+# the mark, so a panel that is stopped, or too old to know the command, only costs a line in the log.
+compose exec -T backend python manage.py panel_backup_done >/dev/null 2>&1 </dev/null \
+    || echo "note: the panel could not be told about this backup; it will warn if none is marked for 26 hours" >&2
+
 # Retention only after a verified backup, only our own files, never the one just written.
 if ! find "$backup_dir" -maxdepth 1 -type f -name 'control-plane-*.dump' ! -name "control-plane-$stamp.dump" \
     -mtime +"$((retention_days - 1))" -delete; then

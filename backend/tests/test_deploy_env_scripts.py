@@ -375,6 +375,25 @@ def backup(deploy, tmp_path):
     return go
 
 
+@pytest.mark.parametrize("panel", ["up", "stopped"])
+def test_a_verified_backup_is_marked_in_the_panel_and_is_good_without_the_mark(backup, tmp_path, panel):
+    calls, listing = tmp_path / "docker-calls", "TABLE DATA public audit_auditevent"
+    answer = "exit 0" if panel in ("up",) else "exit 1"
+    (tmp_path / "bin" / "docker").write_text(
+        f'#!/bin/sh\necho "$*" >> "{calls}"\n'
+        f'case "$*" in *panel_backup_done*) {answer} ;; *pg_dump*) echo dump ;; *--list*) echo "{listing}" ;; esac\n'
+    )
+    result, made = backup("PANEL_MODE=proxy\n")
+    assert result.returncode == 0 and result.stdout.strip().splitlines()[-1].startswith("backup: OK ")
+    assert made.strip().endswith("compose.proxy.yml exec -T backend python manage.py panel_backup_done")
+    assert ("could not be told" in result.stderr) is (panel not in ("up",))
+
+
+def test_a_backup_that_failed_is_not_marked(backup):
+    result, calls = backup("OTHER=1\n")
+    assert result.returncode == 3 and "panel_backup_done" not in calls
+
+
 @pytest.mark.parametrize(
     ("line", "uses_proxy_file"),
     [("", False), ("PANEL_MODE=standalone\n", False), ("PANEL_MODE=proxy\n", True), ('PANEL_MODE="proxy"\n', True)],

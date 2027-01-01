@@ -349,6 +349,7 @@ CELERY_BEAT_SCHEDULE = {
     # answers. Does nothing while PANEL_SELF_UPDATE is off.
     "selfupdate-tick": {"task": "selfupdate.tasks.tick", "schedule": 20, "options": {"expires": 18}},
     # the sealed env backup vault (R27): opens or closes each copy's "restore drill overdue" alert
+    "panel-backup-check": {"task": "envbackup.tasks.check_panel_backup", "schedule": crontab(minute=40)},
     "envbackup-drill-check": {"task": "envbackup.tasks.check_drills", "schedule": crontab(hour=6, minute=0)},
     "rbac-record-effective-grants": {"task": "rbac.tasks.record_effective_grants", "schedule": 5 * 60},
     "releases-poll": {"task": "releases.tasks.poll_releases", "schedule": 24 * 60 * 60},
