@@ -27,6 +27,7 @@ KINDS: dict[str, str] = {
     "backup.stale": NEEDS_ACTION,
     "backup.offsite": NEEDS_ACTION,
     "env_backup.drill_overdue": NEEDS_ACTION,
+    "env_backup.copy_missing": NEEDS_ACTION,
     "server.host_key_mismatch": NEEDS_ACTION,
     "server.prepare_failed": NEEDS_ACTION,
     "server.prepare_root_key_left": NEEDS_ACTION,

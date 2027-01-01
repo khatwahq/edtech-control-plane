@@ -568,6 +568,7 @@ class SshEvent(BaseModel):
         # a change of a site's contact or payment values ended (deployments.site_changes): the alert
         # ``server.site_settings_unsure`` when the site may be down or the end is not known; the next good end closes it
         SITE_SETTINGS_FINISHED = "server.site_settings_finished"
+        ENV_COPY_FETCHED = "server.env_copy_fetched"  # a new version in the vault (deployments.env_copies)
 
     class Actor(models.TextChoices):
         HOST = "host"  # the Owner's host command (ssh_key)

@@ -38,6 +38,7 @@ the result is checked again against the form the server accepts, so a bug in one
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import re
@@ -89,6 +90,9 @@ CLIENT_CONFIG_KEYS = (  # in the order of the platform's form
 # The answer is ONE ASCII line (``\uXXXX``) with every value: up to about 25,000 characters of Arabic text.
 CLIENT_CONFIG_LINE_MAX = 64 * 1024
 
+SERVER_ENV_SEAL = "server-env seal"  # one literal, nothing after it
+SERVER_ENV_SEAL_MAX = 512  # bytes: the platform's limit for its request line
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -118,6 +122,7 @@ class RemoteAction(models.TextChoices):
     SET_STAGE_CHECK = "set_stage_check"  # before any purge: can this server be marked Live; changes nothing
     CLIENT_CONFIG_SHOW = "client_config_show"  # the site's contact and payment values, read only
     CLIENT_CONFIG_CHANGE = "client_config_change"  # the same values changed; the site's backend restarts
+    SERVER_ENV_SEAL = "server_env_seal"  # the server's env files, sealed to the recovery key: ciphertext comes back
 
 
 class BootstrapMode(models.TextChoices):
@@ -669,4 +674,17 @@ def client_config_change_stdin(request_id: str, client_slug: str, expect_sha256:
         raise InvalidArgument("client config values") from None
     if len(line) > CLIENT_CONFIG_SET_MAX:
         raise InvalidArgument("client config values")
+    return line
+
+
+def server_env_seal_stdin(request_id: str, client_slug: str, recipient_public_key: str) -> bytes:
+    """The one stdin line of ``server-env seal``: the request, the client the panel believes the server is, and the
+    digest of the recipient line that "Prepare server" sent. It can only make the server refuse, never choose a key."""
+    data = {
+        "schema": "edtech-env-seal/1", "request_id": request_id, "client": check_slug(client_slug),
+        "recipient_sha256": hashlib.sha256(recipient_line(recipient_public_key)).hexdigest(),
+    }  # fmt: skip
+    line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > SERVER_ENV_SEAL_MAX:
+        raise InvalidArgument("seal request")
     return line

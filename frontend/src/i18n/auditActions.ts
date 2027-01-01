@@ -258,6 +258,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'onboarding.asset_uploaded': 'اللوجو أو الأيقونة اترفعت',
   'onboarding.asset_removed': 'اللوجو أو الأيقونة اتشالت',
   'onboarding.brand_downloaded': 'ملفات الهوية اتنزّلت',
+  'server.env_copy_fetched': 'اللوحة جابت نسخة مختومة من إعدادات السيرفر',
   'env_backup.uploaded': 'نسخة استرجاع env المختومة اترفعت',
   'env_backup.downloaded': 'نسخة استرجاع env المختومة اتنزّلت',
   'env_backup.drill_recorded': 'نتيجة تجربة الاسترجاع اتسجّلت',

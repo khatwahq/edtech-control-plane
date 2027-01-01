@@ -7,6 +7,7 @@ from __future__ import annotations
 from envbackup import services as envbackup
 from fleet.models import Server
 
+from . import env_copies
 from .models import ServerPrepareStage
 
 READERS = ("servers.view", "servers.manage")
@@ -32,12 +33,15 @@ def of_client(user, client_id, held) -> list[dict]:
         if summary.get("status") == "ok" and summary.get("sealed_sha256") and summary.get("sealed_to") == tag:
             sealed[server_id] = at
     stored = envbackup.newest_copies([server.pk for server in servers])
+    problems = env_copies.failures([server.pk for server in servers])
     return [
         {
             "server": str(server.pk),
             "label": server.label,
-            "sealed_at": sealed.get(server.pk),
+            # a copy in the vault says it too: a server prepared before its step named the key
+            "sealed_at": sealed.get(server.pk) or stored.get(server.pk),
             "stored_at": stored.get(server.pk),
+            "fetch_problem": problems.get(server.pk),
         }
         for server in servers
     ]

@@ -131,12 +131,41 @@ def _upload(actor, client_id, *, blob, server_id, request) -> SealedCopy:
             target_type="client",
             target_id=client.pk,
             request=request,
-            details=_details(copy),
+            details=details(copy),
         )
     return copy
 
 
-def _details(copy: SealedCopy) -> dict:
+def store_fetched(client_id, server_id, *, blob: str) -> SealedCopy | None:
+    """A file the panel fetched from the client's server itself: the same checks as an upload, with no person and no
+    code. None when it is the newest copy already. The caller records it (the ssh-worker writes no audit event)."""
+    tag = configured_tag()
+    if not tag:
+        raise Conflict("The vault is off.", "env_backup_off")
+    try:
+        sealed = age.check(blob, tag)
+    except age.Refused as exc:
+        raise Invalid(exc.message, exc.code) from None
+    with transaction.atomic():
+        client = _lock_client(client_id)
+        # guard: unscoped-ok: a server of the locked client
+        if not Server.objects.filter(pk=server_id, client=client).exists():
+            raise NotFound("This client has no such server.", "server_not_found")
+        newest = _scope(client.pk, server_id).defer("armored").order_by("-number").first()
+        if newest is not None and newest.sha256 == sealed.sha256:
+            return None
+        return SealedCopy.objects.create(  # guard: unscoped-ok: system write under the client lock
+            client=client,
+            server_id=server_id,
+            number=newest.number + 1 if newest else 1,
+            armored=sealed.text,
+            sha256=sealed.sha256,
+            size=sealed.size,
+            recipient_tag=tag,
+        )
+
+
+def details(copy: SealedCopy) -> dict:
     return {
         "copy_id": str(copy.pk),
         "client_id": str(copy.client_id),
@@ -167,7 +196,7 @@ def download(actor, copy_id, *, request=None) -> tuple[SealedCopy, str]:
             target_type="env_backup",
             target_id=copy.pk,
             request=request,
-            details=_details(copy),
+            details=details(copy),
         )
     return copy, copy.armored
 
@@ -196,7 +225,7 @@ def record_drill(actor, copy_id, *, result: str, performed_on: date | None = Non
             target_type="env_backup",
             target_id=found.pk,
             request=request,
-            details={**_details(found), "result": result, "performed_on": performed_on.isoformat()},
+            details={**details(found), "result": result, "performed_on": performed_on.isoformat()},
         )
         _sync_alert(found.client_id, found.server_id, found.client.name)
     return drill
