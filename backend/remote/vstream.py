@@ -349,11 +349,14 @@ def reaches(library_id: uuid.UUID, key: str) -> bool:
 
 def narrow(library_id: uuid.UUID, key: str) -> bool | None:
     """Whether ``key`` opens this library and no other of the account. None: that cannot be told, because the account
-    has no other library to try it on. Each is one the service lists now, so a refusal is about the key."""
+    has no other library to try it on. One that is listed before and after was there when it refused, so the refusal is
+    about the key; a library that was deleted meanwhile proves nothing."""
     others = [other for other, _ in _all_libraries() if other != library_id]
     if not others:
         return None
-    return not any(reaches(other, key) for other in others)
+    if any(reaches(other, key) for other in others):
+        return False
+    return True if {other for other, _ in _all_libraries()} & set(others) else None
 
 
 def is_the_accounts(text: str) -> bool:

@@ -65,6 +65,8 @@ class Service:
                 return what, {}
         parts = urlsplit(path).path.removeprefix("/api/v1/libraries").strip("/").split("/")
         if key != ACCOUNT:  # guard: not-a-secret: made-up values
+            if parts[0] not in self.libraries:
+                return 404, {}
             reached = self.keys.get(key, ())
             return (200, {}) if reached is None or parts[0] in reached else (403, {})
         if parts == [""]:
@@ -404,6 +406,19 @@ def test_a_job_nobody_took_loses_its_key(boss, clock, school, box, connected):
     assert (row.state, row.failure_code, row.sealed_key) == ("failed", "not_started", "")
 
 
+def test_a_library_deleted_while_the_key_is_tried_proves_nothing(service, monkeypatch):
+    mine, other = service.add("mine"), service.add("other")
+    real = vstream.reaches
+
+    def reaches(library, key):
+        service.libraries.pop(str(other), None)
+        return real(library, key)
+
+    monkeypatch.setattr(vstream, "reaches", reaches)
+    service.keys[WIDE] = None
+    assert vstream.narrow(uuid.UUID(str(mine)), WIDE) is None
+
+
 def test_a_key_sealed_to_an_older_lock_is_asked_for_again(boss, clock, school, box, service, settings):
     import base64
     import secrets
@@ -652,6 +667,24 @@ def test_a_server_that_could_not_go_back_is_a_critical_alert_until_it_is_right(b
     setup(boss, clock, school, library_key=NEW_KEY)
     alert.refresh_from_db()
     assert alert.resolved_at is not None
+
+
+def test_the_alert_ends_although_another_server_has_no_release_yet(boss, clock, school, box, boxes, connected):
+    add_server(school, boxes, "web-2", "192.0.2.20", deployed=False)
+    box.says["set"] = "lost"
+    setup(boss, clock, school, "rotate", library_key=NEW_KEY)
+    alert = Alert.objects.get(kind="video.site_at_risk")
+    assert alert.resolved_at is None
+    setup(boss, clock, school, library_key=NEW_KEY)
+    alert.refresh_from_db()
+    assert alert.resolved_at is not None
+
+
+def test_a_lost_answer_is_said_before_a_server_that_nobody_reached(boss, clock, school, box, boxes, connected):
+    second = add_server(school, boxes, "web-2", "192.0.2.20")
+    box.says["show"], second.says["set"] = transport.ConnectFailed("timeout"), "lost"
+    found = setup(boss, clock, school, "rotate", library_key=NEW_KEY)
+    assert ending(found)[:2] == ("unknown", "lost")
 
 
 def test_a_server_of_another_library_is_left_alone_and_no_key_is_asked_for(boss, clock, school, box):

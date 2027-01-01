@@ -227,8 +227,8 @@ class _Setup:
             self._put(setup.SERVER, setup.DONE, servers=rows)
             return True
         bad = [row for row in rows if row["state"] in (setup.FAILED, setup.UNKNOWN)]
-        # the one that may leave a site down is said first
-        bad.sort(key=lambda row: row["failure_code"] not in (setup.ROLLBACK_FAILED,))
+        # the one that may leave a site down is said first, then the one that nobody knows about
+        bad.sort(key=lambda row: (row["failure_code"] not in (setup.ROLLBACK_FAILED,), row["state"] != setup.UNKNOWN))
         waits = [row for row in rows if row["state"] == setup.WAITING]
         first = (bad or waits)[0]
         needs = setup.NEEDS_KEY if any(not row["failure_code"] for row in waits) else ""

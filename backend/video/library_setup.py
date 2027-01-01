@@ -325,9 +325,11 @@ def connection(client_id, library_uuid) -> tuple[Connection | None, VideoLibrary
 def chain(client: Client, row: VideoLibraryJob) -> None:
     """The alert about a site that a server could not bring back by itself, and, as a warning, about a server whose
     last change has no known end. What the servers said counts, not how the job ended: an error after it hides nothing.
-    Closed once every server has the values."""
+    Closed once every server that runs a release has the values: one without a release has no site to be down."""
     dedupe = f"{SITE_ALERT}:client:{client.pk}"
-    told = [server.get("failure_code") for one in row.steps or [] for server in one.get("servers", [])]
+    servers = [server for one in row.steps or [] for server in one.get("servers", [])]
+    told = [server.get("failure_code") for server in servers]
+    running = [server["state"] for server in servers if server.get("failure_code") not in (NOT_DEPLOYED,)]
     if row.action not in (A.SETUP, A.ROTATE):
         return
     if ROLLBACK_FAILED in told:
@@ -352,7 +354,7 @@ def chain(client: Client, row: VideoLibraryJob) -> None:
             dedupe=dedupe,
             link=f"/clients/{client.pk}",
         )
-    elif row.servers_ready:
+    elif running and set(running) == {DONE}:
         alerts.resolve_alert(dedupe)
 
 
