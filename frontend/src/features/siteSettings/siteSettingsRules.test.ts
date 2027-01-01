@@ -134,15 +134,12 @@ describe("what is said", () => {
     const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "not_allowed", "write_failed", "internal", "something_new", null];
     expect(reasons.filter((reason) => reasonOf({ ...job, reason }).site === "down")).toEqual(["rollback_failed"]);
   });
-  it("a failed way back speaks of the past after an hour, or once the server was read after it", () => {
-    const now = Date.parse("2026-12-31T10:30:00Z"), change = { ...job, reason: "rollback_failed" }, read = { ...job, id: "r", action: "show" as const, state: "done" as const, reason: null };
-    expect(isPastAlarm(change, server("1", { job: change, read_at: "2026-12-31T09:00:00Z" }), now)).toBe(false);
-    expect(isPastAlarm(change, server("1", { job: change, read_at: "2026-12-31T10:00:01Z" }), now)).toBe(false); // its own end, no later read
-    expect(isPastAlarm(change, server("1", { job: read, read_at: "2026-12-31T09:00:00Z" }), now)).toBe(false); // a read that brought nothing
-    expect(isPastAlarm(change, server("1", { job: read, read_at: "2026-12-31T10:10:00Z" }), now)).toBe(true);
-    expect(isPastAlarm(change, server("1", { job: change, read_at: null }), now + 1_800_000)).toBe(false);
-    expect(isPastAlarm(change, server("1", { job: change, read_at: null }), now + 1_800_001)).toBe(true);
-    expect(isPastAlarm({ ...change, reason: "rolled_back" }, server("1"), now + 9_999_999)).toBe(false);
+  it("a failed way back speaks of the past only after an hour: nothing that is read since ends it", () => {
+    const at = Date.parse(job.at), change = { ...job, reason: "rollback_failed" };
+    expect(isPastAlarm(change, at + 1_000)).toBe(false);
+    expect(isPastAlarm(change, at + 3_600_000)).toBe(false);
+    expect(isPastAlarm(change, at + 3_600_001)).toBe(true);
+    expect(isPastAlarm({ ...change, reason: "rolled_back" }, at + 9_999_999)).toBe(false);
   });
   it("students in an exam: not known without a fresh read, or when a change stopped because of them", () => {
     expect(openExams(server("1"), true)).toBe(0);

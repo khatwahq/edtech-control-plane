@@ -266,12 +266,11 @@ export const STOPPED_CHECKING = "The panel does not check by itself any more. Re
 export const paceOf = (servers: SiteServer[], now: number) =>
   servers.some((server) => isWorking(server.job) || isWorking(server.last_change)) ? 5_000 : servers.some((server) => stillChecks(server.last_change, now)) ? 60_000 : 0;
 /**
- * Whether a failed way back speaks of the past: it is over an hour old, or the server was read after it. Nobody knows then
- * whether the site is still down: a read alone does not prove that it is up. (A server's own change may also move
- * `read_at`, so only a later read counts, one that `job` holds.)
+ * Whether a failed way back speaks of the past: only once it is over an hour old. A read never ends the alarm: the API
+ * reads the server by itself right after it, and a read of the file says nothing about whether the site is up.
  */
-export const isPastAlarm = (change: SiteJob, server: SiteServer, now: number) => reasonOf(change).site === "down"
-  && (now - Date.parse(change.at) > HOUR || (server.job?.id !== change.id && server.read_at !== null && Date.parse(server.read_at) > Date.parse(change.at)));
+export const isPastAlarm = (change: SiteJob, now: number) => reasonOf(change).site === "down"
+  && now - Date.parse(change.at) > HOUR;
 
 /** The refusals of this API that need words of their own; the others have the panel's. */
 export const REFUSED: Record<string, string> = {

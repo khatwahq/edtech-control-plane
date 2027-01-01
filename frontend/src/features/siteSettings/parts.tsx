@@ -51,7 +51,7 @@ export function JobLine({ job, server, seesState = false }: { job: SiteJob; serv
       </span>
     );
   }
-  if (isPastAlarm(job, server, Date.now())) {
+  if (isPastAlarm(job, Date.now())) {
     return (
       <div className="flex flex-col items-start gap-1.5">
         <StatusBadge tone="warn" dot>{fill("The change failed")}</StatusBadge>

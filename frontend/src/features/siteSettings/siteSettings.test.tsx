@@ -157,7 +157,7 @@ describe("the card", () => {
   it.each([true, false])("an old alarm speaks of the past, does not say that the site is up, and leads to Overview only for who sees servers: %s", async (sees) => {
     const user = userEvent.setup();
     const me = sees ? meWith("clients.view", "clients.contact_edit", "clients.payment_edit", "servers.view") : EDITOR;
-    const { router } = open(world(settings([server("1", { job: { ...READ, at: new Date().toISOString() }, read_at: new Date().toISOString(), last_change: job({ state: "failed", result: null, reason: "rollback_failed", at: new Date(Date.now() - 60_000).toISOString() }) })])), me);
+    const { router } = open(world(settings([server("1", { job: { ...READ, at: new Date().toISOString() }, read_at: new Date().toISOString(), last_change: job({ state: "failed", result: null, reason: "rollback_failed", at: new Date(Date.now() - 3_660_000).toISOString() }) })])), me);
     const box = await card();
     expect(box.getByText(/^On .* the change failed and the old values did not come back: the site may have been down then\./)).toHaveClass("text-warn-text");
     expect(box.queryByRole("alert")).toBeNull();
@@ -168,6 +168,36 @@ describe("the card", () => {
     if (!link) return;
     await user.click(link);
     expect(router.state.location.pathname + router.state.location.search).toBe("/clients/c1");
+  });
+
+  /** As the API does it: the way back fails, and it reads the server by itself a second later. */
+  const DOWN = () => {
+    const change = job({ state: "failed", result: null, reason: "rollback_failed", at: new Date(Date.now() - 1_000).toISOString() });
+    return server("1", { last_change: change, job: { ...READ, at: new Date().toISOString() }, read_at: new Date().toISOString() });
+  };
+  it.each(BOTH)("the API's own read right after a failed way back does not end the alarm: on the card and in the sheet (%s)", async (language) => {
+    const { say } = speaks(language);
+    const user = userEvent.setup();
+    const it_: ReturnType<typeof world> = world(settings([server("1")]), { onSend: () => settings([{ ...DOWN(), last_change: { ...DOWN().last_change!, state: "running", reason: null } }]) });
+    const { store } = open(it_, { ...EDITOR, language });
+    const box = await card(say("Contact and payment: what students see"));
+    await user.click(box.getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    const next = sheet.getByRole("button", { name: say("Continue · control") });
+    await waitFor(() => expect(next).toBeEnabled());
+    await retype(user, sheet.getByLabelText(say("Email")), "new@example.test");
+    await user.click(next);
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    expect(await sheet.findByText(say("Changing now"))).toBeVisible();
+    it_.state.now = settings([DOWN()]);
+    act(() => { store.dispatch(api.util.invalidateTags(["SiteSettings"])); });
+    const WORDS = `${say("The site did not start with the new values, and the old ones did not come back either. The site may be down.")} ${say("Call whoever looks after the servers now, and open the site to check it.")}`;
+    for (const place of [sheet, box]) {
+      const alarm = within(await place.findByRole("alert", { hidden: true }));
+      expect(alarm.getByText(say("The site may be down"))).toBeInTheDocument();
+      expect(alarm.getByText(WORDS)).toBeInTheDocument();
+      expect(place.queryByText(say("The change failed"))).toBeNull();
+    }
   });
 
   it("no card when the API does not know the address", async () => {
