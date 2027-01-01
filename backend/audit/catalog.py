@@ -63,6 +63,11 @@ def get(key: str) -> Action:
         raise KeyError(f"unknown audit action {key!r}") from None
 
 
+def label_of(key: str) -> str:
+    """An action's words; the key itself for an event of a name no longer in the catalog."""
+    return _actions[key].label if key in _actions else key
+
+
 def actions() -> list[Action]:
     return sorted(_actions.values(), key=lambda action: action.key)
 

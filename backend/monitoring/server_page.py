@@ -247,6 +247,7 @@ def overview(user, key: str, server: Server, now: datetime) -> dict:
         "health": _health(user, key, server, health, now),
         "security": _security(health, now),
         "certificate": _certificate(health, client.domain if client else "", now),
+        "alerts": status.open_alert_counts([server.pk])[server.pk],  # open ones, counted as the fleet list does
         "not_collected": list(NOT_COLLECTED),
         "now": now.isoformat(),
     }

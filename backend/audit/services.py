@@ -41,7 +41,7 @@ from core.security import constant_time_equals
 from vault import services as vault
 
 from . import catalog
-from .catalog import OUTCOMES, REFUSED, SUCCESS
+from .catalog import OUTCOMES, REFUSED, SUCCESS, label_of  # noqa: F401  (label_of: for the other apps)
 from .models import GENESIS_HASH, HEAD_ID, AppendOnlyError, AuditChainHead, AuditEvent, _writer
 
 __all__ = ["GENESIS_HASH", "REFUSED", "SUCCESS", "AppendOnlyError", "LockOrderViolation", "batch", "record"]
