@@ -1,5 +1,9 @@
 import { describeApiError } from "@/lib/api/errorMessages";
+import { REFUSAL_TEXT, describeCodeIn } from "@/features/deployments/codes";
+import type { Language } from "@/i18n/core";
 import type { ApiError } from "@/lib/api/errors";
+
+import type { FilledText } from "@/pages/designV2/useBoardText";
 
 import { KEY_ERRORS, OTHER_ERRORS } from "./keyText";
 import type { LastChange, ServerKeys } from "./serverKeysApi";
@@ -21,6 +25,8 @@ export const REASONS: Record<string, string> = {
   internal: "Something went wrong on the way. Nothing was changed.",
   not_applied: "The answer was lost. The server was read again since, and nothing was changed.",
 };
+/** No fault: a later change of the same key took the place of this one. */
+export const REPLACED = "A later change of the same key took its place. Nothing went wrong.";
 /** A reason the panel does not know: it does not say that nothing was changed. */
 export const REASON_UNKNOWN = "The change did not go through. Read the server again to see what is on it now.";
 export const reasonText = (code: string | null) => own(REASONS, code) ?? REASON_UNKNOWN;
@@ -31,47 +37,53 @@ export const REFUSED: Record<string, string> = {
   step_up_required: OTHER_ERRORS.step_up_required!,
   client_archived: "This client is archived, so nothing was changed.",
   server_state: "The panel has no way in to this server now, so nothing was changed.",
-  change_running: "Another change is at work on the server. Wait until it ends.",
-  not_settled: "It is not known yet how the last change on the server ended. Read the server again first.",
+  not_listed: "This person is not on the list any more.",
   not_found: "This person is not on the list any more.",
+  bad_fingerprint: "The server does not know a key by this fingerprint. Nothing was asked for.",
 };
 export const REFUSED_UNKNOWN = "That did not work. Read the server again, then try once more.";
 const KEY_REFUSED: Record<string, string> = { ...KEY_ERRORS, already_listed: "This key is already on the list: choose its person there." };
 
 /** What is wrong with the pasted key itself; it stands under the key. */
 export const keyRefusal = (error: unknown) => own(KEY_REFUSED, (error as Partial<ApiError> | null)?.code);
-/** Any refusal in words (a key to fill); an unknown code gets a general sentence. */
-export function refusalText(error: unknown): string {
+/** Any refusal in the reader's language. The checks of the server itself are a deploy's, in its words; an unknown code gets a general sentence. */
+export function refusalText(error: unknown, fill: FilledText, language: Language): string {
   const { code } = error as Partial<ApiError>;
-  return code === "throttled" ? describeApiError(error) : own(REFUSED, code) ?? keyRefusal(error) ?? REFUSED_UNKNOWN;
+  if (code === "throttled") return describeApiError(error);
+  const words = own(REFUSED, code) ?? keyRefusal(error);
+  return !words && code && Object.hasOwn(REFUSAL_TEXT, code) ? describeCodeIn(code, language) : fill(words ?? REFUSED_UNKNOWN);
 }
 
 export const RSA_REFUSED = "Servers do not accept an RSA key. Ask for a new one of the kind ssh-ed25519.";
 
 const isWorkingChange = (change: LastChange | null) => change?.state === "queued" || change?.state === "running";
 export const isWorking = (data: ServerKeys) => data.job !== null || isWorkingChange(data.last_change) || data.people.some((person) => person.state === "adding" || person.state === "removing");
-/** How a change ended is not known: nothing more is sent before a read has settled it. */
-export const isUnsettled = (data: ServerKeys) => data.last_change?.state === "unclear" || data.people.some((person) => person.state === "unclear");
+export const isReading = (data: ServerKeys) => data.job?.action === "show";
+/** How the last change of a key ended is not known: this key is not sent again before a read has settled it. The others are free. */
+export const isUnclear = (data: ServerKeys, fingerprint: string) => (data.last_change?.state === "unclear" && data.last_change.fingerprint === fingerprint)
+  || data.people.some((person) => person.state === "unclear" && person.fingerprint === fingerprint);
+const hasUnclear = (data: ServerKeys) => data.last_change?.state === "unclear" || data.people.some((person) => person.state === "unclear");
 
 /** How often the card asks: often while a job works, calmly while the panel settles an unclear change, otherwise never. */
-export const paceOf = (data: ServerKeys) => (isWorking(data) ? 3_000 : isUnsettled(data) ? 15_000 : 0);
+export const paceOf = (data: ServerKeys) => (isWorking(data) ? 3_000 : hasUnclear(data) ? 15_000 : 0);
 
-export const WORKING = "The server is being read or changed now. Wait until it ends.";
 export const READ_FIRST = "Read the server first.";
-/** Why nothing can be changed now; null when it can. */
-export const whyNot = (data: ServerKeys) => (isWorking(data) ? WORKING : isUnsettled(data) ? REFUSED.not_settled! : data.state !== "known" ? READ_FIRST : null);
+export const KEY_UNCLEAR = "It is not known yet how the last change of this key ended. Read the server again first.";
+/** Why this key cannot be changed now; null when it can. Changes wait for each other on the server, so a running one blocks nothing. */
+export const whyNot = (data: ServerKeys, fingerprint?: string) => (data.state !== "known" ? READ_FIRST : fingerprint && isUnclear(data, fingerprint) ? KEY_UNCLEAR : null);
 
 export const LOST = {
   reading: "No answer came back, so it is not known whether the change was asked for. The panel is being asked again.",
   failed: "No answer came back, so it is not known whether the change was asked for.",
   not_taken: "No answer came back at first. The request is not recorded, so you can send it again.",
+  unsaid: "No answer came back, and the list does not say whether the removal has started: the server's page does. You can send it again, a second time changes nothing.",
   other: "No answer came back, and another change came in since. Look at how it stands now, then decide.",
 } as const;
 export type LostRead = keyof typeof LOST;
 export const READ_LOST = "No answer came back, so it is not known whether the read was started.";
 
 export const CODE_AND_MAIL = "It asks for a code from your authenticator, and every Owner gets a mail.";
-/** Adding one also raises the alert server.access_key_added. */
+/** Adding one also raises the alert server.access_added. */
 export const CODE_MAIL_AND_ALERT = "It asks for a code from your authenticator. Every Owner gets a mail, and an alert stands on Today until an Owner marks it as seen.";
 export const SESSION_STAYS = "Removing a key does not close a session that is open now.";
 export const GIVES_SHELL = "A key opens a shell as the user deploy, for emergencies. Root still asks for deploy's own password.";

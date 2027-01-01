@@ -15,15 +15,15 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { isLost } from "./keyText";
 import { LostNote } from "./LostNote";
 import { AddServerKey, RemoveServerKey, type Target } from "./ServerKeyWindows";
-import { type OtherKey, type ServerKeys, type ServerPerson, useGetServerKeysQuery, useRefreshServerKeysMutation } from "./serverKeysApi";
-import { GIVES_SHELL, READ_LOST, SESSION_STAYS, isWorking, paceOf, reasonText, refusalText, whyNot } from "./serverKeysText";
+import { type LastChange, type OtherKey, type ServerKeys, type ServerPerson, useGetServerKeysQuery, useRefreshServerKeysMutation } from "./serverKeysApi";
+import { GIVES_SHELL, READ_LOST, REPLACED, SESSION_STAYS, isReading, isWorking, paceOf, reasonText, refusalText, whyNot } from "./serverKeysText";
 import { useKeyChange } from "./useKeyChange";
 
 const SMALL = "text-[12px] leading-[1.6] text-t3";
 const BADGE = "h-auto min-h-5 whitespace-normal";
 
 const STATE: Record<ServerPerson["state"], [BadgeTone, string]> = {
-  on: ["ok", "On this server"], off: ["neutral", "Not on this server"], pending: ["warn", "Waits for a second Owner"], adding: ["blue", "Being added"], removing: ["blue", "Being removed"],
+  on: ["ok", "On this server"], off: ["neutral", "Not on this server"], waiting: ["warn", "Waits for a second Owner"], adding: ["blue", "Being added"], removing: ["blue", "Being removed"],
   unclear: ["warn", "Not known yet"], unknown: ["neutral", "Not read yet"],
 };
 
@@ -46,12 +46,15 @@ function PersonRow({ person, remove }: { person: ServerPerson; remove: ReactNode
   const fill = useFilledBoardText();
   const { language } = useT();
   const [tone, text] = STATE[person.state];
+  const stands = person.state === "on" || person.state === "waiting" || person.state === "adding"; // a later removal takes the place of an adding that waits
+  const byHand = person.state === "on" && !person.can_remove;
   const stillThere = !person.on_list && person.state === "on";
   return (
-    <KeyRow name={person.name} fingerprint={person.fingerprint} type={person.type} meta={person.added_on && fill("Added {day}", { day: formatDayIn(person.added_on, language) })}
+    <KeyRow name={person.name} fingerprint={person.fingerprint} type={person.type}
+      meta={[person.added_on && fill("Added {day}", { day: formatDayIn(person.added_on, language) }), byHand && fill("Put there by hand: a technical person takes it off, on the server")].filter(Boolean).join(" · ")}
       badges={stillThere ? <StatusBadge tone="warn" dot className={BADGE}>{fill("Off the list, still on this server")}</StatusBadge>
         : <><StatusBadge tone={tone} dot className={BADGE}>{fill(text)}</StatusBadge>{!person.on_list && <StatusBadge tone="warn" className={BADGE}>{fill("Off the list")}</StatusBadge>}</>}
-      action={(person.state === "on" || person.state === "pending") && remove} />
+      action={stands && person.can_remove && remove} />
   );
 }
 
@@ -64,30 +67,44 @@ function OtherRow({ row, remove }: { row: OtherKey; remove: ReactNode }) {
   );
 }
 
-/** What is at work now, or how the last change ended. An unclear one is never called done or failed. */
+/** What is at work now, and how the last change ended. An unclear one is never called done or failed. */
 function Latest({ data }: { data: ServerKeys }) {
   const fill = useFilledBoardText();
-  const { language } = useT();
   const change = data.last_change;
   const name = change ? change.name ?? change.fingerprint : "";
   const running = change?.state === "queued" || change?.state === "running";
-  if (isWorking(data)) {
-    const text = running ? fill(change.action === "add" ? "The key of {name} is being added…" : "The key of {name} is being taken off…", { name })
-      : fill(data.job?.action === "show" ? "Reading the server" : "A change is at work on this server");
-    return (
-      <p role="status" className="m-0 flex items-start gap-2 text-[13px] leading-[1.6] text-t2">
-        <Loader2 aria-hidden="true" className="mt-0.5 size-4 flex-none animate-spin motion-reduce:animate-none" /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
-      </p>
-    );
-  }
-  if (!change) return null;
+  const working = !isWorking(data) ? null
+    : running ? fill(change.action === "add" ? "The key of {name} is being added…" : "The key of {name} is being taken off…", { name })
+      : fill(isReading(data) ? "Reading the server" : "A change is at work on this server");
+  return (
+    <>
+      {working && <Working>{working}</Working>}
+      {change && !running && <Ended change={change} name={name} />}
+    </>
+  );
+}
+
+const Working = ({ children }: { children: string }) => (
+  <p role="status" className="m-0 flex items-start gap-2 text-[13px] leading-[1.6] text-t2">
+    <Loader2 aria-hidden="true" className="mt-0.5 size-4 flex-none animate-spin motion-reduce:animate-none" /><span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+  </p>
+);
+
+/** How the last change ended: the note's tone, its title and what follows. */
+function endOf(change: LastChange): readonly ["ok" | "bad" | "warn" | "info", string, string | null] {
   const add = change.action === "add";
-  const [tone, title, text] = change.state === "done"
-    ? ["ok", add ? "The key of {name} was put on this server." : "The key of {name} was taken off this server.", add ? null : SESSION_STAYS] as const
-    : change.state === "failed"
-      ? ["bad", add ? "The key of {name} was not added." : "The key of {name} was not taken off.", reasonText(change.reason)] as const
-      : ["warn", add ? "It is not known yet whether the key of {name} was added." : "It is not known yet whether the key of {name} was taken off.",
-        "The server's answer was lost. The panel reads the server again by itself, and that read decides. Until then nothing more can be changed here."] as const;
+  if (change.state === "done") return ["ok", add ? "The key of {name} was put on this server." : "The key of {name} was taken off this server.", add ? null : SESSION_STAYS];
+  if (change.state === "waiting") return ["info", "The key of {name} waits for a second Owner.", null];
+  if (change.state === "failed" && change.reason === "replaced") return ["info", add ? "Adding the key of {name} was replaced." : "Taking off the key of {name} was replaced.", REPLACED];
+  if (change.state === "failed") return ["bad", add ? "The key of {name} was not added." : "The key of {name} was not taken off.", reasonText(change.reason)];
+  return ["warn", add ? "It is not known yet whether the key of {name} was added." : "It is not known yet whether the key of {name} was taken off.",
+    "The server's answer was lost. The panel reads the server again by itself, and that read decides. Until then this key cannot be changed here."];
+}
+
+function Ended({ change, name }: { change: LastChange; name: string }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const [tone, title, text] = endOf(change);
   return (
     <div className="[overflow-wrap:anywhere]">
       <PartNote tone={tone} title={fill(title, { name })}>
@@ -135,7 +152,7 @@ export function ServerKeysCard({ server }: { server: { id: string; label: string
     const error = query.error as { status?: number } | undefined;
     if (error?.status === 404) return null;
     // the panel's own words for a code it knows, a general sentence for the others
-    return part(error ? <QueryError compact title={fill("Could not load who can log in")} error={error.status === 0 ? error : { message: fill(refusalText(error)) }} retry={query.refetch} /> : <LoadingLine>{fill("Loading")}</LoadingLine>);
+    return part(error ? <QueryError compact title={fill("Could not load who can log in")} error={error.status === 0 ? error : { message: refusalText(error, fill, language) }} retry={query.refetch} /> : <LoadingLine>{fill("Loading")}</LoadingLine>);
   }
 
   async function readAgain() {
@@ -150,9 +167,9 @@ export function ServerKeysCard({ server }: { server: { id: string; label: string
   const off = whyNot(data) !== null || change.busy || change.notKnown;
   const problem = change.lost
     ? <LostNote read={change.lost} busy={change.busy} stuck="The card could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void change.lookAgain().then((taken) => { if (taken) close(); })} />
-    : change.refused ? <FormError message={fill(refusalText(change.refused))} /> : null;
+    : change.refused ? <FormError message={refusalText(change.refused, fill, language)} /> : null;
   const removeButton = (target: Target) => (
-    <Button type="button" variant="danger" size="compact" className="flex-none" disabled={off} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}
+    <Button type="button" variant="danger" size="compact" className="flex-none" disabled={off || whyNot(data, target.fingerprint) !== null} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}
       onClick={() => show(target)}>{fill("Remove · section")}</Button>
   );
   const window = { label: server.label, data, change, problem, close };
@@ -161,11 +178,11 @@ export function ServerKeysCard({ server }: { server: { id: string; label: string
       <div className="flex flex-wrap items-center gap-2">
         {data.read_at && <span className={`me-auto ${SMALL}`}>{fill("Read: {when}", { when: formatExactIn(data.read_at, language) })}</span>}
         <span className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="secondary" disabled={refreshing.isLoading || isWorking(data) || change.busy || change.notKnown} onClick={() => void readAgain()}>{fill("Read again")}</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={refreshing.isLoading || isReading(data) || change.busy || change.notKnown} onClick={() => void readAgain()}>{fill("Read again")}</Button>
           <Button type="button" size="sm" disabled={off} onClick={() => show("add")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{fill("Add a key")}</Button>
         </span>
       </div>
-      <FormError message={readRefused ? fill(isLost(readRefused) ? READ_LOST : refusalText(readRefused)) : query.isError ? fill("The card could not be read again. This is how it stood before.") : null} />
+      <FormError message={readRefused ? (isLost(readRefused) ? fill(READ_LOST) : refusalText(readRefused, fill, language)) : query.isError ? fill("The card could not be read again. This is how it stood before.") : null} />
       {open === null && problem}
       <Latest data={data} />
       <StateNote data={data} />

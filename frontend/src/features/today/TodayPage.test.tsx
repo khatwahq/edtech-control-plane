@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
 import { apiError, requestsOf } from "@/test/api";
+import { alertTextAr } from "@/i18n/alertText";
 import { renderApp } from "@/test/renderApp";
 
 import type { FleetRow, FleetStatus, HealthState } from "@/features/status/statusApi";
@@ -308,18 +309,18 @@ describe("Today: actions use the existing endpoints and reload the page", () => 
     await waitFor(() => expect(todayReads(fetch).length).toBeGreaterThan(before));
   });
 
-  // server.access_key_added: Today's API sends the sentence and not the kind, and the server's exact sentence is still to come
+  // server.access_added: Today's API sends the sentence, not the kind
   it.each([["en", "Acknowledge"], ["ar", "شُفته"]] as const)("(%s) the alert of an added SSH key stands with its button, and is marked as seen on its version", async (language, button) => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
-    const text = "Placeholder: an SSH key was added to server sample-prod-1.";
+    const text = "Sample Owner put the SSH key of Sample (Ops) (SHA256:Example0) on the server sample-prod-1. Did you expect it? Then mark this as seen. If not: remove the key on the server's page now, and change your panel password.";
     const alerts = { ...FULL.sections.alerts!, count: 1, results: [{ ...ALERT, id: "a9", severity: "warning" as const, subject_type: "server" as const, text, link: "/servers?server=s1", version: 3 }] };
     open({ sections: { alerts } }, { ...ME, language }, async (request, url) => {
       if (url.pathname !== "/api/alerts/a9/acknowledge/") return undefined;
       bodies.push(await request.json());
       return Response.json({});
     });
-    const row = within((await screen.findAllByText(exact(text))).map((element) => element.closest<HTMLElement>("[role=listitem]")).find(Boolean)!);
+    const row = within((await screen.findAllByText(exact(language === "ar" ? alertTextAr(text)! : text))).map((element) => element.closest<HTMLElement>("[role=listitem]")).find(Boolean)!);
     await user.click(row.getByRole("button", { name: button }));
     await waitFor(() => expect(bodies).toEqual([{ version: 3 }]));
   });

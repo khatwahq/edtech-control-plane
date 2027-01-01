@@ -11,9 +11,19 @@ export type Wanted =
   | { action: "add"; key: NewKey; name: string; fingerprint: string | null }
   | { action: "remove"; fingerprint: string };
 
+/** The last change and the people before the press. */
+interface Before { stamp: string; people: string[] }
 const stampOf = (change: LastChange | null) => (change ? `${change.at} ${change.action} ${change.fingerprint}` : "");
 const isIt = (change: LastChange, wanted: Wanted) => change.action === wanted.action
   && (wanted.fingerprint !== null ? change.fingerprint === wanted.fingerprint : wanted.action === "add" && change.name === wanted.name);
+
+const AFTER = { add: ["adding", "on", "waiting", "unclear"], remove: ["removing", "off", "unclear"] };
+/** Whether the key itself stands as it does once the request was taken: the last change may be somebody else's, of another key. */
+function standsSo(now: ServerKeys, wanted: Wanted, known: string[]): boolean {
+  const row = now.people.find((person) => (wanted.fingerprint !== null ? person.fingerprint === wanted.fingerprint : wanted.action === "add" && person.name === wanted.name && !known.includes(person.id)));
+  if (row) return AFTER[wanted.action].includes(row.state);
+  return wanted.action === "remove" && now.state === "known" && !now.other_keys.some((key) => key.fingerprint === wanted.fingerprint);
+}
 
 /**
  * Sends one change of a server's keys at a time. It lives in the card, above the windows, so a window that is closed and
@@ -26,7 +36,7 @@ export function useKeyChange(serverId: string, data: ServerKeys | undefined) {
   const under = useRef(false); // at once: several presses may come before `busy` is on the page
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<unknown>(null);
-  const [lost, setLost] = useState<{ wanted: Wanted; before: string; read: LostRead } | null>(null);
+  const [lost, setLost] = useState<{ wanted: Wanted; before: Before; read: LostRead } | null>(null);
   const notKnown = lost?.read === "reading" || lost?.read === "failed";
 
   async function once(work: () => Promise<boolean>) {
@@ -35,19 +45,20 @@ export function useKeyChange(serverId: string, data: ServerKeys | undefined) {
     setBusy(true);
     try { return await work(); } finally { under.current = false; setBusy(false); }
   }
-  async function findOut(wanted: Wanted, before: string) {
+  async function findOut(wanted: Wanted, before: Before) {
     setLost({ wanted, before, read: "reading" });
     const now = await dispatch(keysSince(serverId, Date.now()));
     const change = now?.last_change ?? null;
-    const taken = change !== null && stampOf(change) !== before && isIt(change, wanted);
-    setLost(taken ? null : { wanted, before, read: !now ? "failed" : stampOf(change) === before ? "not_taken" : "other" });
+    const changed = stampOf(change) !== before.stamp;
+    const taken = now !== null && ((changed && change !== null && isIt(change, wanted)) || standsSo(now, wanted, before.people));
+    setLost(taken ? null : { wanted, before, read: !now ? "failed" : changed ? "other" : "not_taken" });
     return taken;
   }
   return {
     busy, refused, lost: lost?.read ?? null, notKnown,
     /** true: the panel has taken it. How it ends is on the card. */
     send: (wanted: Wanted) => (notKnown ? Promise.resolve(false) : once(async () => {
-      const before = stampOf(data?.last_change ?? null);
+      const before = { stamp: stampOf(data?.last_change ?? null), people: data?.people.map((person) => person.id) ?? [] };
       setRefused(null);
       setLost(null);
       const { error } = wanted.action === "add" ? await add({ serverId, key: wanted.key }) : await remove({ serverId, fingerprint: wanted.fingerprint });

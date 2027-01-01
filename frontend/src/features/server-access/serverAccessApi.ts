@@ -29,10 +29,19 @@ export const serverAccessApi = api.enhanceEndpoints({ addTagTypes: ["ServerAcces
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (error ? [] : ["ServerAccess"]),
     }),
-    removeAccessKey: build.mutation<unknown, { id: string; /** Somebody leaves: also one removal per server where the key is or may be. */ fromServers: boolean }>({
-      query: ({ id, fromServers }) => ({ url: `server-access/${encodeURIComponent(id)}/remove/`, method: "POST", body: fromServers ? { from_servers: true } : {} }),
+    removeAccessKey: build.mutation<AccessKey, string>({
+      query: (id) => ({ url: `server-access/${encodeURIComponent(id)}/remove/`, method: "POST", body: {} }),
       extraOptions: { silent: true },
       invalidatesTags: ["ServerAccess"], // someone else may have removed it already
+    }),
+    /**
+     * Somebody leaves: off the list, and one removal per server where the key is or may be; also for somebody who is off
+     * the list already. `servers`: where the key STILL is at this moment. The removals there have only started.
+     */
+    removeEverywhere: build.mutation<{ id: string; servers: AccessKey["servers"] }, string>({
+      query: (id) => ({ url: `server-access/${encodeURIComponent(id)}/remove-everywhere/`, method: "POST", body: {} }),
+      extraOptions: { silent: true },
+      invalidatesTags: ["ServerAccess"],
     }),
   }),
 });
@@ -45,4 +54,4 @@ export const listSince = (since: number) => async (dispatch: AppDispatch): Promi
   }
 };
 
-export const { useGetServerAccessQuery, useAddAccessKeyMutation, useRemoveAccessKeyMutation } = serverAccessApi;
+export const { useGetServerAccessQuery, useAddAccessKeyMutation, useRemoveAccessKeyMutation, useRemoveEverywhereMutation } = serverAccessApi;

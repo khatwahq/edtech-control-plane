@@ -82,7 +82,7 @@ describe("Server access", () => {
     expect(dialog.getByText(SESSION_STAYS)).toBeVisible();
     await user.dblClick(dialog.getByRole("button", { name: "Remove the key" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(state.sent).toEqual([["/api/server-access/k1/remove/", { from_servers: true }]]); // two presses, one request
+    expect(state.sent).toEqual([["/api/server-access/k1/remove-everywhere/", {}]]); // two presses, one request
   });
 
   it("only off the list: sends what it always sent, and says that the person can still log in", async () => {
@@ -143,9 +143,32 @@ describe("Server access", () => {
     expect(state.sent).toHaveLength(1);
   });
 
+  it("somebody off the list already leaves all servers from here; it says started, never done", async () => {
+    const user = userEvent.setup();
+    const LEFT = row({ id: "k2", name: "Sample Leaver", servers: ON, removed_by: "Sample Owner", removed_at: "2030-02-01T10:00:00Z" });
+    const state = open({ keys: [], removed: [LEFT] }, KEEPER, Response.json({ id: "k2", servers: ON }, { status: 202 }));
+    await user.click(await screen.findByRole("button", { name: "Take off all servers" }));
+    const dialog = within(screen.getByRole("alertdialog", { name: "Take the key of Sample Leaver off all servers?" }));
+    expect(dialog.queryByRole("radio")).toBeNull();
+    expect(dialog.getByText("The key comes off: sample-prod-1, sample-prod-2.")).toBeVisible();
+    await user.dblClick(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await screen.findByText("Taking the key off has started on: sample-prod-1, sample-prod-2. Each server's page shows how it ends.")).toBeVisible();
+    expect(state.sent).toEqual([["/api/server-access/k2/remove-everywhere/", {}]]);
+  });
+
+  it("a lost answer for somebody off the list: the list cannot tell, and it says so", async () => {
+    const user = userEvent.setup();
+    open({ keys: [], removed: [row({ servers: ON, removed_at: "2030-02-01T10:00:00Z" })] }, KEEPER, new Response("", { status: 502 }));
+    await user.click(await screen.findByRole("button", { name: "Take off all servers" }));
+    const dialog = within(screen.getByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(LOST.unsaid)).toBeVisible();
+    expect(screen.queryByText(/^Taking the key off has started/)).toBeNull();
+  });
+
   it("no sentence says any more that the panel cannot take a key off a running server", async () => {
     open({ keys: [row({ servers: ON })], removed: [row({ id: "k2", name: "Sample Leaver", servers: ON })] }, meWith("servers.access.manage", "servers.view"));
-    expect(await screen.findByText(/Open a server's page to take the key off there\.$/)).toBeVisible();
+    expect(await screen.findByText(/Take the key off all of them here, or off one on its own page\.$/)).toBeVisible();
     expect(screen.getByRole("link", { name: "sample-prod-1" })).toHaveAttribute("href", "/servers?server=s1");
     expect(document.body.textContent).not.toMatch(/cannot take a key off|by hand/);
   });

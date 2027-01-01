@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { REFUSAL_TEXT } from "@/features/deployments/codes";
 import type { Server } from "@/features/fleet/fleetApi";
 import { BOARD_AR } from "@/i18n/designBoards";
 import { apiError, chooseOption, meWith, optionsOf, page } from "@/test/api";
@@ -15,7 +16,7 @@ const PUB = `ssh-ed25519 ${"AAAAexample".repeat(6)} someone@laptop`;
 const PRIVATE = ["-----BEGIN OPENSSH", "PRIVATE KEY-----\nexample"].join(" "); // not a key: the words alone
 const KEEPER = meWith("servers.access.manage", "servers.view");
 
-const person = (over: Partial<ServerPerson>): ServerPerson => ({ id: "p1", name: "Sample Engineer", type: "ssh-ed25519", fingerprint: "SHA256:exampleengineer", on_list: true, can_add: true, state: "on", added_on: "2030-01-05", ...over });
+const person = (over: Partial<ServerPerson>): ServerPerson => ({ id: "p1", name: "Sample Engineer", type: "ssh-ed25519", fingerprint: "SHA256:exampleengineer", on_list: true, can_remove: true, can_add: true, state: "on", added_on: "2030-01-05", ...over });
 const change = (over: Partial<LastChange>): LastChange => ({ action: "add", name: "Sample Helper", fingerprint: "SHA256:examplehelper", state: "done", reason: null, by: "Sample Owner", at: "2030-01-07T10:00:00Z", ...over });
 const OFF = person({ id: "p2", name: "Sample Helper", fingerprint: "SHA256:examplehelper", state: "off", added_on: null });
 const RSA = person({ id: "p3", name: "Sample Veteran", type: "ssh-rsa", fingerprint: "SHA256:exampleveteran", state: "off", can_add: false, added_on: null });
@@ -68,7 +69,7 @@ describe("Who can log in to a server: the card", () => {
 
   it("a key that waits for a second Owner says so: it cannot be added again, and it can be taken off", async () => {
     const user = userEvent.setup();
-    const state = open(keys({ people: [person({ state: "pending", added_on: null }), OFF] }));
+    const state = open(keys({ people: [person({ state: "waiting", added_on: null }), OFF] }));
     expect((await row("Sample Engineer")).getByText("Waits for a second Owner")).toBeVisible();
     const sheet = await openAdd(user);
     expect((await optionsOf(user, sheet.getByRole("combobox", { name: "Person" }))).map((option) => option.name)).toEqual(["Choose a person", "Sample Helper"]);
@@ -136,7 +137,7 @@ describe("Who can log in to a server: the card", () => {
     release();
     expect(await screen.findByText("Reading the server")).toBeVisible();
     expect(screen.getByRole("button", { name: "Read again" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add a key" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add a key" })).toBeEnabled(); // changes wait for each other on the server
   });
 
   it("follows a change until it has ended", async () => {
@@ -151,13 +152,51 @@ describe("Who can log in to a server: the card", () => {
     expect([keys({ last_change: change({ state: "queued" }) }), keys({ last_change: change({ state: "unclear" }) }), keys({ last_change: change({ state: "failed" }) }), keys()].map(text.paceOf)).toEqual([3_000, 15_000, 0, 0]);
   });
 
-  it("an unclear change is neither done nor failed, and nothing is sent before a new read", async () => {
+  it("a running change of one key blocks no other, and a key that is being added can be taken off again", async () => {
     const user = userEvent.setup();
-    const state = open(keys({ last_change: change({ state: "unclear" }), people: [person({}), { ...OFF, state: "unclear" }] }));
+    const state = open(keys({ people: [person({}), { ...OFF, state: "adding" }], job: { id: "j1", action: "add", state: "running", at: "2030-01-07T10:00:00Z" }, last_change: change({ state: "running" }) }));
+    expect(await screen.findByRole("button", { name: "Take the key of Sample Helper off" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add a key" })).toBeEnabled();
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() => expect(state.sent).toEqual([["remove/", { fingerprint: "SHA256:exampleengineer" }]]));
+  });
+
+  it("a key put there by hand has no button, and says who takes it off", async () => {
+    open(keys({ people: [person({ can_remove: false })] }));
+    const mine = await row("Sample Engineer");
+    expect(mine.getByText(/Put there by hand: a technical person takes it off, on the server$/)).toBeVisible();
+    expect(mine.queryByRole("button")).toBeNull();
+  });
+
+  it("a replaced change is no fault", async () => {
+    open(keys({ last_change: change({ state: "failed", reason: "replaced" }) }));
+    expect(await screen.findByText(text.REPLACED)).toBeVisible();
+    expect(screen.getByText("Adding the key of Sample Helper was replaced.")).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/was not added/);
+  });
+
+  // what the alert server.access_not_removed tells the person to do
+  it.each(["failed", "unclear"] as const)("after a removal that ended %s: read the keys again, then remove once more", async (ended) => {
+    const user = userEvent.setup();
+    const last_change = change({ action: "remove", name: "Sample Engineer", fingerprint: "SHA256:exampleengineer", state: ended, reason: ended === "failed" ? "unreachable" : null });
+    const state = open(keys({ last_change, people: [person({ state: ended === "failed" ? "on" : "unclear" })] }));
+    await user.click(await screen.findByRole("button", { name: "Read again" }));
+    state.keys = keys({ last_change: { ...last_change, state: "failed", reason: "not_applied" }, people: [person({})] });
+    await user.click(screen.getByRole("button", { name: "Read again" }));
+    expect(await screen.findByText(text.REASONS.not_applied!)).toBeVisible();
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() => expect(state.sent.at(-1)).toEqual(["remove/", { fingerprint: "SHA256:exampleengineer" }]));
+  });
+
+  it("an unclear change is neither done nor failed, and its key is not sent again before a new read; the others are free", async () => {
+    const user = userEvent.setup();
+    const state = open(keys({ last_change: change({ state: "unclear" }), people: [person({ state: "unclear" }), { ...OFF, state: "unclear" }, person({ id: "x", name: "Sample Other", fingerprint: "SHA256:exampleother" })] }));
     expect(await screen.findByText("It is not known yet whether the key of Sample Helper was added.")).toBeVisible();
     expect(document.body.textContent).not.toMatch(/was put on|was not added/);
-    expect(screen.getByRole("button", { name: "Add a key" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Take the key of Sample Engineer off" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Take the key of Sample (Engineer|Helper) off$/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Take the key of Sample Other off" })).toBeEnabled();
     state.keys = keys({ last_change: change({ state: "failed", reason: "not_applied" }) });
     await user.click(screen.getByRole("button", { name: "Read again" }));
     expect(await screen.findByText(text.REASONS.not_applied!)).toBeVisible();
@@ -334,6 +373,24 @@ describe("Who can log in to a server: removing", () => {
     expect(await screen.findByText("The key of Sample Engineer is being taken off…")).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(state.sent).toHaveLength(1);
+  });
+
+  it("a lost answer behind somebody else's change: the key's own state says that it was taken", async () => {
+    const user = userEvent.setup();
+    const state = open(keys(), KEEPER, () => { state.keys = keys({ people: [person({ state: "removing" }), OFF], last_change: change({ state: "running" }) }); return LOST_ANSWER(); });
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect((await row("Sample Engineer")).getByText("Being removed")).toBeVisible();
+    expect(state.sent).toHaveLength(1);
+  });
+
+  it.each(["host_hold", "no_ssh_key", "host_key_not_pinned"])("a check of the server itself is said in the deploy screens' words: %s", async (code) => {
+    const user = userEvent.setup();
+    open(keys(), KEEPER, () => apiError(409, code));
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(REFUSAL_TEXT[code]!)).toBeVisible();
   });
 
   it("a lost answer, and somebody else's change since: it leaves the decision to the person", async () => {

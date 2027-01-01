@@ -67,7 +67,7 @@ function AddForm({ done }: { done: () => void }) {
 
 const Servers = ({ servers }: { servers: AccessKey["servers"] }) => servers.map((server) => <Mono key={server.id} className="max-w-full truncate text-[12.5px] text-t2">{server.label}</Mono>);
 
-function Row({ row, onLeaving }: { row: AccessKey; onLeaving: () => void }) {
+function Row({ row, onLeaving }: { row: AccessKey; onLeaving: Leaving }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const added = fill("{day}, by {person}", { day: formatInstantDayIn(row.added_at, language), person: row.added_by });
@@ -87,14 +87,16 @@ function Row({ row, onLeaving }: { row: AccessKey; onLeaving: () => void }) {
       <span role="cell" className={`${WIDE} text-[13px] leading-[1.6] text-t2`}>{added}</span>
       <span role="cell" className={`${WIDE} flex flex-col items-start gap-0.5`}>{on}</span>
       <span role="cell">
-        <RemovePerson row={row} onLeaving={onLeaving} />
+        <RemovePerson row={row} onLeaving={(still) => onLeaving(row.id, still)} />
       </span>
     </ListRow>
   );
 }
 
-/** Keys off the list that still open a server. Each server's own page takes the key off there. */
-function StillThere({ rows }: { rows: AccessKey[] }) {
+/** Keys off the list that still open a server. They come off all of them here, or off one on that server's page. */
+type Started = Record<string, AccessKey["servers"]>;
+type Leaving = (id: string, still: AccessKey["servers"] | null) => void;
+function StillThere({ rows, started, onLeaving }: { rows: AccessKey[]; /** By person: the servers where a removal was started from this page. */ started: Started; onLeaving: Leaving }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const opensServers = hasPermission(useMe(), "servers.view");
@@ -104,18 +106,21 @@ function StillThere({ rows }: { rows: AccessKey[] }) {
         <TriangleAlert aria-hidden="true" strokeWidth={1.75} className="mt-0.5 size-4 flex-none text-warn-text" />
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="m-0 text-[14px] font-semibold text-t1">{fill("Removed, but still on a server")}</h2>
-          <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("These people can still log in to the servers below. Open a server's page to take the key off there.")}</p>
+          <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("These people can still log in to the servers below. Take the key off all of them here, or off one on its own page.")}</p>
         </div>
       </div>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {rows.map((row) => (
-          <li key={row.id} className="flex min-w-0 flex-col items-start gap-1 rounded-lg bg-surface px-3.5 py-2.5">
+          <li key={row.id} className="flex min-w-0 items-start gap-3 rounded-lg bg-surface px-3.5 py-2.5 max-[560px]:flex-col"><div className="flex min-w-0 flex-1 flex-col items-start gap-1">
             <span dir="auto" className="max-w-full truncate text-[13.5px] font-semibold text-t1">{row.name}</span>
             <span className={META}>{fill("Removed on {day} by {person}", { day: formatInstantDayIn(row.removed_at, language), person: row.removed_by ?? "—" })}</span>
             <Mono className="max-w-full whitespace-normal break-all text-[12px] text-t3">{row.fingerprint}</Mono>
             <span className="flex max-w-full flex-wrap gap-x-3 text-[12.5px] text-t2">{fill("Still on:")} {!opensServers ? <Servers servers={row.servers} /> : row.servers.map((server) => (
               <Link key={server.id} to={`/servers?server=${encodeURIComponent(server.id)}`} className="max-w-full font-medium text-primary-text hover:underline"><Mono className="max-w-full truncate align-bottom">{server.label}</Mono></Link>
             ))}</span>
+            {started[row.id]?.length ? <span role="status" className="text-[12.5px] leading-[1.65] text-t2">{fill("Taking the key off has started on: {servers}. Each server's page shows how it ends.", { servers: started[row.id]!.map((server) => server.label).join(language === "ar" ? "، " : ", ") })}</span> : null}
+            </div>
+            <RemovePerson row={row} onLeaving={(still) => onLeaving(row.id, still)} />
           </li>
         ))}
       </ul>
@@ -131,6 +136,8 @@ export function ServerAccessPage() {
   const fill = useFilledBoardText();
   // a person who leaves: the servers take the key off one by one, and the page follows until none has it
   const [leaving, setLeaving] = useState(false);
+  const [started, setStarted] = useState<Started>({});
+  const onLeaving: Leaving = (id, still) => { setLeaving(true); if (still) setStarted((before) => ({ ...before, [id]: still })); };
   const [poll, setPoll] = useState(0);
   const { currentData: data, error, refetch } = useGetServerAccessQuery(undefined, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
   const follows = leaving && Boolean(data && data.removed.length > 0);
@@ -147,10 +154,10 @@ export function ServerAccessPage() {
             <EmptyBlock icon={KeyRound} title={fill("No one is on the list yet")} text={fill("Add at least one person, so that a new server can be prepared.")}><AddKey /></EmptyBlock>
           ) : (
             <ListTable label={fill("People who can log in")} cols={COLS} head={<><Head>{fill("Person")}</Head><Head>{fill("Key fingerprint")}</Head><Head className={WIDE}>{fill("Added")}</Head><Head className={WIDE}>{fill("Servers it is on")}</Head><Head /></>}>
-              {data.keys.map((row) => <Row key={row.id} row={row} onLeaving={() => setLeaving(true)} />)}
+              {data.keys.map((row) => <Row key={row.id} row={row} onLeaving={onLeaving} />)}
             </ListTable>
           )}
-          {data.removed.length > 0 && <StillThere rows={data.removed} />}
+          {data.removed.length > 0 && <StillThere rows={data.removed} started={started} onLeaving={onLeaving} />}
         </>
       )}
     </SettingsFrame>

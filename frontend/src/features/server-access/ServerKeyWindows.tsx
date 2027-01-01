@@ -36,7 +36,7 @@ export function AddServerKey({ label, data, change, problem, close }: WindowProp
   const fresh = useNewKey();
   const person = off.find((row) => row.id === picked && row.can_add);
   const isRsa = fresh.key.trim().startsWith("ssh-rsa ");
-  const blocked = whyNot(data);
+  const blocked = whyNot(data, way === "list" ? person?.fingerprint : undefined);
   const reset = () => { setAsked(false); change.clear(); };
 
   async function submit(event: FormEvent) {
@@ -91,7 +91,7 @@ export interface Target { fingerprint: string; name: string | null; onList: bool
 export function RemoveServerKey({ target, label, data, change, problem, close }: WindowProps & { target: Target }) {
   const fill = useFilledBoardText();
   const there = data.people.some((person) => person.fingerprint === target.fingerprint && person.state !== "off") || data.other_keys.some((key) => key.fingerprint === target.fingerprint);
-  const blocked = whyNot(data) ?? (there ? null : "This key is not on the server any more.");
+  const blocked = whyNot(data, target.fingerprint) ?? (there ? null : "This key is not on the server any more.");
   async function confirm() {
     if (blocked) return;
     if (await change.send({ action: "remove", fingerprint: target.fingerprint })) close();

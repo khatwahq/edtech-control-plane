@@ -3,7 +3,7 @@ import type { AppDispatch } from "@/app/store";
 import { serverAccessApi } from "./serverAccessApi";
 
 /**
- * People's SSH keys on ONE running server (backend servers/<id>/access/, contract SERVER_ACCESS_API.md v1): only the login
+ * People's SSH keys on ONE running server (backend servers/<id>/access/, contract SERVER_ACCESS_API.md v1.1): only the login
  * `deploy`, never root. The panel asks, and a job does it on the server. The one place with this API's types and calls.
  */
 export interface ServerPerson {
@@ -13,10 +13,12 @@ export interface ServerPerson {
   fingerprint: string;
   /** false: taken off the list, and still on this server. */
   on_list: boolean;
+  /** false: put there by hand, so the panel cannot take it off. */
+  can_remove: boolean;
   /** false: an RSA key. Servers take ed25519 and ecdsa only. */
   can_add: boolean;
-  /** `unknown`: the server was never read. `pending`: it waits for a second Owner (never sent while one Owner is enough). */
-  state: "on" | "off" | "pending" | "adding" | "removing" | "unclear" | "unknown";
+  /** `unknown`: the server was never read. `waiting`: for a second Owner (never sent today). */
+  state: "on" | "off" | "waiting" | "adding" | "removing" | "unclear" | "unknown";
   added_on: string | null;
 }
 
@@ -33,7 +35,7 @@ export interface LastChange {
   action: "add" | "remove";
   name: string | null;
   fingerprint: string;
-  state: "queued" | "running" | "done" | "failed" | "unclear";
+  state: "queued" | "running" | "done" | "failed" | "unclear" | "waiting";
   reason: string | null;
   by: string;
   at: string;
