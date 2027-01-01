@@ -20,7 +20,22 @@ export interface Release {
   integrity_alert: boolean;
   first_seen_at: string;
   version: number;
+  /** The registry copy (R2): "" never mirrored; the last run's result otherwise. */
+  mirror_state: MirrorState;
+  mirrored_at: string | null;
+  /** What the mirror knows of the release's signed release.json ("" until a run fetched it). */
+  release_signature: "" | "unsigned" | "verified" | "signature_unverified";
+  /** Set while a run waits for the worker; cleared when it starts. */
+  mirror_queued_at: string | null;
+  /** Set while a run is under way. */
+  mirror_started_at: string | null;
+  mirror_images_done: number;
+  mirror_images_total: number;
+  /** The fixed code of the last run's refusal or failure; "" after a success. */
+  mirror_error: string;
 }
+
+export type MirrorState = "" | "mirrored" | "failed" | "refused";
 
 /**
  * A client's images rebuilt by the platform under the same version (GAP 8b). The panel keeps them in the registry under
@@ -106,6 +121,13 @@ export const releasesApi = api.injectEndpoints({
       // A failed poll changes the poll state too; a refused one (cooldown) changed nothing, so nothing is re-read.
       invalidatesTags: (_result, error: ApiError | undefined) => (error?.status === 429 ? [] : ["Releases", "ReleasePoll"]),
     }),
+    /** "Mirror now" (releases.manage): 202 with the release, queued. 409 `mirror_running` while a run is queued or under
+     * way; 409 `signature_not_verified` for a release that is not signed with the panel's release key. */
+    mirrorRelease: build.mutation<{ queued: boolean; release: Release }, string>({
+      query: (id) => ({ url: `releases/${encodeURIComponent(id)}/mirror/`, method: "POST", body: {} }),
+      extraOptions: { silent: true },
+      invalidatesTags: (_result, error: ApiError | undefined) => (error ? [] : ["Releases"]),
+    }),
     setWithdrawn: build.mutation<Release, { id: string; version: number; withdrawn: boolean }>({
       query: ({ id, version, withdrawn }) => ({
         url: `releases/${encodeURIComponent(id)}/${withdrawn ? "withdraw" : "restore"}/`, method: "POST", body: { version },
@@ -125,6 +147,13 @@ releasesApi.enhanceEndpoints({
         if (current) dispatch(releasesApi.util.upsertQueryData("getRelease", current.id, current));
       },
     },
+    mirrorRelease: {
+      async onQueryStarted(_id, { dispatch, queryFulfilled }) {
+        // the release as queued: the sheet shows "Queued" at once and starts reading it again
+        const answer = await queryFulfilled.then(({ data }) => data, () => undefined);
+        if (answer) dispatch(releasesApi.util.upsertQueryData("getRelease", answer.release.id, answer.release));
+      },
+    },
     checkReleasesNow: {
       async onQueryStarted(_args, { dispatch, queryFulfilled }) {
         const outcome = await queryFulfilled.then(({ data }) => data, () => undefined);
@@ -136,5 +165,5 @@ releasesApi.enhanceEndpoints({
 
 export const {
   useGetReleasesQuery, useGetReleaseQuery, useGetPollStateQuery, useCheckReleasesNowMutation, useSetWithdrawnMutation,
-  useGetReleaseRebuildsQuery, useAcceptRebuildMutation,
+  useGetReleaseRebuildsQuery, useAcceptRebuildMutation, useMirrorReleaseMutation,
 } = releasesApi;
