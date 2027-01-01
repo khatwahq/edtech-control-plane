@@ -54,6 +54,7 @@ KINDS: dict[str, str] = {
     "clients.golive_partial": NEEDS_ACTION,  # some servers of a client are Live and the client is not
     "release.client_rebuild_pending": NEEDS_ACTION,  # an Owner accepts the rebuild
     # the panel itself
+    "releases.github_token_ending": NEEDS_ACTION,  # without it no new release reaches the panel
     "panel.update_failed": NEEDS_ACTION,
     "panel.update_without_second_person": NEEDS_ACTION,
     "notifications.channel_failing": NEEDS_ACTION,

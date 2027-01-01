@@ -130,6 +130,7 @@ def test_add_mirror_secret_stops_without_a_bcrypt_tool(deploy, tmp_path):
         (lambda v: v.update(GHCR_TOKEN="ghp_" + "a" * 36), "GHCR_USERNAME and GHCR_TOKEN are set together"),
         (lambda v: v.update(GHCR_USERNAME="bad name!", GHCR_TOKEN="ghp_" + "a" * 36), "GHCR_USERNAME must be"),
         (lambda v: v.update(GHCR_USERNAME="someone", GHCR_TOKEN="short-token"), "GHCR_TOKEN is not a GitHub token"),
+        (lambda v: v.update(GHCR_TOKEN_EXPIRES="17/03/2030"), "GHCR_TOKEN_EXPIRES must be a date"),
     ],
     ids=[
         "password-missing",
@@ -141,6 +142,7 @@ def test_add_mirror_secret_stops_without_a_bcrypt_tool(deploy, tmp_path):
         "token-only",
         "user-malformed",
         "token-malformed",
+        "token-end-malformed",
     ],
 )
 def test_check_env_checks_the_mirror_settings_without_printing_them(deploy, change, reason):
@@ -160,3 +162,7 @@ def test_check_env_accepts_a_ghcr_credential_pair_and_notes_its_absence(deploy):
     result = check_env(deploy, env_text(values))
     assert result.returncode == 0, result.stdout
     assert values["GHCR_TOKEN"] not in result.stdout + result.stderr
+    assert "NOTE: GHCR_TOKEN_EXPIRES is empty" in result.stdout
+    values.update(GHCR_TOKEN_EXPIRES="2030-03-17")
+    result = check_env(deploy, env_text(values))
+    assert result.returncode == 0 and "GHCR_TOKEN_EXPIRES" not in result.stdout, result.stdout
