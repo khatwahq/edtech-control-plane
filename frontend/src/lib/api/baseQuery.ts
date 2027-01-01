@@ -13,6 +13,9 @@ export interface RequestOptions {
   noAuthRedirect?: boolean;
 }
 
+/** `wanted`: aborted when the form that sent it is gone; then no code is asked for and nothing is sent again. */
+export type ApiArgs = FetchArgs & { wanted?: AbortSignal };
+
 /** Same origin only: an absolute URL built from the page's own origin, so no request can leave it. */
 export const API_BASE_URL = new URL("/api/", window.location.origin).toString();
 
@@ -35,8 +38,9 @@ const rawBaseQuery = fetchBaseQuery({
  * - 403 `step_up_required` asks for a TOTP (StepUpDialog) and retries the request once;
  * - unexpected errors (network, 5xx) show one toast, unless the caller is silent.
  */
-function withCsrf(args: string | FetchArgs): FetchArgs {
-  const request: FetchArgs = typeof args === "string" ? { url: args } : { ...args };
+function withCsrf(args: string | ApiArgs): FetchArgs {
+  const request: ApiArgs = typeof args === "string" ? { url: args } : { ...args };
+  delete request.wanted;
   if (isUnsafeMethod(request.method)) {
     const token = readCsrfToken();
     const headers = new Headers(request.headers as HeadersInit | undefined);
@@ -46,7 +50,7 @@ function withCsrf(args: string | FetchArgs): FetchArgs {
   return request;
 }
 
-export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError, RequestOptions> = async (
+export const baseQuery: BaseQueryFn<string | ApiArgs, unknown, ApiError, RequestOptions> = async (
   args,
   api,
   extraOptions,
@@ -56,7 +60,7 @@ export const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError, Reque
     const first = toApiError(result.error);
     if (first.status === 403 && first.code === "step_up_required" && first.purpose) {
       // One dialog, one retry: a second step_up_required is returned to the caller, never looped.
-      if (await requestStepUp(first.purpose)) result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
+      if (await requestStepUp(first.purpose, typeof args === "string" ? undefined : args.wanted)) result = await rawBaseQuery(withCsrf(args), api, extraOptions ?? {});
     }
   }
   if (!result.error) return { data: result.data, meta: result.meta };

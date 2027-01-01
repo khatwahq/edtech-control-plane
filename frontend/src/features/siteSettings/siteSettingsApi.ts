@@ -92,8 +92,8 @@ export const siteSettingsApi = api.injectEndpoints({
         if (answer) void dispatch(siteSettingsApi.util.upsertQueryData("getSiteSettings", clientId, answer.data));
       },
     }),
-    changeSiteSettings: build.mutation<SiteSettings, { clientId: string; change: SiteChange }>({
-      query: ({ clientId, change }) => ({ url: path(clientId), method: "POST", body: change }),
+    changeSiteSettings: build.mutation<SiteSettings, { clientId: string; change: SiteChange; /** Aborted when its form is gone: no code is asked for any more. */ wanted?: AbortSignal }>({
+      query: ({ clientId, change, wanted }) => ({ url: path(clientId), method: "POST", body: change, wanted }),
       extraOptions: { silent: true },
       onQueryStarted: async ({ clientId }, { dispatch, queryFulfilled }) => {
         const answer = await queryFulfilled.catch(() => undefined);

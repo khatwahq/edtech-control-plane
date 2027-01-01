@@ -1,4 +1,4 @@
-import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Lock, TriangleAlert } from "lucide-react";
 
 import { useAppDispatch } from "@/app/hooks";
@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/field";
 import { FormField, TextAreaControl, TextControl } from "@/components/ui/form-field";
 import { SheetBody, SheetFooter, SheetFrame } from "@/components/ui/form-sheet";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { useT } from "@/i18n";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -18,8 +19,8 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { Hints, JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, readSince, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
 import {
-  CONTACT_FIELDS, type Draft, type FieldKey, type Line, ONE_LINE, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, WHO_FINISHES, changeOf, clean, failedReadOf, hasArabicDigits, hasBreaks, hintsOf, inOrder, latinDigits, isWorking, linesOf, onOneLine, openExams, problemOf,
-  reasonOf, sameValue, secondAgrees, serversOf, takesEdits, tidy, valueOf, valuesOn, verdictOf,
+  CONTACT_FIELDS, type Draft, type FieldKey, type Line, ONE_LINE, PAYMENT_FIELDS, REFUSED, STOPPED_CHECKING, type Second, type SiteField, WHO_FINISHES, changeOf, clean, failedReadOf, hasArabicDigits, hasBreaks, hintsOf, inOrder, isOlder, latinDigits, isWorking, linesOf, onOneLine, openExams, problemOf,
+  reasonOf, sameValue, secondAgrees, serversOf, stillChecks, takesEdits, tidy, valueOf, valuesOn, verdictOf,
 } from "./siteSettingsRules";
 import { namesOf } from "./text";
 
@@ -223,12 +224,20 @@ const LOST = "No answer came back, so it is not known whether the change was sen
  * For the one server (`only`) whose last change was cut off it has two more ways: `finish` shows every value of the file
  * and sends no key, `correct` is the form with the file's values. Both show all that comes into force.
  */
-export function SiteSettingsSheet({ clientId, clientName, data, start, only, close }: {
+export function SiteSettingsSheet({ clientId, clientName, data: page, start, only, close }: {
   clientId: string; clientName: string; data: SiteSettings; start: "edit" | "finish" | "correct"; only?: string; close: () => void;
 }) {
   const fill = useFilledBoardText();
   const { language } = useT();
-  const [refresh, refreshing] = useRefreshSiteSettingsMutation();
+  const [refresh] = useRefreshSiteSettingsMutation();
+  /** The newest answer this sheet got itself. Nothing is said or sent from page data that is older than it. */
+  const [answer, setAnswer] = useState<{ stood: SiteSettings; now: SiteSettings } | null>(null);
+  const data = answer && isOlder(page, answer) ? answer.now : page;
+  const latest = useRef(page);
+  useLayoutEffect(() => { latest.current = page; });
+  const take = useCallback((now: SiteSettings) => setAnswer({ stood: latest.current, now }), []); // always together with what is said about it
+  const [refreshed, setRefreshed] = useState<"going" | "ok" | "failed">("going");
+  const [old, setOld] = useState(false); // refused, and then the card could not be read: what is shown here is known to be old
   const [send] = useChangeSiteSettingsMutation();
   const [draft, setDraft] = useState<Draft>({});
   const [left, setLeft] = useState<string[]>([]); // servers the person took out
@@ -255,16 +264,28 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   const lookAgain = !waits && verdicts.some(({ verdict }) => verdict.is === "missing");
   const notKnown = lost !== null && (lost.read !== "done" || (came && !lookAgain)); // nothing is sent until a new read has come back, and what came in has ended
   const dispatch = useAppDispatch();
+  const wanted = useRef(new AbortController()); // aborted with the sheet: a code window that is still open goes too
+  useEffect(() => {
+    if (wanted.current.signal.aborted) wanted.current = new AbortController();
+    return () => wanted.current.abort();
+  }, []);
 
+  const landed = useCallback((result: { data?: SiteSettings; error?: unknown }) => {
+    if (result.data) {
+      take(result.data);
+      setOld(false);
+    }
+    setRefreshed(result.error ? "failed" : "ok");
+  }, [take]);
   // read again once, when the sheet opens
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
-    void refresh(clientId);
-  }, [clientId, refresh]);
-  const reading = refreshing.isUninitialized || refreshing.isLoading || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
-  const readAgain = refreshing.isSuccess;
+    void refresh(clientId).then(landed);
+  }, [clientId, landed, refresh]);
+  const reading = refreshed === "going" || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
+  const readAgain = refreshed === "ok";
 
   const known = data.servers.filter(only ? (server) => server.server === only && server.state === "known" : takesEdits);
   const others = data.servers.filter(only ? (server) => server.server === only && server.state !== "known" : (server) => !takesEdits(server)); // left out, each with its reason
@@ -317,7 +338,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   function next(event: FormEvent) {
     event.preventDefault();
     setPressed(true);
-    if (reading || lines.length === 0 || problems.length > 0) return;
+    if (reading || busy || old || lines.length === 0 || problems.length > 0) return;
     toConfirm();
   }
   /** One at a time: a press while another is under way does nothing. */
@@ -327,8 +348,18 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     try { await work(); } finally { under.current = false; }
   }
   async function readFirst() {
+    setRefreshed("going");
     const result = await refresh(clientId);
+    landed(result);
     setRefused((result.error as Partial<ApiError> | undefined) ?? null);
+  }
+  /** After a refusal what is shown may be old: nobody goes on before it was read again. */
+  async function catchUp() {
+    setBusy(true);
+    const now = await dispatch(readSince(clientId, Date.now()));
+    if (now) take(now);
+    setOld(!now);
+    setBusy(false);
   }
   /** After a lost answer: reads what stands there now. */
   async function findOut({ before, wanted }: Omit<Lost, "read">) {
@@ -336,13 +367,14 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     setBusy(true);
     setLost({ before, wanted, read: "reading" });
     const now = await dispatch(readSince(clientId, since));
+    if (now) take(now);
     setBusy(false);
     setLost({ before, wanted, read: now ? "done" : "failed" });
   }
   function confirm(event: FormEvent) {
     event.preventDefault();
     setPressed(true);
-    if (busy || reading || notKnown || (finishes && (moved || nothingLeft)) || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
+    if (busy || reading || old || notKnown || (finishes && (moved || nothingLeft)) || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
     void once(press);
   }
   async function press() {
@@ -351,12 +383,12 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     setLost(null);
     setBusy(true);
     const before = jobsOf(goes);
-    const result = await send({ clientId, change: changeOf(lines, goes, data.version, second, asksTick && agreed) });
+    const result = await send({ clientId, change: changeOf(lines, goes, data.version, second, asksTick && agreed), wanted: wanted.current.signal });
+    if (wanted.current.signal.aborted) return; // closed meanwhile
     if (result.error && isLost(result.error as Partial<ApiError>)) return findOut({ before, wanted: finishes ? null : lines });
     const jobs = jobsOf(result.data?.servers ?? []);
     // an answer that does not name a new change on each server says as little as none
     if (result.data && goes.some((server) => !jobs[server.server] || jobs[server.server] === before[server.server])) return findOut({ before, wanted: finishes ? null : lines });
-    setBusy(false);
     if (result.error) {
       const error = result.error as Partial<ApiError>;
       setRefused(error);
@@ -365,8 +397,10 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
         setPressed(false);
         if (!finishes) setStep("edit");
       }
-      return;
+      return catchUp();
     }
+    if (result.data) take(result.data);
+    setBusy(false);
     setSent({ servers: goes.map((server) => server.server), jobs });
     setPressed(false);
     setStep("sent");
@@ -388,7 +422,13 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
           <Button type="button" variant="secondary" size="compact" onClick={() => void once(() => findOut(lost))}>{fill("Read again")}</Button>
         </div>
       )}
-      {code === "never_read" && <Button type="button" variant="secondary" size="compact" className="self-start" disabled={reading} onClick={() => void once(readFirst)}>{fill(reading ? "Reading…" : "Read again")}</Button>}
+      {old && (
+        <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
+          <span>{fill("The card could not be read again. Until it is read, nothing more can be sent from here.")}</span>
+          <Button type="button" variant="secondary" size="compact" disabled={busy} onClick={() => void once(catchUp)}>{fill("Read again")}</Button>
+        </div>
+      )}
+      {code === "never_read" && !old && <Button type="button" variant="secondary" size="compact" className="self-start" disabled={reading} onClick={() => void once(readFirst)}>{fill(reading ? "Reading…" : "Read again")}</Button>}
     </>
   );
 
@@ -401,8 +441,22 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   );
 
   const cameIn = <p className="m-0">{fill("No answer came back, and a change came in since: this one or somebody else's.")}{waits && ` ${fill("Nothing more is sent from here until it has ended.")}`}</p>;
-  /** A change that came in and failed is said too: the site may be down. */
-  const failed = (server: SiteServer) => server.last_change?.state === "failed" && server.last_change.id !== lost?.before[server.server] && <JobLine job={server.last_change} server={server} />;
+  /** The latest change there, never in its own words: they would read as if they were about what was typed. Only a site that may be down stays an alarm. */
+  const latestOf = (server: SiteServer) => {
+    const change = server.last_change;
+    if (isWorking(change)) return <JobLine job={change!} server={server} />;
+    if (isWorking(server.job)) return <JobLine job={server.job!} server={server} />;
+    if (change?.state === "unclear") return (
+      <span className="flex flex-col items-start gap-1.5 text-[12.5px] leading-[1.7] text-t2">
+        <StatusBadge tone="warn" dot>{fill("Not known yet")}</StatusBadge>
+        <span>{fill("It is not known yet how the latest change on this server ended. It may be somebody else's.")}</span>
+        <span>{fill(stillChecks(change, Date.now()) ? "The panel finds out by itself, in 40 minutes at most if it can reach the server." : STOPPED_CHECKING)}</span>
+      </span>
+    );
+    if (change?.state !== "failed" || change.id === lost?.before[server.server]) return null;
+    return reasonOf(change).site === "down" ? <JobLine job={change} server={server} /> : <span className="text-[12.5px] leading-[1.7] text-t2">{fill("The latest change on this server failed. It may be somebody else's.")}</span>;
+  };
+  const readButton = <Button type="button" variant="secondary" size="compact" disabled={reading} onClick={() => void once(readFirst)}>{fill(reading ? "Reading…" : "Read again")}</Button>;
   if (shown === "check") {
     return frame(
       <>
@@ -412,14 +466,14 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
             {verdicts.map(({ server, verdict }) => (
               <li key={server.server} className="flex flex-col items-start gap-2 border-t border-line py-3.5 first:border-t-0 first:pt-0">
                 <Mono className="text-[13px] font-medium text-t1">{server.name}</Mono>
-                {verdict.is === "waits" ? <JobLine job={isWorking(server.job) && !isWorking(server.last_change) ? server.job! : server.last_change!} server={server} /> : (
+                {verdict.is === "waits" ? <>{latestOf(server)}{server.last_change?.state === "unclear" && !isWorking(server.job) && readButton}</> : (
                   <>
-                    {failed(server)}
                     <span className="text-[13px] leading-[1.7] text-t1">{fill(
                       verdict.is === "missing" ? "It ended, and what you sent is not all there." : verdict.is === "unknown" ? "It is not known whether these values are in force on this server. Read it again."
                         : lost?.wanted === null ? "Nothing is cut off on this server any more. Its values now stand on the card: look at them." : "These values are on the server now.",
                     )}</span>
-                    {verdict.is === "unknown" && <Button type="button" variant="secondary" size="compact" disabled={reading} onClick={() => void once(readFirst)}>{fill(reading ? "Reading…" : "Read again")}</Button>}
+                    {latestOf(server)}
+                    {verdict.is === "unknown" && readButton}
                   </>
                 )}
               </li>
@@ -437,9 +491,9 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
         {cameIn}
         {verdicts.map(({ server, verdict }) => (
           <div key={server.server} className="flex flex-col items-start gap-1.5">
-            {failed(server)}
             <span>{verdict.is === "missing" && lost?.wanted ? fill("{server}: not there now: {fields}.", { server: server.name, fields: new Intl.ListFormat(language, { type: "conjunction" }).format(verdict.fields.map((field) => fill(field.label))) })
               : fill(verdict.is === "missing" ? "{server}: the change is still cut off." : verdict.is === "there" ? "{server}: these values are there now." : "{server}: it is not known whether these values are in force there.", { server: server.name })}</span>
+            {latestOf(server)}
           </div>
         ))}
         {lost?.wanted && <span>{fill("What you typed is still here. Look at what stands there now, then go on if it is still right.")}</span>}
@@ -464,7 +518,8 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
       setSent(null);
       const field = server.last_change?.reason === "bad_value" ? server.last_change.field : null;
       setRefused(field ? { code: "bad_value", fields: { [field]: ["The server did not accept the value."] } } : null); // marked until it is typed in
-      void refresh(clientId); // what stands there now, and who is inside an exam
+      setRefreshed("going");
+      void refresh(clientId).then(landed); // what stands there now, and who is inside an exam
       if (how === "edit" && !finishes) toEdit();
       else toConfirm(stampOf(data, [server]));
     };
@@ -502,7 +557,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
               {cut && <Button type="button" variant="secondary" size="compact" className="mt-1.5" onClick={() => toConfirm()}>{fill("I have looked at them")}</Button>}
             </Note>
           )}
-          {finishes && !reading && refreshing.isError && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
+          {finishes && !reading && refreshed === "failed" && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
           {nothingLeft && !reading && <Note>{fill(targets.length > 0 ? "No change is cut off on this server any more, so there is nothing to finish." : "The server could not be read, so it is not known what would come into force. Nothing can be sent now.")}</Note>}
           {finishes ? cut && (
             <>
@@ -545,7 +600,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" size="large" disabled={!finishes && busy} onClick={() => (finishes ? close() : toEdit())}>{fill(finishes ? "Cancel" : "Back")}</Button>
-            <Button type="submit" size="large" disabled={busy || reading || notKnown || (finishes && (moved || nothingLeft))}>{fill(finishes ? "Finish the change" : "Change it on the site")}</Button>
+            <Button type="submit" size="large" disabled={busy || reading || old || notKnown || (finishes && (moved || nothingLeft))}>{fill(finishes ? "Finish the change" : "Change it on the site")}</Button>
           </div>
         </SheetFooter>
       </form>,
@@ -567,7 +622,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
         {notThere}
         {(moved || behind) && !came && <Note tone="warn">{fill(REFUSED.stale_version!)}</Note>}
         {readingLine}
-        {!reading && refreshing.isError && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
+        {!reading && refreshed === "failed" && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
         {cut && <Note tone="warn">{fill("An earlier change on this server was cut off. You start from the values in its file. What you send goes to this server alone.")}</Note>}
         {(others.length > 0 || (!only && data.servers.length > 1)) && (
           <div role="group" aria-label={fill("Servers")} className="flex flex-col gap-2">
@@ -590,10 +645,10 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
         )}
       </SheetBody>
       <SheetFooter>
-        {refusedText ? refusal : <FormError message={pressed && problems.length > 0 ? fill("Some fields need a look before you go on.") : pressed && lines.length === 0 ? fill(cut ? "Nothing was changed. To bring these values into force as they are, close this and choose Finish the change." : "Nothing was changed.") : null} />}
+        {refusedText || old ? refusal : <FormError message={pressed && problems.length > 0 ? fill("Some fields need a look before you go on.") : pressed && lines.length === 0 ? fill(cut ? "Nothing was changed. To bring these values into force as they are, close this and choose Finish the change." : "Nothing was changed.") : null} />}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" size="large" onClick={close}>{fill("Cancel")}</Button>
-          <Button type="submit" size="large" disabled={reading || targets.length === 0}>{fill("Continue · control")}</Button>
+          <Button type="submit" size="large" disabled={reading || busy || old || targets.length === 0}>{fill("Continue · control")}</Button>
         </div>
       </SheetFooter>
     </form>,

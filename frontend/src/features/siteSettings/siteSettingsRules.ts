@@ -1,4 +1,4 @@
-import type { SiteChange, SiteContact, SiteJob, SitePayment, SiteServer } from "./siteSettingsApi";
+import type { SiteChange, SiteContact, SiteJob, SitePayment, SiteServer, SiteSettings } from "./siteSettingsApi";
 
 type Block = "contact" | "payment";
 export type FieldKey = `contact.${keyof SiteContact}` | `payment.${keyof SitePayment}`;
@@ -151,6 +151,19 @@ export function linesOf(draft: Draft, servers: SiteServer[], allowed: Record<Blo
 /** The servers on which the lines change something: only to these a request goes. */
 export const serversOf = (lines: Line[], servers: SiteServer[]) => servers.filter((server) => lines.some((line) => line.from.some((group) => group.servers.includes(server))));
 
+/**
+ * Whether the page's `data` is older than an answer the sheet has in hand: the store hands it on a moment later, and a
+ * read that had set out before may still land after it. `stood`: the page's data when the answer came.
+ */
+export function isOlder(data: SiteSettings, { stood, now }: { stood: SiteSettings; now: SiteSettings }): boolean {
+  if (data === stood) return true;
+  const find = (from: SiteSettings, id: string) => from.servers.find((server) => server.server === id);
+  return now.servers.some((server) => {
+    const page = find(data, server.server), old = find(stood, server.server);
+    return page !== undefined && old !== undefined && (["last_change", "job"] as const).some((key) => server[key]?.id !== old[key]?.id && page[key]?.id === old[key]?.id);
+  });
+}
+
 /** What a look at one server says after a press whose answer never came. */
 export type Verdict = { is: "waits" } | { is: "there" } | { is: "missing"; fields: SiteField[] } | { is: "unknown" };
 /**
@@ -166,8 +179,9 @@ export function verdictOf(server: SiteServer, wanted: Line[] | null, before: str
   if (wanted.some((line) => valueOf(server, line.field.key) === undefined)) return { is: "unknown" };
   const missing = wanted.filter((line) => !sameValue(line.field.key, valueOf(server, line.field.key), line.value));
   if (missing.length > 0) return { is: "missing", fields: missing.map((line) => line.field) };
-  // the values stand in the file: whether the site runs with them is known only after a change that went well
-  return server.unfinished_change === false && (change?.id === before || change?.state === "done") ? { is: "there" } : { is: "unknown" };
+  // the values stand in the file: the site runs with them when nothing is cut off and the last change went well, or failed without taking the site down and was read since
+  const settled = !change || change.id === before || change.state === "done" || (reasonOf(change).site !== "down" && server.read_at !== null && Date.parse(server.read_at) > Date.parse(change.at));
+  return server.unfinished_change === false && settled ? { is: "there" } : { is: "unknown" };
 }
 
 /** What the person did in the confirm step: the second typing of a number, or the tick that empties it. */

@@ -1,7 +1,7 @@
 import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupListeners } from "@reduxjs/toolkit/query/react";
-import { useState } from "react";
+import { Profiler, useState } from "react";
 
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -12,7 +12,7 @@ import { readSources } from "@/test/files";
 import { renderApp, renderPart } from "@/test/renderApp";
 
 import { SiteSettingsSheet } from "./SiteSettingsSheet";
-import type { SiteChange, SiteJob, SiteServer, SiteSettings } from "./siteSettingsApi";
+import { type SiteChange, type SiteJob, type SiteServer, type SiteSettings, useGetSiteSettingsQuery } from "./siteSettingsApi";
 import { DIGITS_HINT, FIELDS, REFUSED, SITE_TEXT, hintsOf, reasonOf } from "./siteSettingsRules";
 
 configure({ asyncUtilTimeout: 5000 });
@@ -1249,6 +1249,27 @@ describe.each(BOTH)("no answer came back to the press (%s)", (language) => {
     expect(it_.state.sent).toHaveLength(1);
   });
 
+  it.each([["rolled_back", "Not changed"], ["bad_value", "Not changed"]] as const)("ours landed, then somebody else's failed (%s): the values stand there, and its words are not said of ours", async (reason, not) => {
+    const { sheet } = await since({ ...WALLET_OF("010 0000 0002"), read_at: "2026-12-31T10:06:00Z" }, { state: "failed", result: null, reason });
+    const there = await sheet.findByText(say("These values are on the server now."));
+    const failed = sheet.getByText(say("The latest change on this server failed. It may be somebody else's."));
+    expect(there.compareDocumentPosition(failed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const words of [not, SITE_TEXT.old!, SITE_TEXT.unchanged!]) expect(sheet.queryByText(has(words))).toBeNull();
+  });
+
+  it.each([["a read from before that change", "2026-12-31T10:04:00Z", "rolled_back"], ["a site that may be down", "2026-12-31T10:06:00Z", "rollback_failed"]] as const)("the values stand there, but by %s: not known", async (_, read_at, reason) => {
+    const { sheet } = await since({ ...WALLET_OF("010 0000 0002"), read_at }, { state: "failed", result: null, reason });
+    expect(await sheet.findByText(say("It is not known whether these values are in force on this server. Read it again."))).toBeVisible();
+    expect(sheet.queryByText(say("These values are on the server now."))).toBeNull();
+  });
+
+  it("not clear how the latest change ended: nothing is said about a new value, and the server can be read again", async () => {
+    const { sheet } = await since({}, { state: "unclear", result: null, reason: "no_answer", at: new Date().toISOString() });
+    expect(await sheet.findByText(has("It is not known yet how the latest change on this server ended. It may be somebody else's."))).toBeVisible();
+    expect(sheet.queryByText(has(reasonOf(job({ state: "unclear", reason: "no_answer" })).text))).toBeNull();
+    expect(sheet.getByRole("button", { name: say("Read again") })).toBeEnabled();
+  });
+
   it("two servers: each is judged by itself", async () => {
     const { user, sheet, it_, send } = await press(LOSSES[1]![1], false, true);
     it_.state.now = settings([server("1", { ...WALLET_OF("010 0000 0002"), last_change: job({ id: "j9" }) }), server("2", { last_change: job({ id: "j0" }) })], { version: 99 });
@@ -1452,10 +1473,166 @@ describe("what was typed belongs to one client, one server and one person", () =
     expect(closed).toHaveBeenCalled();
     expect(requestsOf(fetch).filter((line) => line.endsWith("/site-settings/"))).toEqual([]);
   });
+  it.each(["open", "being checked", "not open yet"] as const)("Back while the code window is %s: it goes, and the code sends nothing for the client that was left", async (when) => {
+    const user = userEvent.setup();
+    const posts: string[] = [];
+    let checked = () => {}, answered = () => {};
+    const { router } = renderApp("/clients/c2?tab=brand", EDITOR, async (request, url) => {
+      const id = /^\/api\/clients\/(c\d)\//.exec(url.pathname)?.[1];
+      if (url.pathname.includes("step-up")) { await new Promise<void>((resolve) => { checked = resolve; }); return Response.json({}); }
+      if (!id) return undefined;
+      if (url.pathname === `/api/clients/${id}/`) return Response.json({ ...CLIENT, id, name: id === "c1" ? "Client A" : "Client B" });
+      if (url.pathname.endsWith("/suspension/")) return Response.json(NOT_SUSPENDED);
+      if (!url.pathname.includes("/site-settings/")) return undefined;
+      if (request.method === "POST" && !url.pathname.endsWith("/refresh/")) {
+        posts.push(url.pathname);
+        if (when === "not open yet") await new Promise<void>((resolve) => { answered = resolve; });
+        return apiError(403, "step_up_required", { purpose: "clients.site_settings" });
+      }
+      return Response.json(settings([server(id)]));
+    });
+    await card();
+    await act(() => router.navigate("/clients/c1?tab=brand"));
+    await screen.findByRole("heading", { name: "Client A" });
+    await user.click((await card()).getByRole("button", { name: "Edit" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    await waitFor(() => expect(sheet.getByRole("button", { name: "Continue" })).toBeEnabled());
+    await retype(user, sheet.getByLabelText("Email"), "new@example.test");
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    if (when !== "not open yet") {
+      await user.type(await screen.findByLabelText("Authenticator code"), "000000");
+      if (when === "being checked") await user.keyboard("{Enter}");
+    }
+    await act(() => router.navigate(-1));
+    await screen.findByRole("heading", { name: "Client B" });
+    await act(async () => { checked(); answered(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posts).toEqual(["/api/clients/c1/site-settings/"]);
+  });
   it("another person signs in from another tab: the form of the one before is gone", async () => {
     const { store } = await twoClients("second");
     act(() => { void store.dispatch(api.util.upsertQueryData("getMe", undefined, { ...EDITOR, id: "another-person" })); });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("the page's data may come later than the answer the form has in hand", () => {
+  const J0 = job({ id: "j0" });
+  /** The sheet alone with `data` held back until `release()`, and what it says and offers at every commit, not only at the last. */
+  async function held(first: SiteSettings, start: "edit" | "finish", handler: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>) {
+    const user = userEvent.setup();
+    const commits: { text: string; on: string[] }[] = [];
+    let release = () => {};
+    const look = () => {
+      const box = document.querySelector("[role=dialog]");
+      if (box) commits.push({ text: box.textContent, on: [...box.querySelectorAll("button")].filter((button) => !button.disabled).map((button) => button.textContent) });
+    };
+    function Held() {
+      const { data } = useGetSiteSettingsQuery("c1");
+      const [free, setFree] = useState(false);
+      release = () => act(() => setFree(true));
+      return <Profiler id="sheet" onRender={look}><SiteSettingsSheet clientId="c1" clientName="Client A" data={free && data ? data : first} start={start} only={start === "finish" ? "1" : undefined} close={() => {}} /></Profiler>;
+    }
+    renderPart(<Held />, EDITOR, async (request, url) => await handler(request, url) ?? (url.pathname.startsWith("/api/clients/c1/site-settings/") ? Response.json(first) : undefined));
+    const sheet = within(await screen.findByRole("dialog"));
+    const typed = async (value: string) => {
+      await waitFor(() => expect(sheet.getByRole("button", { name: "Continue" })).toBeEnabled());
+      await retype(user, sheet.getByLabelText("Email"), value);
+      await user.click(sheet.getByRole("button", { name: "Continue" }));
+    };
+    return { user, sheet, commits, typed, release: () => release() };
+  }
+  const isChange = (request: Request, url: URL) => request.method === "POST" && !url.pathname.endsWith("/refresh/");
+  const MAIL = (email: string) => ({ contact: { phone: null, whatsapp: null, email, address: null, address_en: null } });
+
+  it.each([["running", "Changing now"], ["failed", "The latest change on this server failed. It may be somebody else's."]] as const)("after a lost answer, with a change that is %s in the new read: \"not recorded yet\" is never said, and nothing can be sent", async (state, words) => {
+    const now = settings([server("1", { ...MAIL("old@example.test"), last_change: job({ id: "j9", state, result: null, reason: state === "failed" ? "rolled_back" : null, at: "2026-12-31T09:00:00Z" }) })], { version: 8 });
+    let lost = false;
+    const { user, sheet, commits, typed, release } = await held(settings([server("1", { ...MAIL("old@example.test"), last_change: J0 })]), "edit", (request, url) => {
+      if (isChange(request, url)) { lost = true; throw new TypeError("Failed to fetch"); }
+      return lost ? Response.json(now) : undefined;
+    });
+    await typed("new@example.test");
+    const from = commits.length;
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    expect(await sheet.findByText(words)).toBeVisible();
+    release();
+    expect(sheet.getByText(words)).toBeVisible();
+    const after = commits.slice(from + 1); // the first is the press itself
+    expect(after.length).toBeGreaterThan(1);
+    expect(after.filter((commit) => commit.text.includes("not recorded yet"))).toEqual([]);
+    expect(after.filter((commit) => commit.on.includes("Change it on the site"))).toEqual([]);
+  });
+
+  it("the read at the start: who is in an exam, and what stands there, come from the answer and never from before it", async () => {
+    const now = settings([server("1", { ...MAIL("late@example.test"), open_timed_exams: 3, job: job({ id: "r2", action: "show", result: null }) })], { version: 8 });
+    const { sheet, commits, typed, release } = await held(settings([server("1", MAIL("old@example.test"))]), "edit", (_, url) => (url.pathname.endsWith("/refresh/") ? Response.json(now) : undefined));
+    await typed("new@example.test");
+    for (const look of [() => {}, release]) {
+      look();
+      expect(sheet.getByText("Students inside a timed exam now on sample-1: 3.")).toBeVisible();
+      expect(sheet.getByText("late@example.test")).toBeVisible();
+    }
+    expect(commits.filter((commit) => commit.on.includes("Continue") && commit.text.includes("old@example.test"))).toEqual([]);
+    expect(commits.filter((commit) => commit.text.includes("No student is inside"))).toEqual([]);
+  });
+
+  it("a change that was taken is never said to be overtaken", async () => {
+    const mine = job({ id: "j5", state: "queued", result: null });
+    const { user, sheet, commits, typed, release } = await held(settings([server("1", { last_change: J0 })]), "edit", (request, url) => (isChange(request, url) ? Response.json(settings([server("1", { job: mine, last_change: mine })])) : undefined));
+    await typed("new@example.test");
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    expect(await sheet.findByText("Waiting")).toBeVisible();
+    release();
+    expect(commits.filter((commit) => commit.text.includes("Another change came after yours"))).toEqual([]);
+  });
+
+  it.each([["comes late", false], ["fails first", true]] as const)("after stale_version nobody goes on from the old values, also when the new read %s", async (_, fails) => {
+    const now = settings([server("1", MAIL("late@example.test"))], { version: 8 });
+    const sent: SiteChange[] = [];
+    let mode: "before" | "hold" | "fail" | "ok" = "before", read = () => {};
+    const { user, sheet, commits, typed } = await held(settings([server("1", MAIL("old@example.test"))]), "edit", async (request, url) => {
+      if (isChange(request, url)) { sent.push(await request.json() as SiteChange); mode = fails ? "fail" : "hold"; return apiError(409, "stale_version", { version: 8 }); }
+      if (mode === "before" || !url.pathname.startsWith("/api/clients/c1/site-settings/")) return undefined;
+      if (mode === "hold") await new Promise<void>((resolve) => { const more = read; read = () => { more(); resolve(); }; });
+      return mode === "fail" ? apiError(503, "unavailable") : Response.json(now);
+    });
+    await typed("new@example.test");
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    const next = await sheet.findByRole("button", { name: "Continue" });
+    const from = commits.length;
+    if (fails) expect(await sheet.findByText("The card could not be read again. Until it is read, nothing more can be sent from here.")).toBeVisible();
+    expect(next).toBeDisabled();
+    expect(commits.slice(from - 1).filter((commit) => commit.on.includes("Continue"))).toEqual([]);
+    mode = "ok";
+    if (fails) await user.click(sheet.getByRole("button", { name: "Read again" }));
+    await waitFor(() => { read(); expect(next).toBeEnabled(); });
+    await user.click(next);
+    expect(sheet.getByText("late@example.test")).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    await waitFor(() => expect(sent[1]?.version).toBe(8));
+  });
+
+  it("an answer that had set out before, and lands after, does not bring the older state back", async () => {
+    const before = settings([server("1", { last_change: J0 })]), mine = job({ id: "j5", state: "queued", result: null });
+    const user = userEvent.setup();
+    let later = () => {};
+    function Late() {
+      const [data, setData] = useState(before);
+      later = () => act(() => setData(structuredClone(before)));
+      return <SiteSettingsSheet clientId="c1" clientName="Client A" data={data} start="edit" close={() => {}} />;
+    }
+    renderPart(<Late />, EDITOR, (request, url) => (!url.pathname.startsWith("/api/clients/c1/site-settings/") ? undefined : Response.json(isChange(request, url) ? settings([server("1", { job: mine, last_change: mine })]) : before)));
+    const sheet = within(await screen.findByRole("dialog"));
+    await waitFor(() => expect(sheet.getByRole("button", { name: "Continue" })).toBeEnabled());
+    await retype(user, sheet.getByLabelText("Email"), "new@example.test");
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    expect(await sheet.findByText("Waiting")).toBeVisible();
+    later();
+    expect(sheet.getByText("Waiting")).toBeVisible();
   });
 });
 

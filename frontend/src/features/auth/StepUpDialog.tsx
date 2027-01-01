@@ -32,13 +32,19 @@ export function StepUpDialog() {
 
   useEffect(() => {
     setStepUpHandler(
-      (purpose) =>
+      (purpose, wanted) =>
         new Promise<boolean>((resolve) => {
           pendingRef.current?.resolve(false); // one dialog at a time: an older request gives up
           const next = { purpose, resolve };
           pendingRef.current = next;
           setError(null);
           setPending(next);
+          wanted?.addEventListener("abort", () => { // the form that asked is gone
+            if (pendingRef.current !== next) return;
+            pendingRef.current = null;
+            setPending(null);
+            resolve(false);
+          });
         }),
     );
     return () => setStepUpHandler(null);
@@ -56,6 +62,7 @@ export function StepUpDialog() {
     setError(null);
     const code = String(new FormData(event.currentTarget).get("code")).trim();
     const result = await stepUp({ purpose: pending.purpose, code });
+    if (pendingRef.current !== pending) return; // given up meanwhile: this code is not for what is asked now
     if (result.error) setError(authErrorMessage(result.error));
     else close(true);
   }
