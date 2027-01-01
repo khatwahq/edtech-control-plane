@@ -145,6 +145,8 @@ def test_add_mirror_secret_stops_without_a_bcrypt_tool(deploy, tmp_path):
         "user-malformed",
         "token-malformed",
         "token-end-malformed",
+        "token-end-31-february",
+        "token-end-29-february",
     ],
 )
 def test_check_env_checks_the_mirror_settings_without_printing_them(deploy, change, reason):
