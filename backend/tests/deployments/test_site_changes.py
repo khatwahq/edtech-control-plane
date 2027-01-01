@@ -393,9 +393,48 @@ def test_a_broken_connection_is_settled_by_a_read(
     assert owner_mails("NOT CONFIRMED") and Alert.objects.filter(kind=ALERT, severity="warning").exists()
     with django_capture_on_commit_callbacks(execute=True):
         work(queued)
+        if cut == "before":  # the old values right after a broken connection say nothing: see the next test
+            assert last(world.server).state == J.UNCLEAR and not owner_mails("NOT changed")
+            half_an_hour_later(world.server)
+            site_changes.tick()
+            work(queued)
+            fleet.chain_ssh_events()
     job = last(world.server)
     assert (job.state, job.reason) == (state, reason) and job.request is None
     assert owner_mails(subject) and not Alert.objects.filter(kind=ALERT, resolved_at=None).exists()
+
+
+def half_an_hour_later(server) -> None:
+    """As if the last change and every read since were half an hour older."""
+    ago = timezone.now() - timedelta(minutes=31)
+    SiteSettingsJob.objects.filter(pk=last(server).pk).update(finished_at=ago)
+    SiteSettingsJob.objects.filter(server=server, action="show").update(created_at=ago)
+
+
+def test_a_change_that_is_still_at_work_is_never_called_not_changed(
+    boss, clock, world, box, queued, django_capture_on_commit_callbacks
+):
+    """The connection breaks at once, the reads still show the old number, and only then does the server write."""
+    box.cut = "before"
+    change(boss, clock, world, payment={"wallet": NEW_WALLET})
+    with django_capture_on_commit_callbacks(execute=True):
+        site_settings_jobs.change(str(last(world.server).pk))
+        work(queued)
+        boss.send("post", url(world.client, "refresh"), {})  # somebody looks too
+        work(queued)
+        fleet.chain_ssh_events()
+    assert last(world.server).state == J.UNCLEAR and not owner_mails("NOT changed")
+    assert Alert.objects.filter(kind=ALERT, resolved_at=None).exists()
+    response = change(boss, clock, world, payment={"wallet": "01000000555"})  # and none goes beside it
+    assert (response.status_code, response.json()["code"]) == (409, "settings_job_running")
+
+    box.payment["wallet"] = NEW_WALLET
+    boss.send("post", url(world.client, "refresh"), {})
+    with django_capture_on_commit_callbacks(execute=True):
+        work(queued)
+        fleet.chain_ssh_events()
+    assert last(world.server).state == J.DONE and owner_mails("Payment details changed")
+    assert not Alert.objects.filter(kind=ALERT, resolved_at=None).exists()
 
 
 def test_new_values_that_may_not_be_in_force_stay_unclear_until_finished(boss, clock, world, box, queued):
@@ -409,6 +448,8 @@ def test_new_values_that_may_not_be_in_force_stay_unclear_until_finished(boss, c
     assert row["unfinished_change"] is True and row["payment"]["wallet"] == NEW_WALLET
 
     first = last(world.server)
+    assert change(boss, clock, world).status_code == 409  # read in the same minute: it may have been at work still
+    SiteSettingsJob.objects.filter(pk=first.pk).update(finished_at=timezone.now() - timedelta(minutes=2))
     assert change(boss, clock, world).status_code == 202  # "Finish the change"
     work(queued)
     assert (last(world.server).state, last(world.server).result) == (J.DONE, "finished")
@@ -506,3 +547,59 @@ def test_a_cut_off_change_that_the_panel_did_not_know_stops_a_normal_one(boss, c
     work(queued)
     assert last(world.server).reason == "unfinished_change" and box.sets == []
     assert one(boss, world.client)["unfinished_change"] is True
+
+
+# --- what QA found ---------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mark", ["\n", "\r\n", "\t", "\u2028", "\x85"])
+def test_two_numbers_on_two_lines_never_become_one(boss, clock, world, queued, mark):
+    both = f"01000000000{mark}01111111111"
+    response = change(boss, clock, world, payment={"wallet": both})
+    assert response.status_code == 400 and "payment.wallet" in str(response.json())
+    response = change(boss, clock, world, contact={"address": f"1 Test St{mark}Floor 2"})
+    assert response.status_code == 400 and last(world.server) is None
+    assert site_changes.clean("wallet", f" 01000000000{mark}") == "01000000000"  # at the end it is only a copy's rest
+    words = "a b" if mark == "\t" else "a\nb"
+    assert site_changes.clean("instructions", f"a{mark}b") == words
+
+
+def test_spaces_around_a_value_written_by_hand_are_not_a_difference(boss, clock, world, box, queued, monkeypatch):
+    box.contact["address_en"] = " 1 Test St "
+    boss.send("post", url(world.client, "refresh"), {})
+    work(queued)
+
+    def run(**kwargs):  # the server takes them off when it writes
+        outcome = box.run(**kwargs)
+        if kwargs["command"].endswith("set"):
+            body = json.loads(outcome.lines[-1])
+            body["contact"]["address_en"] = "1 Test St"
+            return transport.Outcome(0, [json.dumps(body)], False, 5)
+        return outcome
+
+    monkeypatch.setattr(transport, "run", run)
+    change(boss, clock, world, payment={"wallet": NEW_WALLET})
+    site_settings_jobs.change(str(last(world.server).pk))
+    assert last(world.server).state == J.DONE
+
+
+def test_a_site_that_may_be_down_after_a_payment_change_is_mailed(
+    boss, clock, world, box, queued, django_capture_on_commit_callbacks
+):
+    box.refuse = ("rollback_failed", "not_healthy", 21, None)
+    change(boss, clock, world, payment={"wallet": NEW_WALLET})
+    with django_capture_on_commit_callbacks(execute=True):
+        site_settings_jobs.change(str(last(world.server).pk))
+        fleet.chain_ssh_events()
+    assert owner_mails("may be down after a change of payment details")
+
+
+def test_a_server_that_moves_while_it_is_read_is_not_changed(boss, clock, world, box, queued):
+    change(boss, clock, world, payment={"wallet": NEW_WALLET})
+    job = last(world.server)
+    assert site_changes.claim(job.pk)
+    other = Client.objects.create(slug="other-one", name="Other")
+    Server.objects.filter(pk=world.server.pk).update(client=other)
+    assert site_changes.prepare(job.pk, None) is False
+    job.refresh_from_db()
+    assert (job.state, job.sent) == (J.FAILED, False)

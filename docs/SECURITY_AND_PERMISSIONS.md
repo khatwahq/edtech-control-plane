@@ -468,7 +468,9 @@ and a new InstaPay or wallet value is typed twice. The ssh-worker checks everyth
 with the site untouched when a changed value is no longer what the person saw, or when students are in a timed exam and
 the person did not accept that. What was not changed goes back exactly as it was read. A server with a cut-off change is
 asked alone, with both permissions, and every value must still be the one on the screen. No clear answer is `unclear`:
-never taken for done or for not done; the panel reads the server again and that decides. Every Owner is emailed when a
+never taken for done or for not done; the panel reads the server again and that decides. Old
+values count as "not changed" only half an hour later, because the server may still be at it; until then no other change
+of that server is taken. Every Owner is emailed when a
 payment value changed, and at once when that is not known. Audit events (`client.site_settings_change_requested`,
 `server.site_settings_finished`) and mails hold field names and the last three characters of an InstaPay or wallet value;
 the values stand in the job only until it is settled. The alert `server.site_settings_unsure` is critical when the
