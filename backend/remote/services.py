@@ -55,7 +55,14 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
-from deployments.models import DemoPurgeServer, EndpointsJob, ServerPrepare, ServerPrepareFile, StageCheck
+from deployments.models import (
+    DemoPurgeServer,
+    EndpointsJob,
+    ServerPrepare,
+    ServerPrepareFile,
+    SiteSettingsJob,
+    StageCheck,
+)
 from features.models import FeatureFile, MacRotation, SigningKey
 from fleet import services as fleet
 from fleet.models import Client, Server, ServerCredential
@@ -69,6 +76,7 @@ from .actions import BootstrapMode, RemoteAction
 
 __all__ = [
     "bootstrap",
+    "client_config_show",
     "deploy",
     "dry_run",
     "endpoints_show",
@@ -114,6 +122,7 @@ TIMEOUTS = {
     RemoteAction.PURGE_DEMO_APPLY: 20 * 60,  # a database backup first
     RemoteAction.SET_STAGE_LIVE: 4 * 60,  # the server asks its own dry run first
     RemoteAction.SET_STAGE_CHECK: 60,
+    RemoteAction.CLIENT_CONFIG_SHOW: 90,  # the running app reads its own file: a container command
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -961,3 +970,33 @@ def set_stage_check(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcom
     """``ssh edtech-ops@<server> set-stage check``: whether the server can be marked Live. Read only. ``row_id`` names
     a ``StageCheck``, or the panel's record of a purge that has not started on this server."""
     return _set_stage(server_id, row_id, check=True)
+
+
+# --- the contact details and payment numbers of a client's site (deployments.site_settings) ----------------------
+
+
+def client_config_show(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> client-config show`` with ONE line on stdin (``actions.client_config_show_stdin``): the
+    values the site has, as its result line; nothing changes. ``job_id`` names the panel's record of the read (checked
+    to be this server's) and is the request id."""
+    action = RemoteAction.CLIENT_CONFIG_SHOW
+    try:
+        _require_ssh_worker()
+        # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
+        row = SiteSettingsJob.objects.filter(pk=job_id, server_id=server_id, action=SiteSettingsJob.Action.SHOW).first()
+        if row is None:
+            raise RemoteRefused("job_not_found")
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        try:
+            stdin = actions.client_config_show_stdin(str(row.pk), target.slug)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER, command=actions.client_config_show_command(),
+            stdin=stdin, max_line=actions.CLIENT_CONFIG_LINE_MAX,
+        )  # fmt: skip
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result

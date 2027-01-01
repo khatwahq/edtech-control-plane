@@ -46,6 +46,8 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'clients.updated': 'عميل اتعدّل',
   'clients.archived': 'عميل اتأرشف',
   'clients.restored': 'عميل رجع من الأرشيف',
+  'client.golive_recorded': 'إطلاق اتعمل بالإيد واتسجّل في اللوحة بعدها (بالكتابة وتأكيد إضافي)',
+  'client.site_settings_read': 'اتقرت بيانات التواصل والدفع من سيرفرات العميل',
   'client.golive_requested': 'طلب الإطلاق: بدأ مسح بيانات الديمو (بالكتابة وتأكيد إضافي)',
   'client.demo_purge_dry_run': 'مسح بيانات الديمو اتخطّط على سيرفر',
   'client.demo_purge_applied': 'بيانات الديمو اتمسحت من سيرفر بعد نسخة احتياطية للداتابيز',

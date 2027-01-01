@@ -412,6 +412,8 @@ CELERY_BEAT_SCHEDULE = {
     "deployments-prepare-tick": {"task": "deployments.tasks.prepare_tick", "schedule": 60},
     # GAP 15, panel endpoints (deployments.endpoints): a show or set job past its deadline ends (timeout).
     "deployments-endpoints-tick": {"task": "deployments.tasks.endpoints_tick", "schedule": 60},
+    # a site's contact and payment values (deployments.site_settings): a read past its deadline ends (no_answer).
+    "deployments-site-settings-tick": {"task": "deployments.tasks.site_settings_tick", "schedule": 60},
     # a client's library at the video service (video.library_jobs): a job past its deadline ends, and every ended one
     # goes into the audit log, which the ssh-worker cannot write. Then the alerts about libraries nobody reads.
     "video-library-tick": {"task": "video.tasks.library_tick", "schedule": 60},
@@ -469,6 +471,7 @@ CELERY_TASK_ROUTES = {
     "remote.prepare_jobs.*": {"queue": SSH_QUEUE},  # GAP 4: prepare a new server (scan, setup as root, key removal)
     "remote.endpoint_jobs.*": {"queue": SSH_QUEUE},  # GAP 15: panel-endpoints show and set
     "remote.purge_jobs.*": {"queue": SSH_QUEUE},  # go-live: the demo purge
+    "remote.site_settings_jobs.*": {"queue": SSH_QUEUE},  # a site's contact and payment values, read
     "remote.video_jobs.*": {"queue": SSH_QUEUE},  # a client's library at the video service: the credential is there
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
@@ -483,6 +486,7 @@ CELERY_INCLUDE = [
     "remote.endpoint_jobs",
     "remote.video_jobs",
     "remote.purge_jobs",
+    "remote.site_settings_jobs",
 ]
 # The Telegram channel (notifications.telegram) reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from the environment when
 # it sends, with no default; prod.py refuses to start without them. They are never Django settings.

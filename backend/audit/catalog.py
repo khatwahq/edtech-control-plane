@@ -182,6 +182,15 @@ _register(
     "reason_given", "server_ids", "deployment_ids", "purge_id",
 )  # fmt: skip
 _register(
+    "client.golive_recorded", "Go-live done by hand recorded afterwards (Owner, typed, step-up)", "went_live_on",
+    "signed_off_on", "offsite_backup", "server_ids",
+)  # fmt: skip
+_register(
+    "client.site_settings_read",
+    "Contact and payment values read from a client's servers",
+    "server_ids",
+)
+_register(
     "client.golive_requested", "Go-live asked for: the demo data purge started (typed, step-up)", "purge_id",
     "server_ids", "reason_given",
 )  # fmt: skip

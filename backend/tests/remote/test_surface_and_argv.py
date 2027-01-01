@@ -91,7 +91,7 @@ SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
     "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_harden", "prepare_close", "endpoints_show",
     "endpoints_update", "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
-    "set_stage_check",
+    "set_stage_check", "client_config_show",
 }  # fmt: skip
 
 
@@ -134,6 +134,7 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.purge_demo_apply, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.set_stage_live, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.set_stage_check, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
+        (remote.client_config_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -698,3 +699,18 @@ def test_the_prepare_command_carries_only_a_known_stage(stage):
     for bad in ("LIVE", "uat ", "live; id", None):
         with pytest.raises(actions.InvalidArgument):
             actions.prepare_command("client-a", "203.0.113.5", bad)
+
+
+def test_client_config_show_is_one_literal_and_one_line_of_stdin():
+    """The platform's scripts/server/client-config.sh: these keys, in this order, compact, at most 256 bytes."""
+    assert actions.client_config_show_command() == "client-config show"
+    for command in ("client-config set", "client-config show ", "client-config show\n", "client-config", "show"):
+        assert not actions.CLIENT_CONFIG_FORM.fullmatch(command)
+    request = "00000000-0000-4000-8000-000000000001"
+    assert actions.client_config_show_stdin(request, "client-a") == (
+        b'{"schema":"edtech-client-config/1","request_id":"00000000-0000-4000-8000-000000000001","client":"client-a"}\n'
+    )
+    assert len(actions.client_config_show_stdin(request, "a" * 63)) <= actions.CLIENT_CONFIG_SHOW_MAX
+    for slug in HOSTILE_SLUGS:
+        with pytest.raises(actions.InvalidArgument):
+            actions.client_config_show_stdin(request, slug)

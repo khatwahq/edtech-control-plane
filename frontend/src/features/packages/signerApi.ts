@@ -33,6 +33,13 @@ export interface SigningRequest {
   created_at: string;
 }
 
+/**
+ * After its hold, the panel signs a request and sends its file by itself (backend deployments/delivery.py, _auto_files):
+ * a removal, a suspension or its end, and a move from the Mac key. Not a rotation of the panel's own key: its file is
+ * never sent that way.
+ */
+export const sentByItself = (row: SigningRequest) => row.kind !== "rotation";
+
 export type FileState = "signed" | "delivered" | "confirmed" | "superseded" | "failed";
 
 /** A signed features file, described only (backend FeatureFileSerializer): never its bytes (decision 22). */

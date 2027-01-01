@@ -48,7 +48,7 @@ export interface Package {
   outdated_clients?: OutdatedClient[];
 }
 
-/** What a client is MEANT to have: never the set its server runs (nothing is signed or delivered yet). */
+/** What a client is MEANT to have: never the set its server runs (that is its confirmed file, signerApi). */
 export interface ChosenPackage {
   package: { id: string; name: string; version: number; archived: boolean } | null;
   package_version: number | null;
