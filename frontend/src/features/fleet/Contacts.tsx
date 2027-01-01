@@ -4,8 +4,9 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/ui/confirm-action";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FormError } from "@/components/ui/field";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
 import { staleCurrent } from "@/features/rbac/rbacApi";
@@ -38,6 +39,7 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
   const [add, adding] = useAddContactMutation();
   const [update, updating] = useUpdateContactMutation();
   const [error, setError] = useState<unknown>(null);
+  const [badEmail, setBadEmail] = useState(false);
   const saving = adding.isLoading || updating.isLoading;
   const fields = fieldErrors(error);
 
@@ -45,6 +47,10 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
     event.preventDefault();
     if (saving) return;
     setError(null);
+    const email = draft.email?.trim() ?? "";
+    const wrong = Boolean(email) && !/^\S+@\S+\.\S+$/.test(email);
+    setBadEmail(wrong);
+    if (wrong) return;
     const request = base
       ? update({ clientId: client.id, contactId: base.id, version: base.version, ...changes })
       : add({ clientId: client.id, version: addVersion, ...Object.fromEntries(Object.entries(draft).filter(([, value]) => value)) });
@@ -68,22 +74,13 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4" autoComplete="off">
-      <Field label={tx("Contact name")}><Input required maxLength={200} value={draft.name} onChange={set("name")} /></Field>
-      <FormError message={fields.name?.join(" ")} />
-      <Field label={tx("Email")}><Input type="email" maxLength={254} value={draft.email} onChange={set("email")} /></Field>
-      <FormError message={fields.email?.join(" ")} />
-      <Field label={tx("Phone")}><Input type="tel" maxLength={40} value={draft.phone} onChange={set("phone")} /></Field>
-      <FormError message={fields.phone?.join(" ")} />
-      <Field label={tx("Role")} hint={tx("For example: head teacher, accounts.")}><Input maxLength={100} value={draft.role_label} onChange={set("role_label")} /></Field>
-      <FormError message={fields.role_label?.join(" ")} />
-      <FormError message={error && !Object.keys(fields).length ? tx(describeApiError(error)) : null} />
-      <DialogFooter>
-        <Button type="submit" disabled={saving || !draft.name?.trim() || (base && !Object.keys(changes).length)}>
-          {tx(base ? "Save contact" : "Add contact")}
-        </Button>
-      </DialogFooter>
-    </form>
+    <SheetForm onSubmit={submit} busy={saving} disabled={!draft.name?.trim() || (base && !Object.keys(changes).length)} submit={tx(base ? "Save contact" : "Add contact")}
+      note={tx("Contact details are personal data: they stay in the panel and are never put in a link.")} error={error && !Object.keys(fields).length ? tx(describeApiError(error)) : null}>
+      <Field required label={tx("Contact name")} error={fields.name?.map((message) => tx(message)).join(" ")}><Input required autoComplete="off" maxLength={200} value={draft.name} onChange={set("name")} /></Field>
+      <Field label={tx("Role")} hint={tx("For example: head teacher, accounts.")} error={fields.role_label?.map((message) => tx(message)).join(" ")}><Input autoComplete="off" maxLength={100} value={draft.role_label} onChange={set("role_label")} /></Field>
+      <Field label={tx("Email")} error={badEmail ? tx("Write the email in full, like name@example.org.") : fields.email?.map((message) => tx(message)).join(" ")}><Input type="email" autoComplete="off" dir="ltr" maxLength={254} value={draft.email} onChange={set("email")} /></Field>
+      <Field label={tx("Phone")} error={fields.phone?.map((message) => tx(message)).join(" ")}><Input type="tel" autoComplete="off" dir="ltr" maxLength={40} value={draft.phone} onChange={set("phone")} /></Field>
+    </SheetForm>
   );
 }
 
@@ -91,13 +88,9 @@ function ContactFormBody({ client, contact, onDone }: { client: ClientDetail; co
 function ContactDialogContent({ client, contact, onDone }: { client: ClientDetail; contact?: Contact; onDone: () => void }) {
   const tx = useBoardText();
   return (
-    <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
-      <DialogHeader>
-        <DialogTitle>{contact ? tx("Edit contact") : tx("Add a contact to {name}").replace("{name}", client.name)}</DialogTitle>
-      </DialogHeader>
-      <DialogDescription>{tx("Contact details are personal data: they stay in the panel and are never put in a link.")}</DialogDescription>
+    <SheetFrame title={contact ? tx("Edit contact") : tx("Add a contact to {name}").replace("{name}", client.name)} description={tx("Contact details are personal data.")}>
       <ContactFormBody client={client} contact={contact} onDone={onDone} />
-    </DialogContent>
+    </SheetFrame>
   );
 }
 
@@ -116,7 +109,7 @@ function ContactEditor({ client, contact }: { client: ClientDetail; contact?: Co
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" aria-label={contact ? `${tx("Edit contact")} ${contact.name}` : undefined}>
+        <Button type="button" variant="secondary" aria-label={contact ? `${tx("Edit contact")} ${contact.name}` : undefined}>
           {contact ? tx("Edit") : tx("Add contact")}
         </Button>
       </DialogTrigger>

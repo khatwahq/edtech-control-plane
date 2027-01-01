@@ -89,7 +89,7 @@ describe("Suspending a client", () => {
     renderApp("/clients", meWith("clients.view"), serve(SUSPENDED, { ...SENT, servers: 2, servers_disagreeing: ["server-b"] }));
     const panel = await openClient(user);
     const note = await panel.findByRole("status", { name: "Suspension pending" });
-    expect(note).toHaveTextContent("Version 1796000000 is installed on 0 of 2 server(s) in service. The panel sends it again every hour");
+    expect(note).toHaveTextContent("Version 30 Nov 2026, 02:53 is installed on 0 of 2 server(s) in service. The panel sends it again every hour");
     expect(note).toHaveTextContent("server-b reports not suspended.");
   });
 
@@ -313,7 +313,7 @@ describe("Suspending a client", () => {
     await user.click(await panel.findByRole("button", { name: "Edit" }));
     const form = within(await screen.findByRole("dialog", { name: "Edit client Client A" }));
     expect(form.queryByRole("combobox", { name: "Status" })).toBeNull();
-    expect(form.getByRole("combobox", { name: "Kind" })).toBeVisible();
+    expect(form.getByRole("radiogroup", { name: "Kind" })).toBeVisible();
   });
 
   it("a state that cannot be read says so on the client's page, instead of no note", async () => {

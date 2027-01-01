@@ -110,7 +110,7 @@ export const FINANCE_LISTS_AR: Record<string, string> = {
   "The payment and the invoice do not change. A wrong link is cancelled with a reason. Saving asks for a code from your authenticator.": "الدفعة والفاتورة مش بيتغيّروا. الربط الغلط بيتلغي بسبب. الحفظ هيطلب كود من تطبيق المصادقة.",
   "The upfront payment is in another currency than the contract.": "المقدّم اتدفع بعملة غير عملة العقد.",
   "The upfront payment was refunded.": "المقدّم اترد للعميل.",
-  "These numbers show what each client sells. An Owner can give your role access to them.": "الأرقام دي بتوضّح مبيعات كل عميل. الـ Owner يقدر يدي دورك صلاحية يشوفها.",
+  "These numbers show what each client sells. An Owner can give your role access to them.": "الأرقام دي بتوضّح مبيعات كل عميل. المالك يقدر يدي دورك صلاحية يشوفها.",
   "This builds a draft from the contract and the month's numbers. Nothing is sent, and it has no number until you issue it. Saving asks for a code from your authenticator.": "ده بيعمل مسودة من العقد وأرقام الشهر. مفيش حاجة بتتبعت، ومالهاش رقم لحد ما تصدرها. الحفظ هيطلب كود من تطبيق المصادقة.",
   "This client has a payment nobody classified. It may be the first payment.": "العميل ده عنده دفعة محدّش صنّفها. ممكن تكون هي أول دفعة.",
   "This client has more than one contract, so the payment may be for another one.": "العميل ده عنده أكتر من عقد، فالدفعة ممكن تكون لعقد تاني.",

@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import { ShieldOff } from "lucide-react";
+import { Link } from "react-router";
 
-import { EmptyState } from "@/components/ui/empty-state";
+import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n";
 import type { Me, PermissionScope } from "@/lib/api/api";
+import { PageMessage } from "@/pages/PageMessage";
 
 import { hasPermission } from "./permissions";
 import { useMe } from "./useMe";
@@ -23,14 +26,13 @@ type RequirePermissionProps = (
  */
 export function RequirePermission({ me, permission, anyOf, allOf, scope, children }: RequirePermissionProps) {
   const current = useMe();
+  const { t } = useT();
   const holds = (key: string | undefined) => key !== undefined && hasPermission(me ?? current, key, scope);
   const allowed = allOf ? allOf.every(holds) : (anyOf ?? [permission]).some(holds);
   if (allowed) return <>{children}</>;
   return (
-    <EmptyState
-      icon={ShieldOff}
-      title="You don't have access to this page"
-      description="Ask an Owner if you need it. Access is checked by the server on every request."
-    />
+    <PageMessage icon={ShieldOff} title={t("page.noAccess.title")} text={t("page.noAccess.text")}>
+      <Button asChild className="mt-2"><Link to="/">{t("page.backToToday")}</Link></Button>
+    </PageMessage>
   );
 }

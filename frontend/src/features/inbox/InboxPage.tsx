@@ -9,7 +9,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
-import { isPanelPath } from "@/features/alerts/alertsApi";
+import { openableLink } from "@/features/alerts/links";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { Amount } from "@/features/fleet/hub/MoneyTab";
@@ -126,7 +126,8 @@ function Detail({ item, onDone, busy, onBack }: { item: InboxItem; onDone: () =>
   const may = (keys: string[]) => keys.some((key) => hasPermission(me, key));
   const overdue = item.kind === "finance.invoice_overdue" && item.invoice !== null;
   const ways: [string, string][] = [];
-  if (isPanelPath(item.link)) ways.push([item.link, "Open where it is handled"]);
+  const link = openableLink(me, item.link);
+  if (link) ways.push([link, "Open where it is handled"]);
   if (item.server && may(serverReaders)) ways.push([`/servers/${item.server.id}`, "Open server"]);
   if (item.client && may(clientReaders)) ways.push([`/clients/${item.client.id}`, "Open client"]);
   return (

@@ -86,14 +86,49 @@ describe("sign-in", () => {
   });
 
   it("shows the one generic error and never redirects to an external next", async () => {
-    stubApi({ "GET /api/auth/csrf/": [200, {}], "POST /api/auth/login/": [400, INVALID] });
-    renderApp("/login?next=https%3A%2F%2Fevil.example");
-    expect(screen.getByTestId("next-path")).toHaveTextContent("/");
+    stubApi({
+      "GET /api/auth/csrf/": [200, {}], "POST /api/auth/login/": [[400, INVALID], [200, { next: "mfa_pending" }]],
+      "POST /api/auth/totp/verify/": [200, { next: "full" }], "GET /api/me/": [200, ME],
+    });
+    const router = renderApp("/login?next=https%3A%2F%2Fevil.example");
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("Email"), "x@example.test");
     await user.type(screen.getByLabelText("Password"), "wrong");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The sign-in details are not valid.");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.type(await screen.findByLabelText("Authenticator code"), "123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+
+  it("a wrong code is said so, emptied and asked again; six digits are needed, Arabic ones included", async () => {
+    const sent = stubApi({
+      "GET /api/auth/csrf/": [200, {}],
+      "POST /api/auth/login/": [200, { next: "mfa_pending" }],
+      "POST /api/auth/totp/verify/": [[400, INVALID], [200, { next: "full" }]],
+      "GET /api/me/": [200, ME],
+    });
+    const router = renderApp("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "op@example.test");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const code = await screen.findByLabelText("Authenticator code");
+    await user.type(code, "12a34");
+    expect(code).toHaveValue("1234");
+    expect(screen.getByRole("button", { name: "Verify" })).toBeDisabled();
+    await user.type(code, "567");
+    expect(code).toHaveValue("123456");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByRole("heading", { name: "That code is not right" })).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the time on your phone");
+    expect(code).toHaveValue("");
+    expect(code).toHaveFocus(); // ready for the next code
+    await user.paste("٤٨١ ٩٠٢");
+    await user.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(sent.filter((s) => s.key === "POST /api/auth/totp/verify/").at(-1)?.body).toEqual({ code: "481902", trust_device: false });
   });
 
   it("accepts a recovery code and then sends the user to enrol", async () => {
@@ -227,8 +262,8 @@ describe("step-up dialog", () => {
     expect(dialog).toHaveTextContent("Test the confirmation step");
     await user.type(screen.getAllByLabelText("Authenticator code").at(-1)!, "000000");
     await user.click(screen.getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByText("The sign-in details are not valid.")).toBeInTheDocument();
-    await user.clear(screen.getAllByLabelText("Authenticator code").at(-1)!);
+    expect(await screen.findByText(/^That code is not right\. Check the time/)).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Authenticator code").at(-1)!).toHaveValue("");
     await user.type(screen.getAllByLabelText("Authenticator code").at(-1)!, "123456");
     await user.click(screen.getByRole("button", { name: "Confirm" }));
     await expect(outcome).resolves.toBe(true);

@@ -4,13 +4,20 @@ import { toast } from "sonner";
 import { financeReaders, revenueReaders } from "@/components/layout/navigation";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { LabelRow } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
+import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
+import { useCurrencies } from "@/features/catalogs/currencies";
+import { UsualCurrency } from "@/features/catalogs/UsualCurrency";
 import { useGetFxRatesQuery } from "@/features/finance/financeApi";
 import { parseAmount as parseMoney } from "@/features/finance/format";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { cairoToday, formatClock, formatDayShort, formatInstantDayShort } from "@/lib/datetime";
+import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
@@ -182,31 +189,35 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
   const [picked, setPicked] = useState<string | null>(null);
   const [day, setDay] = useState(cairoToday());
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState("USD");
   const [typedCredit, setTypedCredit] = useState<string | null>(null);
-  const [typedRate, setTypedRate] = useState<string | null>(null);
   const [card, setCard] = useState<string | null>(null);
   const [held, setHeld] = useState<"yes" | "no" | "">("");
   const [asks, setAsks] = useState(false);
-  const [problem, setProblem] = useState<{ text: string; field?: "amount" | "credit" | "rate" } | null>(null);
+  const [problem, setProblem] = useState<{ text: string; field?: "amount" | "currency" | "credit" | "rate" } | null>(null);
 
   const guess = list.find((row) => row.id === wallet.vendor) ?? list.find((row) => row.name.toLowerCase().includes(wallet.id));
   const vendor = list.find((row) => row.id === picked) ?? guess;
+  // dollars, as the provider bills, unless the list in Settings hides them and this vendor has nothing in them
+  const currencies = useCurrencies(vendor?.currency, ...(vendor?.billed_in ?? []));
+  const money = useAmountCurrency({ list: currencies, amount, automatic: currencies.offered("USD") });
+  const { currency } = money;
+  const foreign = currency !== "" && currency !== HOME;
   const cards = [...new Set(list.map((row) => row.paid_from).filter(Boolean))].sort();
   const paidFrom = card ?? vendor?.paid_from ?? "";
-  const known = rates.data?.results.find((row) => row.current && row.month.slice(0, 7) === day.slice(0, 7) && row.from_currency === "USD" && row.to_currency === HOME)?.rate;
+  const known = rates.data?.results.find((row) => row.current && row.month.slice(0, 7) === day.slice(0, 7) && row.from_currency === currency && row.to_currency === HOME)?.rate;
   // the provider may add less than was paid (tax, a card fee), so it can be corrected
   const credit = typedCredit ?? (currency === "USD" ? amount : "");
-  const rate = typedRate ?? (known ? String(Number(known)) : "");
+  const rate = money.rate ?? (known ? String(Number(known)) : "");
 
   async function submit() {
     if (!vendor) return setProblem({ text: "Choose a vendor." });
     if (day > cairoToday()) return setProblem({ text: "Choose today or a day before it." });
+    if (!currency) return setProblem({ text: "Choose a currency.", field: "currency" });
     const paid = parseMoney(amount, currency);
     if (!paid.minor) return setProblem({ text: "Write how much you paid, like 25 or 25.50.", field: "amount" });
     const credited = parseAmount(credit);
     if (!credited) return setProblem({ text: "Write how many dollars the provider added.", field: "credit" });
-    const fx = currency === "USD" ? rate.trim() : "";
+    const fx = foreign ? rate.trim() : "";
     if (fx && !(/^\d{1,6}(\.\d{1,8})?$/.test(fx) && Number(fx) > 0)) return setProblem({ text: "Write the rate as a number with a dot, like 48.5.", field: "rate" });
     if (asks && !held) return setProblem({ text: "Say whether the matched balance already had this top-up." });
     setProblem(null);
@@ -217,7 +228,8 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
     });
     if (result.error) {
       if ((result.error as Partial<ApiError>).code === "in_balance_required") setAsks(true);
-      return setProblem({ text: refusal(result.error) });
+      const named = fieldErrors(result.error);
+      return setProblem({ text: refusal(result.error), field: named.currency ? "currency" : named.fx_currency ? "rate" : undefined });
     }
     toast.success(tx("Top-up recorded, and it is in Expenses too."));
     onClose();
@@ -225,19 +237,20 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
 
   return (
     <Modal open onClose={onClose} title={`${tx("Record a top-up")} · ${name}`} description={tx("It is saved as an expense of Khatwa AI too, so do not add it again in Expenses.")}>
-      {!vendors.data ? <ReadState error={vendors.error} retry={() => void vendors.refetch()} /> : list.length === 0 ? <p className="m-0 text-[13px] text-t2">{tx("Add this provider in Finance, Vendors first.")}</p> : (
+      {!vendors.data ? <ReadState error={vendors.error} retry={() => void vendors.refetch()} /> : list.length === 0 ? <p className="m-0 text-[13px] text-t2">{tx("Add this provider in Finance, Vendors first.")} <ManageListLink list="vendors" /></p> : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Vendor")}</FieldLabel><Picker label={tx("Vendor")} value={vendor?.id ?? ""} onValueChange={setPicked} placeholder={tx("Choose a vendor")} options={list.map((row) => ({ value: row.id, label: row.name }))} /></div>
+            <div className="flex min-w-0 flex-col gap-1.5"><LabelRow end={<ManageListLink list="vendors" />}><FieldLabel>{tx("Vendor")}</FieldLabel></LabelRow><Picker label={tx("Vendor")} value={vendor?.id ?? ""} onValueChange={setPicked} placeholder={tx("Choose a vendor")} options={list.map((row) => ({ value: row.id, label: row.name }))} /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Paid on")}</FieldLabel><DatePicker aria-label={tx("Paid on")} value={day} display={(chosen) => dayWords(formatDayShort(chosen), language)} onChange={(next) => { if (next) { setDay(next); setAsks(false); setHeld(""); } }} className="h-8 w-full rounded-md border-line-panel px-2.5 text-[13.5px] shadow-none" /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-amount`}>{tx("Amount paid")}</FieldLabel><UnitInput id={`${field}-amount`} autoFocus inputMode="decimal" unit={currency === HOME && language === "ar" ? "ج.م" : currency} value={amount} invalid={problem?.field === "amount"} onChange={(event) => setAmount(event.target.value)} /></div>
-            <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Currency")}</FieldLabel><SegmentedControl label={tx("Currency")} value={currency} onValueChange={setCurrency} className="self-start" options={["USD", HOME].map((code) => ({ value: code, label: language === "ar" ? (code === HOME ? "ج.م" : "دولار") : code }))} /></div>
+            <div className="flex min-w-0 flex-col gap-1.5"><LabelRow end={<ManageListLink list="currencies" />}><FieldLabel>{tx("Currency")}</FieldLabel></LabelRow><Picker label={tx("Currency")} value={currency} onValueChange={(next) => { money.choose(next); setProblem(null); }} placeholder={tx(currencies.loading ? "Loading" : "Choose")} options={currencies.options} />
+              {(money.asks || problem?.field === "currency") && <Problem>{tx(money.asks ? ASK_CURRENCY : problem!.text)}</Problem>}<UsualCurrency usual={vendor?.currency} amount={amount} currency={currency} /><CurrenciesUnread from={currencies} /></div>
             <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-credit`}>{tx("Dollars the provider added")}</FieldLabel><UnitInput id={`${field}-credit`} inputMode="decimal" unit="USD" value={credit} invalid={problem?.field === "credit"} onChange={(event) => setTypedCredit(event.target.value)} /></div>
-            {currency === "USD"
-              && <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-rate`}>{tx("Pounds for one dollar")}</FieldLabel><UnitInput id={`${field}-rate`} inputMode="decimal" unit={language === "ar" ? "ج.م" : HOME} value={rate} invalid={problem?.field === "rate"} onChange={(event) => setTypedRate(event.target.value)} /></div>}
+            {foreign
+              && <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel htmlFor={`${field}-rate`}>{currency === "USD" ? tx("Pounds for one dollar") : tx("Exchange rate ({currency} to EGP)", { currency })}</FieldLabel><UnitInput id={`${field}-rate`} inputMode="decimal" unit={language === "ar" ? "ج.م" : HOME} value={rate} invalid={problem?.field === "rate"} onChange={(event) => money.typeRate(event.target.value)} /></div>}
             {cards.length > 0 && <div className="flex min-w-0 flex-col gap-1.5"><FieldLabel>{tx("Paid from")}</FieldLabel><Picker label={tx("Paid from")} value={paidFrom} onValueChange={setCard} placeholder={tx("Choose")} options={cards.map((label) => ({ value: label, label }))} /></div>}
           </div>
-          {currency === "USD" && <p className="-mt-1.5 m-0 text-[12px] leading-[1.6] text-t3">{tx("If the provider took tax or a fee, write the dollars it really added.")} {tx("Without a rate, this expense is not counted in the pound totals.")}</p>}
+          {foreign && <p className="-mt-1.5 m-0 text-[12px] leading-[1.6] text-t3">{currency === "USD" && <>{tx("If the provider took tax or a fee, write the dollars it really added.")} </>}{tx("Without a rate, this expense is not counted in the pound totals.")}</p>}
           {asks && (
             <fieldset className="m-0 flex flex-col gap-2 rounded-lg border border-line p-3">
               <legend className="px-1 text-[12.5px] font-medium text-t2">{tx("The balance was matched that same day. Did it already have this top-up?")}</legend>
@@ -246,10 +259,10 @@ function TopUpDialog({ wallet, name, onClose }: { wallet: AiWallet; name: string
           )}
         </>
       )}
-      <Problem>{problem && tx(problem.text)}</Problem>
+      <Problem>{problem && problem.field !== "currency" ? tx(problem.text) : null}</Problem>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" size="large" onClick={onClose}>{tx("Cancel")}</Button>
-        {list.length > 0 && <Button size="large" loading={sending.isLoading} onClick={() => void submit()}>{tx("Record a top-up")}</Button>}
+        {list.length > 0 && <Button size="large" loading={sending.isLoading} disabled={money.blocked} onClick={() => void submit()}>{tx("Record a top-up")}</Button>}
       </div>
     </Modal>
   );

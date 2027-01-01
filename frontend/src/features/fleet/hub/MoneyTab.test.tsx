@@ -350,7 +350,7 @@ describe("Client hub: Money tab flows", () => {
     renderApp("/clients/c1?tab=money", ALL, handler);
     await user.click((await screen.findAllByRole("button", { name: "Record payment" }))[0]!);
     const dialog = within(await screen.findByRole("dialog", { name: "Record payment" }));
-    expect(dialog.getByRole("radio", { name: "XXX" })).toBeChecked();
+    expect(dialog.getByRole("combobox", { name: "Currency" })).toHaveTextContent("XXX");
     await user.click(dialog.getByRole("radio", { name: "Payment received" }));
     await chooseOption(user, dialog.getByRole("combobox", { name: "What it is for" }), "Revenue share");
     await user.click(dialog.getByRole("radio", { name: "InstaPay" }));

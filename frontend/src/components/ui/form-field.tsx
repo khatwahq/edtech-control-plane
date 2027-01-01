@@ -3,18 +3,22 @@ import { TriangleAlert } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+import { LabelRow } from "./label";
+
 /**
  * Panel v2 field (design "Controls" Forms): the label above (12.5 px, 500), the control, then help (12 px) below. An error
  * REPLACES the help and carries a warning icon (colour is never the only signal). The single child gets the id,
  * aria-describedby and aria-invalid, so a screen reader hears the help or the error with the field.
  */
-export function FormField({ label, required, requiredLabel, help, error, children, className }: {
+export function FormField({ label, required, requiredLabel, help, error, manage, children, className }: {
   label: string;
   required?: boolean;
   /** The accessible word for the asterisk ("required"). */
   requiredLabel?: string;
   help?: ReactNode;
   error?: ReactNode;
+  /** At the end of the label's row: the link to the list the choices are kept in. */
+  manage?: ReactNode;
   children: ReactElement<{ id?: string; "aria-describedby"?: string; "aria-invalid"?: boolean }>;
   className?: string;
 }) {
@@ -26,10 +30,10 @@ export function FormField({ label, required, requiredLabel, help, error, childre
     : children;
   return (
     <div className={cn("flex w-full min-w-0 flex-col gap-1.5", className)}>
-      <label htmlFor={id} className="text-[12.5px] font-medium text-t2">
+      <LabelRow end={manage}><label htmlFor={id} className="text-[12.5px] font-medium text-t2">
         {label}
         {required && <span className="text-t3"> <span aria-hidden="true">*</span>{requiredLabel && <span className="sr-only">{requiredLabel}</span>}</span>}
-      </label>
+      </label></LabelRow>
       {control}
       {error ? (
         <div id={noteId} role="alert" className="flex items-center gap-[5px] text-[12px] leading-normal text-bad">

@@ -25,7 +25,7 @@ export const REFUSALS_AR: Record<string, string> = {
   throttled: "طلبات كتير أوي. استنى شوية وجرّب تاني.",
   step_up_required: "لازم تأكيد من تطبيق المصادقة. جرّب تاني وادخل الكود.",
   not_found: "ده مبقاش موجود. حمّل الصفحة تاني.",
-  slug_taken: "فيه عميل بالمعرّف ده.",
+  slug_taken: "فيه عميل تاني بالرابط المختصر ده.",
   label_taken: "فيه سيرفر بالاسم ده.",
   domain_taken: "فيه عميل تاني بالدومين ده.",
   not_ready: "السيرفر الجاهز بس هو اللي يدخل الصيانة.",
@@ -62,7 +62,7 @@ export const REFUSALS_AR: Record<string, string> = {
   signed_out_elsewhere: "سجّلت خروج من تبويب تاني. سجّل دخول تاني.",
   session_expired: sessionEnded,
   not_authenticated: sessionEnded,
-  currency_not_listed: "اختار عملة من القايمة اللي في الإعدادات، الكتالوجات.",
+  currency_not_listed: "اختار عملة من القايمة اللي في الإعدادات، القوايم.",
   currency_of_totals: "كل الإجماليات بالجنيه المصري، فلازم يفضل في القايمة بالكود بتاعه.",
 };
 
