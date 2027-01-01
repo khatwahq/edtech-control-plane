@@ -32,6 +32,7 @@ export const serverAccessApi = api.enhanceEndpoints({ addTagTypes: ["ServerAcces
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (error ? [] : ["ServerAccess"]),
     }),
+    /** Off the list only. `servers` of the answer: where the key is or may be at that moment. */
     removeAccessKey: build.mutation<AccessKey, string>({
       query: (id) => ({ url: `server-access/${encodeURIComponent(id)}/remove/`, method: "POST", body: {} }),
       extraOptions: { silent: true },

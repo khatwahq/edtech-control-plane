@@ -45,11 +45,14 @@ const row = async (name: string) => within((await screen.findByText(name)).close
 const addButton = () => screen.findByRole("button", { name: "Add a key" });
 async function openAdd(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await addButton());
+  await waitFor(() => expect(screen.getByRole("dialog", { name: "Put a key on sample-prod-1" })).not.toHaveTextContent("Reading…"));
   return within(screen.getByRole("dialog", { name: "Put a key on sample-prod-1" }));
 }
 async function openRemove(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Take the key of Sample Engineer off" }));
-  return within(screen.getByRole("alertdialog", { name: "Take the key of Sample Engineer off sample-prod-1?" }));
+  const dialog = within(screen.getByRole("alertdialog", { name: "Take the key of Sample Engineer off sample-prod-1?" }));
+  await waitFor(() => expect(dialog.queryByText("Reading…")).toBeNull());
+  return dialog;
 }
 
 describe("Who can log in to a server: the card", () => {
@@ -561,6 +564,82 @@ describe("Who can log in to a server: removing", () => {
   });
 });
 
+describe("Who can log in to a server: a window rests on its own read, and unclear proves nothing", () => {
+  const MINE = { name: "Sample Engineer", fingerprint: "SHA256:exampleengineer" };
+  it("remove: an add of somebody else left the key unclear; the request is not known to be taken, and can be sent again", async () => {
+    const user = userEvent.setup();
+    const state = open(keys(), KEEPER, () => { state.keys = keys({ people: [person({ state: "unclear" })], last_change: change({ ...MINE, state: "unclear" }) }); return LOST_ANSWER(); });
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(text.LOST.unsure)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Remove the key" })).toBeEnabled();
+  });
+
+  it("add: a removal of somebody else left the key unclear; the request is not known to be taken", async () => {
+    const user = userEvent.setup();
+    const state = open(keys(), KEEPER, () => { state.keys = keys({ people: [{ ...OFF, state: "unclear" }], last_change: change({ action: "remove", state: "unclear" }) }); return LOST_ANSWER(); });
+    const sheet = await openAdd(user);
+    await chooseOption(user, sheet.getByRole("combobox", { name: "Person" }), "Sample Helper");
+    await user.click(sheet.getByRole("button", { name: "Add the key" }));
+    expect(await sheet.findByText(text.LOST.unsure)).toBeVisible();
+  });
+
+  it("remove: an older removal of the same key that only ended meanwhile is not this request", async () => {
+    const user = userEvent.setup();
+    const older = { ...MINE, action: "remove" } as const;
+    const state = open(keys({ people: [person({ state: "unclear" })], last_change: change({ ...older, state: "running" }) }), KEEPER, () => {
+      state.keys = keys({ last_change: change({ ...older, state: "failed", reason: "busy", at: "2030-01-07T10:01:00Z" }) });
+      return LOST_ANSWER();
+    });
+    const dialog = await openRemove(user);
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(text.LOST.other)).toBeVisible();
+  });
+
+  it("the add window offers who is off by its own read, not by the card's", async () => {
+    const user = userEvent.setup();
+    const state = open(keys());
+    await screen.findByText("Sample Helper");
+    state.keys = keys({ people: [person({ state: "off" }), { ...OFF, state: "on" }] });
+    const sheet = await openAdd(user);
+    expect(await optionsOf(user, sheet.getByRole("combobox", { name: "Person" }))).toEqual([{ name: "Choose a person", disabled: true }, { name: "Sample Engineer", disabled: false }]);
+  });
+
+  it("the add window without its read offers nothing but to read again", async () => {
+    const user = userEvent.setup();
+    const state = open(keys());
+    await screen.findByText("Sample Helper");
+    state.down = true;
+    const sheet = await openAdd(user);
+    expect(sheet.getByText(text.CARD_NOT_READ_ADD)).toBeVisible();
+    expect(sheet.queryByRole("button", { name: "Add the key" })).toBeNull();
+    state.down = false;
+    await user.click(sheet.getByRole("button", { name: "Read again" }));
+    expect(await sheet.findByRole("button", { name: "Add the key" })).toBeEnabled();
+  });
+
+  it("the remove window without its read says so, and can still take the key off", async () => {
+    const user = userEvent.setup();
+    const state = open(keys());
+    await screen.findByText("Sample Helper");
+    state.down = true;
+    const dialog = await openRemove(user);
+    expect(dialog.getByText(text.CARD_NOT_READ)).toBeVisible();
+    expect(dialog.queryByText(/^The person stays on the list/)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() => expect(state.sent).toHaveLength(1));
+  });
+
+  it("the remove window says by its own read that the person has left the list", async () => {
+    const user = userEvent.setup();
+    const state = open(keys());
+    await screen.findByText("Sample Helper");
+    state.keys = keys({ people: [person({ on_list: false })] });
+    const dialog = await openRemove(user);
+    expect(dialog.queryByText(/^The person stays on the list/)).toBeNull();
+  });
+});
+
 describe("Who can log in to a server: a new person after a lost answer", () => {
   const SAME_NAME = { name: "Sample Newcomer", fingerprint: "SHA256:exampleother" };
   it.each([
@@ -612,7 +691,7 @@ describe("Who can log in to a server: what belongs to one server stays with it",
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await user.click(await addButton());
       const next = within(screen.getByRole("dialog", { name: `Put a key on ${label}` }));
-      expect(next.getByLabelText(/^Whose key is it/)).toHaveValue("");
+      expect(await next.findByLabelText(/^Whose key is it/)).toHaveValue("");
       expect(next.getByLabelText(/^The public key/)).toHaveValue("");
     }
     expect(sent).toEqual([]);
@@ -710,7 +789,7 @@ describe("Who can log in to a server: who sees it, and in which language", () =>
     const english = () => (document.body.textContent!.replace(/Sample \w+|SHA256:\w+/g, "").match(/[A-Za-z]{2,} [A-Za-z]{2,} [A-Za-z]{2,}/g) ?? []);
     expect(english()).toEqual([]);
     await user.click(screen.getByRole("button", { name: "ضيف مفتاح" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent(BOARD_AR[text.CODE_MAIL_AND_ALERT]!);
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent(BOARD_AR[text.CODE_MAIL_AND_ALERT]!));
     expect(english()).toEqual([]);
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: /^شيل مفتاح/ }));

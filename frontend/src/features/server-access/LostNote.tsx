@@ -6,8 +6,10 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { LOST, type LostRead } from "./serverKeysText";
 
 /** The answer of a request never came: what is known of it, and the one way on when it could not be read again. */
-export function LostNote({ read, busy, stuck, seen, lookAgain }: {
+export function LostNote({ read, said, busy, stuck, seen, lookAgain }: {
   read: LostRead;
+  /** Said in place of the sentence of `read`. */
+  said?: string;
   busy: boolean;
   /** What is said when the read after it failed too. */
   stuck: string;
@@ -18,7 +20,7 @@ export function LostNote({ read, busy, stuck, seen, lookAgain }: {
   const fill = useFilledBoardText();
   return (
     <div className="flex flex-col items-start gap-2 ar:[&>code]:text-end">
-      <FormError message={fill(LOST[read])} />
+      <FormError message={said ?? fill(LOST[read])} />
       {seen && <Code>{seen}</Code>}
       {read === "failed" && (
         <>

@@ -89,12 +89,20 @@ export const LOST = {
   reading: "No answer came back, so it is not known whether the change was asked for. The panel is being asked again.",
   failed: "No answer came back, so it is not known whether the change was asked for.",
   not_taken: "No answer came back at first. The request is not recorded, so you can send it again.",
-  unsaid: "No answer came back, and the list does not say whether the removal has started: the server's page does. You can send it again, a second time changes nothing.",
+  unsure: "No answer came back, so it is not known whether the change was asked for. The last change of this key has no sure end yet.",
   other: "No answer came back, and another change came in since. Look at how it stands now, then decide.",
   same_name: "No answer came back. A key under the same name was recorded since, but it is not certain that it is the one you sent. Compare its fingerprint with the person's own, then decide.",
 } as const;
 export type LostRead = keyof typeof LOST;
 export const READ_LOST = "No answer came back, so it is not known whether the read was started.";
+
+/** The window could not read for itself how it stands. */
+export const NOT_READ = "The list could not be read now, so it is not known on which servers the key is.";
+export const CARD_NOT_READ = "The card could not be read now, so this may have changed. You can still take the key off.";
+export const CARD_NOT_READ_ADD = "The card could not be read now, so no key can be added.";
+/** Off the list is not off the servers. */
+export const OFF_BUT_ON = "{name} is off the list, but the key is still on: {servers}.";
+export const OFF_UNSURE = "No answer came back. {name} is off the list, but the key is still on: {servers}. It is not known whether taking it off has started. You can send it again, a second time changes nothing.";
 
 /** Of a server that is archived: the panel does not connect to it. */
 export const NO_WAY_IN = "archived: the panel cannot take it off there";

@@ -12,12 +12,15 @@ export type Wanted =
   | { action: "remove"; fingerprint: string };
 
 /** The last change, and how each person's key stood, before the press. */
-interface Before { stamp: string; states: Record<string, string> }
+interface Before { change: LastChange | null; states: Record<string, string> }
 const stampOf = (change: LastChange | null) => (change ? `${change.at} ${change.action} ${change.fingerprint}` : "");
 /** The same key and the same action: whoever asked, the effect is the one that was wanted. */
 const isIt = (change: LastChange, wanted: Wanted) => change.action === wanted.action && change.fingerprint === wanted.fingerprint;
 
-const AFTER = { add: ["adding", "on", "waiting", "unclear"], remove: ["removing", "off", "unclear"] };
+const isAtWork = (change: LastChange | null) => change?.state === "queued" || change?.state === "running";
+
+/** `unclear` is in neither: it does not say whose change has no sure end. */
+const AFTER = { add: ["adding", "on", "waiting"], remove: ["removing", "off"] };
 /** Whether the key itself has come to stand as the request makes it: the last change may be somebody else's, of another key. One that stood so before says nothing. */
 function standsSo(now: ServerKeys, wanted: Wanted, before: Before["states"]): boolean {
   const row = now.people.find((person) => person.fingerprint === wanted.fingerprint);
@@ -29,17 +32,21 @@ function standsSo(now: ServerKeys, wanted: Wanted, before: Before["states"]): bo
 function sameName(now: ServerKeys, wanted: Wanted, before: Before): string | null {
   if (wanted.action !== "add" || wanted.fingerprint !== null) return null;
   const change = now.last_change;
-  if (change && stampOf(change) !== before.stamp && change.action === "add" && change.name === wanted.name) return change.fingerprint;
+  if (change && stampOf(change) !== stampOf(before.change) && change.action === "add" && change.name === wanted.name) return change.fingerprint;
   return now.people.find((person) => person.name === wanted.name && !Object.hasOwn(before.states, person.id))?.fingerprint ?? null;
 }
 
 /** What one read says of a request without an answer. */
 function judge(now: ServerKeys, wanted: Wanted, before: Before): { taken: boolean; read: LostRead; seen: string | null } {
   const change = now.last_change;
-  const changed = stampOf(change) !== before.stamp;
-  if ((changed && change !== null && isIt(change, wanted)) || standsSo(now, wanted, before.states)) return { taken: true, read: "not_taken", seen: null };
+  const changed = stampOf(change) !== stampOf(before.change);
+  // its time moves when it ends: one that was at work before the press and is not any more is the older one
+  const older = before.change !== null && isIt(before.change, wanted) && isAtWork(before.change) && !isAtWork(change);
+  if ((changed && change !== null && isIt(change, wanted) && !older) || standsSo(now, wanted, before.states)) return { taken: true, read: "not_taken", seen: null };
   const seen = sameName(now, wanted, before);
-  return { taken: false, read: seen ? "same_name" : changed ? "other" : "not_taken", seen };
+  const row = now.people.find((person) => person.fingerprint === wanted.fingerprint);
+  const unsure = (row?.state === "unclear" && before.states[row.id] !== "unclear") || (changed && change?.state === "unclear" && change.fingerprint === wanted.fingerprint);
+  return { taken: false, read: seen ? "same_name" : unsure ? "unsure" : changed ? "other" : "not_taken", seen };
 }
 
 /**
@@ -86,7 +93,7 @@ export function useKeyChange(serverId: string, page?: { data: ServerKeys | undef
     /** true: the panel has taken it. How it ends is on the card. */
     send: (wanted: Wanted) => (notKnown || serverId !== own ? Promise.resolve(false) : once(async () => {
       const data = dispatch(keysNow(serverId)); // not what the page shows: it may be one read behind
-      const before = { stamp: stampOf(data?.last_change ?? null), states: Object.fromEntries(data?.people.map((person) => [person.id, person.state]) ?? []) };
+      const before = { change: data?.last_change ?? null, states: Object.fromEntries(data?.people.map((person) => [person.id, person.state]) ?? []) };
       setRefused(null);
       setLost(null);
       setAdding(wanted.action === "add");

@@ -1,6 +1,7 @@
 import { Loader2, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { QueryError } from "@/components/ui/query-error";
@@ -15,7 +16,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { isLost } from "./keyText";
 import { LostNote } from "./LostNote";
 import { AddServerKey, RemoveServerKey, type Target } from "./ServerKeyWindows";
-import { type LastChange, type OtherKey, type ServerKeys, type ServerPerson, useGetServerKeysQuery, useRefreshServerKeysMutation } from "./serverKeysApi";
+import { type LastChange, type OtherKey, type ServerKeys, type ServerPerson, keysSince, useGetServerKeysQuery, useRefreshServerKeysMutation } from "./serverKeysApi";
 import { GIVES_SHELL, READ_LOST, REPLACED, SESSION_STAYS, STILL_OPENS, isReading, isWorking, paceOf, reasonText, refusalText, whyNotAdd, whyNotRemove } from "./serverKeysText";
 import { useKeyChange } from "./useKeyChange";
 
@@ -145,11 +146,14 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const [poll, setPoll] = useState(0);
-  const query = useGetServerKeysQuery(server.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
+  const query = useGetServerKeysQuery(server.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true, refetchOnFocus: true });
   const [refresh, refreshing] = useRefreshServerKeysMutation();
   const [readRefused, setReadRefused] = useState<unknown>(null);
   const asking = useRef(false);
   const [open, setOpen] = useState<"add" | Target | null>(null);
+  const dispatch = useAppDispatch();
+  const [look, setLook] = useState<"reading" | "failed" | "ready">("ready"); // the open window's own read: the card may be old
+  const turn = useRef(0);
   const data = query.currentData;
   const change = useKeyChange(server.id, { data, readAt: query.fulfilledTimeStamp });
   if (change.arrived) { // once, while drawing: a still later read must not bring the window back
@@ -174,7 +178,13 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
     asking.current = false;
     setReadRefused(result.error ?? null);
   }
-  const show = (next: "add" | Target) => { change.clear(); setOpen(next); };
+  async function lookNow() {
+    const mine = ++turn.current;
+    setLook("reading");
+    const now = await dispatch(keysSince(server.id, Date.now()));
+    if (mine === turn.current) setLook(now ? "ready" : "failed");
+  }
+  const show = (next: "add" | Target) => { change.clear(); setOpen(next); void lookNow(); };
   const close = () => setOpen(null);
   const sending = change.busy || change.notKnown;
   const problem = change.lost
@@ -184,7 +194,7 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
     <Button type="button" variant="danger" size="compact" className="flex-none" disabled={sending} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}
       onClick={() => show(target)}>{fill("Remove · section")}</Button>
   );
-  const window = { label: server.label, data, change, problem, close };
+  const window = { label: server.label, data, change, problem, close, look, lookNow: () => void lookNow() };
   return part(
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -200,7 +210,7 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
       <StateNote data={data} />
       {data.people.length > 0 && (
         <ul aria-label={fill("People and their keys")} className="m-0 flex list-none flex-col p-0">
-          {data.people.map((person) => <PersonRow key={person.id} person={person} read={data.read_at !== null} remove={removeButton({ fingerprint: person.fingerprint, name: person.name, onList: person.on_list })} />)}
+          {data.people.map((person) => <PersonRow key={person.id} person={person} read={data.read_at !== null} remove={removeButton({ fingerprint: person.fingerprint, name: person.name })} />)}
         </ul>
       )}
       {data.state === "known" && data.people.length === 0 && data.other_keys.length === 0 && !data.other_keys_more && <p className="m-0 text-[13px] text-t2">{fill("No one is on the list, and there is no other key on this server.")}</p>}
@@ -208,7 +218,7 @@ function KeysOf({ server }: { server: { id: string; label: string } }) {
         <div className="flex flex-col gap-2 border-t border-line pt-3">
           <h4 className="m-0 text-[12.5px] font-semibold text-t2">{fill("Other keys on this server")}</h4>
           <ul aria-label={fill("Other keys on this server")} className="m-0 flex list-none flex-col p-0">
-            {data.other_keys.map((row, index) => <OtherRow key={row.fingerprint ?? index} row={row} remove={row.fingerprint && removeButton({ fingerprint: row.fingerprint, name: row.label, onList: false })} />)}
+            {data.other_keys.map((row, index) => <OtherRow key={row.fingerprint ?? index} row={row} remove={row.fingerprint && removeButton({ fingerprint: row.fingerprint, name: row.label })} />)}
           </ul>
           {data.other_keys_more > 0 && <p className={`m-0 ${SMALL}`}>{fill(data.other_keys_more === 1 ? "and {n} more key that was not put there from the panel" : "and {n} more keys that were not put there from the panel", { n: data.other_keys_more })}</p>}
         </div>

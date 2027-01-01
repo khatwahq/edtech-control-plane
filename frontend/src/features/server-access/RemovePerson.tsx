@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useAppDispatch } from "@/app/hooks";
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { useT } from "@/i18n";
@@ -11,8 +11,8 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { isLost } from "./keyText";
 import { LostNote } from "./LostNote";
-import { type AccessKey, type KeyServer, listSince, useRemoveAccessKeyMutation, useRemoveEverywhereMutation } from "./serverAccessApi";
-import { ARCHIVED_ONLY, ARCHIVED_WAY, CODE_AND_MAIL, type LostRead, SESSION_STAYS, namesIn, refusalText } from "./serverKeysText";
+import { type AccessKey, type KeyServer, type ServerAccess, listSince, useRemoveAccessKeyMutation, useRemoveEverywhereMutation } from "./serverAccessApi";
+import { ARCHIVED_ONLY, ARCHIVED_WAY, CODE_AND_MAIL, NOT_READ, OFF_BUT_ON, OFF_UNSURE, SESSION_STAYS, namesIn, refusalText } from "./serverKeysText";
 
 function Choice({ checked, onChoose, title, text }: { checked: boolean; onChoose: () => void; title: string; text: string }) {
   return (
@@ -26,104 +26,162 @@ function Choice({ checked, onChoose, title, text }: { checked: boolean; onChoose
   );
 }
 
-interface RemovePersonProps {
-  row: AccessKey;
-  /** The removals on the servers have started: the page follows. `still`: where the key still is. */
-  onLeaving: (still: KeyServer[] | null) => void;
-}
+/** How this key stands in one read: its own row, or that of the same key listed anew. undefined: off the list and on no server. */
+const rowIn = (list: ServerAccess, row: AccessKey) => {
+  const all = [...list.keys, ...list.removed];
+  return all.find((key) => key.id === row.id) ?? all.find((key) => key.fingerprint === row.fingerprint);
+};
+const isOff = (row: AccessKey | undefined) => !row || row.removed_at !== null;
 
 /**
- * Removes a person from the list; one who is on servers leaves these too, unless only the list is chosen. Somebody who is
- * off the list already leaves the servers. It sends one request for a press, and after a lost answer none before the
- * list was read again. An archived server is out of the panel's reach: the key stays there, and that is said.
+ * Removes a person's key from the list and from every server; only from the list when that is chosen by hand. The page
+ * may be old, so nothing here rests on it: the window reads the list when it opens, and while that read fails it says
+ * that it is not known where the key is. What came of it is told from the answer. The window lives in the page, not in
+ * the row: the row goes when the person is off the list, and that alone is not what was asked for.
  */
-export function RemovePerson(props: RemovePersonProps) {
-  return <RemoveWindow key={props.row.id} {...props} />; // an open window and what came back belong to one person
-}
-
-function RemoveWindow({ row, onLeaving }: RemovePersonProps) {
+export function RemoveWindow({ row, page, onLeaving, onClose }: {
+  /** The person as the button stood by them: only who it is. */
+  row: AccessKey;
+  /** The page's newest read and when it came. */
+  page: { data: ServerAccess | undefined; readAt: number | undefined };
+  /** The removals on the servers have started: the page follows. `still`: where the key still is. */
+  onLeaving: (still: KeyServer[] | null) => void;
+  onClose: () => void;
+}) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const dispatch = useAppDispatch();
   const [remove] = useRemoveAccessKeyMutation();
   const [removeEverywhere] = useRemoveEverywhereMutation();
-  const offList = row.removed_at !== null;
-  const [open, setOpen] = useState(false);
-  const [everywhere, setEverywhere] = useState(true);
+  const [read, setRead] = useState<{ /** null: it failed. */ list: ServerAccess | null; at: number } | null>(null);
+  const [onlyList, setOnlyList] = useState(false);
+  const [more, setMore] = useState<KeyServer[]>([]);
   const [busy, setBusy] = useState(false);
   const under = useRef(false); // at once: several presses may come before `busy` is on the page
   const [refused, setRefused] = useState<unknown>(null);
-  const [lost, setLost] = useState<LostRead | null>(null);
-  const notKnown = lost === "reading" || lost === "failed";
-  const fromServers = offList || (row.servers.length > 0 && everywhere);
-  const names = (servers: KeyServer[]) => namesIn(servers.map((server) => server.label), language);
-  const live = row.servers.filter((server) => !server.archived), archived = row.servers.filter((server) => server.archived);
+  const [lost, setLost] = useState<{ everywhere: boolean; read: "reading" | "failed" | "done" } | null>(null);
 
-  async function once(work: () => Promise<void>) {
+  const readNow = async () => {
+    const list = await dispatch(listSince(Date.now()));
+    setRead({ list, at: Date.now() });
+    return list;
+  };
+  const begun = useRef(false);
+  useEffect(() => {
+    if (begun.current) return;
+    begun.current = true;
+    void readNow();
+  });
+
+  const list = read && (page.data && (page.readAt ?? 0) > read.at ? page.data : read.list);
+  const now = list ? rowIn(list, row) : row;
+  const off = isOff(now);
+  const servers = list && now ? now.servers : []; // without a read of its own it names none
+  const live = servers.filter((server) => !server.archived), archived = servers.filter((server) => server.archived);
+  const names = (some: KeyServer[]) => namesIn(some.map((server) => server.label), language);
+  const notKnown = lost?.read === "reading" || lost?.read === "failed";
+  const choice = Boolean(list) && !off && live.length > 0;
+  // "only off the list" was chosen, and that cannot be sent any more: nothing else goes in its place without a new choice
+  const mustChoose = onlyList && read !== null && !notKnown && (!list || (off && servers.length > 0));
+  const everywhere = !onlyList;
+
+  async function once(work: () => Promise<unknown>) {
     if (under.current) return;
     under.current = true;
     setBusy(true);
     try { await work(); } finally { under.current = false; setBusy(false); }
   }
-  async function findOut() {
-    setLost("reading");
-    const now = await dispatch(listSince(Date.now()));
-    if (!now) return setLost("failed");
-    if (now.keys.some((key) => key.id === row.id)) return setLost("not_taken");
-    if (offList && now.removed.some((key) => key.id === row.id)) return setLost("unsaid");
-    // off the list, by this request or by somebody else's: what still stands on a server is on the page
-    setLost(null);
-    toast.success(fill("{name}'s key is off the list.", { name: row.name }));
-    onLeaving(null);
-    setOpen(false);
+  const sayOff = (still: KeyServer[]) => toast.success(still.length === 0 ? fill("{name} is off the list, and the key is on no server any more.", { name: row.name })
+    : fill("{name} is off the list, and can still log in to: {servers}.", { name: row.name, servers: names(still) }));
+  async function findOut(all: boolean) {
+    setLost({ everywhere: all, read: "reading" });
+    const list = await readNow();
+    if (!list) return setLost({ everywhere: all, read: "failed" });
+    const found = rowIn(list, row), still = found?.servers ?? [];
+    if (isOff(found) && (!all || still.length === 0)) {
+      sayOff(still);
+      return onClose();
+    }
+    if (isOff(found)) onLeaving(null);
+    setLost({ everywhere: all, read: "done" });
   }
-  async function send() {
+  async function sendOnlyList() {
+    const list = await readNow(); // the person decides by it: a server that came since is named before anything is sent
+    const found = list ? rowIn(list, row) : undefined;
+    if (!list || !found || isOff(found)) return;
+    const came = found.servers.filter((server) => !servers.some((one) => one.id === server.id));
+    if (came.length > 0) return setMore(came);
+    const { data, error } = await remove(found.id);
+    if (error) return isLost(error) ? findOut(false) : setRefused(error);
+    sayOff(data.servers);
+    onClose();
+  }
+  async function sendEverywhere() {
+    const { data, error } = await removeEverywhere(now?.id ?? row.id);
+    if (error) return isLost(error) ? findOut(true) : setRefused(error);
+    const still = data.servers, started = still.filter((server) => !server.archived), beyond = still.filter((server) => server.archived);
+    const unseen = list ? still.filter((server) => !servers.some((one) => one.id === server.id)) : [];
+    toast.success(still.length === 0 ? fill("{name} is off the list, and the key is on no server any more.", { name: row.name }) : [
+      started.length > 0 ? fill("{name} is off the list. Taking the key off has started on: {servers}.", { name: row.name, servers: names(started) }) : fill("{name} is off the list.", { name: row.name }),
+      beyond.length > 0 && fill(ARCHIVED_ONLY, { servers: names(beyond) }),
+      unseen.length > 0 && fill("These were not shown before you pressed: {servers}.", { servers: names(unseen) }),
+    ].filter(Boolean).join(" "));
+    onLeaving(still);
+    onClose();
+  }
+  const send = () => once(async () => {
     setRefused(null);
     setLost(null);
-    const { data, error } = fromServers ? await removeEverywhere(row.id) : { ...await remove(row.id), data: null };
-    if (error) return isLost(error) ? findOut() : setRefused(error);
-    const still = data?.servers ?? [], started = still.filter((server) => !server.archived), beyond = still.filter((server) => server.archived);
-    toast.success(data && still.length === 0 ? fill("{name} is off the list, and the key is on no server any more.", { name: row.name }) : [
-      started.length > 0 ? fill("{name} is off the list. Taking the key off has started on: {servers}.", { name: row.name, servers: names(started) })
-        : fill(beyond.length > 0 ? "{name} is off the list." : "{name}'s key is off the list.", { name: row.name }),
-      beyond.length > 0 && fill(ARCHIVED_ONLY, { servers: names(beyond) }),
-    ].filter(Boolean).join(" "));
-    if (data) onLeaving(still);
-    setOpen(false);
-  }
+    setMore([]);
+    await (everywhere ? sendEverywhere() : sendOnlyList());
+  });
+  const choose = (only: boolean) => { setOnlyList(only); setMore([]); };
+
+  const unsure = lost?.read === "done" && off && servers.length > 0;
+  const said = unsure ? fill(OFF_UNSURE, { name: row.name, servers: names(servers) }) : undefined;
+  const allTitle = fill(off ? "Take off all servers" : "Off the list and off all servers");
+  const about = () => {
+    if (!read) return null;
+    if (!list) return <><p className="m-0">{fill(NOT_READ)}</p>{!mustChoose && <p className="m-0">{fill("The key comes off every server that has it.")}</p>}</>;
+    if (off) {
+      return servers.length === 0 ? <p className="m-0">{fill("{name} is off the list, and the key is on no server any more.", { name: row.name })}</p> : (
+        <>
+          {row.removed_at === null && !unsure && <p className="m-0 [overflow-wrap:anywhere]">{fill(OFF_BUT_ON, { name: row.name, servers: names(servers) })}</p>}
+          {live.length > 0 && !mustChoose && <p className="m-0 [overflow-wrap:anywhere]">{fill("The key comes off: {servers}.", { servers: names(live) })}</p>}
+        </>
+      );
+    }
+    if (servers.length === 0) return <><p className="m-0">{fill("Servers prepared from now on will not have it. It is on no server.")}</p><p className="m-0">{fill("If it has come to one since, it comes off there too.")}</p></>;
+    return <p className="m-0">{fill("Servers prepared from now on will not have it.")}</p>;
+  };
+  const opener = useRef(document.activeElement);
   return (
-    <AlertDialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { setEverywhere(true); setRefused(null); if (!notKnown) setLost(null); } }}>
-      <AlertDialogTrigger asChild><Button variant="danger" size="sm" className={offList ? "flex-none" : undefined}>{fill(offList ? "Take off all servers" : "Remove · section")}</Button></AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogTitle>{fill(offList ? "Take the key of {name} off all servers?" : "Remove the key of {name}?", { name: row.name })}</AlertDialogTitle>
+    <AlertDialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <AlertDialogContent onCloseAutoFocus={(event) => { event.preventDefault(); (opener.current as HTMLElement | null)?.focus(); }}>
+        <AlertDialogTitle>{fill(off ? "Take the key of {name} off all servers?" : "Remove the key of {name}?", { name: row.name })}</AlertDialogTitle>
         <AlertDialogDescription asChild>
           <div className="space-y-2.5">
-            {offList ? (
-              <>
-                <p className="m-0 [overflow-wrap:anywhere]">{fill("The key comes off: {servers}.", { servers: names(live) })}</p>
-                <p className="m-0 font-semibold text-t1">{fill(SESSION_STAYS)}</p>
-              </>
-            ) : row.servers.length === 0 ? <p className="m-0">{fill("Servers prepared from now on will not have it. It is on no server.")}</p> : live.length === 0 ? <p className="m-0">{fill("Servers prepared from now on will not have it.")}</p> : (
-              <>
-                <p className="m-0">{fill("Servers prepared from now on will not have it.")}</p>
-                <div role="radiogroup" aria-label={fill("Where to remove it from")} className="grid gap-2">
-                  <Choice checked={everywhere} onChoose={() => setEverywhere(true)} title={fill("Off the list and off all servers")} text={fill("For somebody who leaves. The key also comes off: {servers}.", { servers: names(live) })} />
-                  <Choice checked={!everywhere} onChoose={() => setEverywhere(false)} title={fill("Only off the list")} text={fill("The key stays on these servers, and the person can still log in there: {servers}.", { servers: names(row.servers) })} />
-                </div>
-                {everywhere && <p className="m-0 font-semibold text-t1">{fill(SESSION_STAYS)}</p>}
-              </>
+            {about()}
+            {(choice || mustChoose) && (
+              <div role="radiogroup" aria-label={fill("Where to remove it from")} className="grid gap-2">
+                <Choice checked={everywhere} onChoose={() => choose(false)} title={allTitle}
+                  text={!list ? fill("The key comes off every server that has it.") : off ? fill("The key comes off: {servers}.", { servers: names(live) }) : fill("For somebody who leaves. The key also comes off: {servers}.", { servers: names(live) })} />
+                {choice && <Choice checked={onlyList} onChoose={() => choose(true)} title={fill("Only off the list")} text={fill("The key stays on these servers, and the person can still log in there: {servers}.", { servers: names(servers) })} />}
+              </div>
             )}
-            {fromServers && archived.length > 0 && (
+            {read && everywhere && (!list || live.length > 0) && <p className="m-0 font-semibold text-t1">{fill(SESSION_STAYS)}</p>}
+            {everywhere && archived.length > 0 && (
               <p className="m-0 [overflow-wrap:anywhere]"><span>{fill(ARCHIVED_ONLY, { servers: names(archived) })}</span>{" "}<span>{fill(ARCHIVED_WAY)}</span></p>
             )}
             <p className="m-0">{fill(CODE_AND_MAIL)}</p>
           </div>
         </AlertDialogDescription>
-        {lost ? <LostNote read={lost} busy={busy} stuck="The list could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void once(findOut)} />
-          : <FormError message={refused ? refusalText(refused, fill, language) : null} />}
+        {lost && (lost.read !== "done" || said || !off) ? (
+          <LostNote read={lost.read === "done" ? "not_taken" : lost.read} said={said} busy={busy} stuck="The list could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void once(() => findOut(lost.everywhere))} />
+        ) : <FormError message={more.length > 0 ? fill("Since you looked, the key has come to: {servers}. It would stay there too. Look again, then press once more.", { servers: names(more) }) : refused ? refusalText(refused, fill, language) : null} />}
         <AlertDialogFooter>
           <AlertDialogCancel asChild><Button variant="ghost">{fill("Cancel")}</Button></AlertDialogCancel>
-          <Button variant="dangerConfirm" disabled={busy || notKnown} onClick={() => void once(send)}>{fill("Remove the key")}</Button>
+          <Button variant="dangerConfirm" disabled={!read || busy || notKnown || mustChoose} onClick={() => void send()}>{fill(!read ? "Reading…" : off ? "Take off all servers" : "Remove the key")}</Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
