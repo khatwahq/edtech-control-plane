@@ -191,6 +191,14 @@ _register(
     "server_ids",
 )
 _register(
+    "client.site_settings_change_requested", "Change of a site's contact or payment values asked for (step-up)",
+    "job_ids", "server_ids", "fields", "endings", "accept_open_exams", "finishes",
+)  # fmt: skip
+_register(
+    "server.site_settings_finished", "Change of a site's contact or payment values ended", "job_id", "state", "result",
+    "failure", "field", "fields", "endings",
+)  # fmt: skip
+_register(
     "client.golive_requested", "Go-live asked for: the demo data purge started (typed, step-up)", "purge_id",
     "server_ids", "reason_given",
 )  # fmt: skip

@@ -1,5 +1,6 @@
 """The contact details and payment numbers of a client's site, read from its servers over the edtech-ops forced command
-``client-config show`` (platform v1.4.3; its EDTECH_OPS.md "client-config"). Nothing on a server changes here.
+``client-config show`` (platform v1.4.3; its EDTECH_OPS.md "client-config"). Nothing on a server changes here
+(``deployments.site_changes`` does that).
 
 **Refresh** (:func:`request_refresh`): one read per server of the client, sent to the ssh-worker. It needs one of the
 two edit permissions, no fresh code. A read never blocks a deployment and waits for none.
@@ -33,7 +34,7 @@ from .models import SiteSettings, SiteSettingsJob
 
 logger = logging.getLogger(__name__)
 
-J = SiteSettingsJob.State
+J, SHOW = SiteSettingsJob.State, SiteSettingsJob.Action.SHOW
 CONTACT_EDIT, PAYMENT_EDIT = "clients.contact_edit", "clients.payment_edit"
 CONTACT = ("phone", "whatsapp", "email", "address", "address_en")
 PAYMENT = ("instapay", "wallet", "instructions")
@@ -65,20 +66,20 @@ def servers_of(client: Client) -> list[Server]:
     return list(rows.order_by("label", "pk"))
 
 
-def _stored(client: Client, servers: list[Server]) -> dict:
+def stored(client: Client, servers: list[Server]) -> dict:
     """server id -> what was read from it while it belonged to this client."""
     # guard: unscoped-ok: what was read from the servers of a client found through for_user
     rows = SiteSettings.objects.filter(server__in=servers, client=client).select_related("changed_by")
     return {row.server_id: row for row in rows}
 
 
-def _version(servers: list[Server], stored: dict) -> int:
+def version_of(servers: list[Server], kept: dict) -> int:
     """One number for what a form was opened on: it differs as soon as a server, a value or a cut-off change does, and
     a read that finds the same values leaves it alone. Keyed, so that it tells nobody a payment number."""
     seen = []
     for server in servers:
-        row = stored.get(server.pk)
-        known = None if row is None else [row.contact, row.payment, row.unfinished]
+        row = kept.get(server.pk)
+        known = None if row is None or row.read_at is None else [row.contact, row.payment, row.unfinished]
         seen.append([str(server.pk), known])
     text = json.dumps(seen, sort_keys=True, separators=(",", ":"))
     return int(salted_hmac("deployments.site_settings", text, algorithm="sha256").hexdigest()[:12], 16)
@@ -98,7 +99,9 @@ def _job_data(row: SiteSettingsJob | None) -> dict | None:
     }
 
 
-def _server_data(server: Server, row: SiteSettings | None, job: SiteSettingsJob | None, *, payment: bool) -> dict:
+def _server_data(
+    server: Server, row: SiteSettings | None, job: SiteSettingsJob | None, change, *, payment: bool
+) -> dict:
     last = row.last_read if row is not None else ""
     if last == NOT_OFFERED:
         state = "not_offered"
@@ -120,7 +123,7 @@ def _server_data(server: Server, row: SiteSettings | None, job: SiteSettingsJob 
         "changed_at": row.changed_at if row is not None else None,
         "changed_by": row.changed_by.name or row.changed_by.email if row is not None and row.changed_by else None,
         "job": _job_data(job),
-        "last_change": None,
+        "last_change": _job_data(change),
     }
 
 
@@ -130,17 +133,19 @@ def view(user, client: Client) -> dict:
     servers = servers_of(client)
     for server in servers:
         server.client = client
-    stored = _stored(client, servers)
-    jobs = {}
-    # guard: unscoped-ok: the newest job of each server of a client found through for_user
+    kept = stored(client, servers)
+    # guard: unscoped-ok: the newest job and the newest change of each server of a client found through for_user
     rows = SiteSettingsJob.objects.filter(client=client, server__in=servers)
-    for job in rows.order_by("server_id", "-created_at").distinct("server_id"):
-        jobs[job.server_id] = job
+    rows = rows.order_by("server_id", "-created_at").distinct("server_id")
+    jobs = {job.server_id: job for job in rows}
+    changes = {job.server_id: job for job in rows.filter(action=SiteSettingsJob.Action.SET)}
     return {
-        "version": _version(servers, stored),
+        "version": version_of(servers, kept),
         "can_edit": can,
         "servers": [
-            _server_data(server, stored.get(server.pk), jobs.get(server.pk), payment=can["payment"])
+            _server_data(
+                server, kept.get(server.pk), jobs.get(server.pk), changes.get(server.pk), payment=can["payment"]
+            )
             for server in servers
         ],
     }
@@ -149,7 +154,7 @@ def view(user, client: Client) -> dict:
 # --- asking ----------------------------------------------------------------------------------------------------------
 
 
-def _send(name: str, job_id) -> None:
+def send(name: str, job_id) -> None:
     """Sends a task by name (deployments never imports remote). The id only."""
     from celery import current_app
 
@@ -159,20 +164,20 @@ def _send(name: str, job_id) -> None:
         logger.warning("could not queue %s for site settings job %s", name, job_id)
 
 
-def _queue_show(server: Server, client: Client, actor) -> SiteSettingsJob | None:
+def queue_show(server: Server, client: Client, actor) -> SiteSettingsJob | None:
     """A read of one server, or None when one is under way already."""
     try:
         with transaction.atomic():
             row = SiteSettingsJob.objects.create(  # guard: unscoped-ok: the read of a server the caller may see
                 server=server,
                 client=client,
-                action=SiteSettingsJob.Action.SHOW,
+                action=SHOW,
                 requested_by=actor,
                 deadline=timezone.now() + QUEUE_LIMIT,
             )
     except IntegrityError:
         return None
-    transaction.on_commit(lambda: _send(SSH_SHOW, row.pk))
+    transaction.on_commit(lambda: send(SSH_SHOW, row.pk))
     return row
 
 
@@ -191,7 +196,7 @@ def request_refresh(actor, client: Client, *, request=None) -> int:
         if client.status == Client.Status.ARCHIVED:
             raise CheckRefused("This client is archived.", "client_archived")
         rbac.require_session(actor, request)
-        started = [row for server in servers_of(client) if (row := _queue_show(server, client, actor)) is not None]
+        started = [row for server in servers_of(client) if (row := queue_show(server, client, actor)) is not None]
         if started:
             audit.record(
                 "client.site_settings_read", actor=actor, target_type="client", target_id=client.pk, request=request,
@@ -209,12 +214,12 @@ class Claim:
     server_id: object
 
 
-def _lock(pk) -> SiteSettingsJob | None:
+def lock(pk) -> SiteSettingsJob | None:
     rows = SiteSettingsJob.objects.select_related("server", "client")  # guard: unscoped-ok: the task's own job
     return rows.select_for_update(no_key=True, of=("self",)).filter(pk=pk).first()
 
 
-def _reason(code: str) -> str:
+def reason_of(code: str) -> str:
     return UNREACHABLE if code in _NO_CONNECTION else INTERNAL
 
 
@@ -225,8 +230,12 @@ def _end(row: SiteSettingsJob, state: str, reason: str = "") -> None:
 
 
 def _fail_read(row: SiteSettingsJob, reason: str) -> None:
-    """The read failed: the values stay as they were, with their old time, and the server says so."""
+    """The read failed: the values stay as they were, with their old time, and the server's line says so."""
     _end(row, J.FAILED, reason)
+    read_failed(row, reason)
+
+
+def read_failed(row: SiteSettingsJob, reason: str) -> None:
     # guard: unscoped-ok: system write of what the ssh-worker found on the job's server
     kept = SiteSettings.objects.filter(server_id=row.server_id, client_id=row.client_id)
     if not kept.update(last_read=reason, updated_at=timezone.now()):
@@ -243,8 +252,8 @@ def claim(job_id) -> Claim | None:
     """The ssh-worker takes the job once. The server must still be the client's and its channel usable; otherwise the
     job ends and nothing is sent."""
     with transaction.atomic():
-        row = _lock(job_id)
-        if row is None or row.state != J.QUEUED:
+        row = lock(job_id)
+        if row is None or row.state != J.QUEUED or row.action != SHOW:
             return None
         server, client = row.server, row.client
         if server.client_id != client.pk:  # moved meanwhile: nothing about it is this client's any more
@@ -253,7 +262,7 @@ def claim(job_id) -> Claim | None:
         try:
             prechecks.check_channel(client, server)
         except CheckRefused as exc:
-            _fail_read(row, _reason(exc.code))
+            _fail_read(row, reason_of(exc.code))
             return None
         row.state = J.RUNNING
         row.deadline = timezone.now() + RUN_LIMIT
@@ -272,9 +281,11 @@ class Answer:
     payment: dict | None
     sha256: str
     open_timed_exams: int | None
+    field: str = ""
 
 
 _WORD = re.compile(r"[a-z_]{1,48}")
+_FIELD = re.compile(r"(contact|payment)\.[a-z_]{1,20}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _UNSTORABLE = re.compile("[\x00\ud800-\udfff]")  # PostgreSQL keeps neither in JSON
 
@@ -306,6 +317,9 @@ def parse_answer(lines: list[str], action: str, request_id: str) -> Answer | Non
             return None
         if exams is not None and (type(exams) is not int or not 0 <= exams < 10**9):
             return None
+        field = data["field"]
+        if field is not None and not _FIELD.fullmatch(field):
+            return None
         contact = payment = None
         sha256 = ""
         if data["contact"] is not None or data["payment"] is not None:
@@ -315,62 +329,76 @@ def parse_answer(lines: list[str], action: str, request_id: str) -> Answer | Non
                 return None
     except (IndexError, KeyError, TypeError, ValueError, RecursionError):
         return None
-    return Answer(status, code, reason or "", contact, payment, sha256, exams)
+    return Answer(status, code, reason or "", contact, payment, sha256, exams, field or "")
 
 
 UNFINISHED = "unfinished_change"  # an earlier change was cut off: the site may still run with the values before it
 
 
+def understand(row: SiteSettingsJob, outcome, refusal: str, *, action: str) -> tuple[Answer | None, str]:
+    """The answer of a read, or why there is none. 126 is the dispatcher's refusal: the server's scripts do not know the
+    command."""
+    if outcome is None:
+        return None, reason_of(refusal)
+    if outcome.lost:
+        return None, NO_ANSWER
+    if outcome.exit_status == DISPATCH_REJECTED:
+        return None, NOT_OFFERED
+    answer = parse_answer(outcome.lines, action, str(row.pk))
+    if answer is None or answer.exit_code != outcome.exit_status:
+        return None, NO_ANSWER
+    if answer.status != "ok" or answer.exit_code != 0 or answer.contact is None or (
+        answer.reason not in ("", UNFINISHED)
+    ):  # fmt: skip
+        known = {"release_too_old": NOT_OFFERED, "config": CONFIG, "wrong_client": CONFIG,
+                 "deploy_running": DEPLOY_RUNNING}  # fmt: skip
+        return None, known.get(answer.reason, INTERNAL)
+    return answer, ""
+
+
+def keep(row: SiteSettingsJob, answer: Answer, *, unfinished: bool | None = None) -> None:
+    """The values of an answer are what the server has now."""
+    # a server that another client had before: who changed its values there is not this client's business
+    # guard: unscoped-ok: system read of the job's own server
+    moved = SiteSettings.objects.filter(server_id=row.server_id).exclude(client_id=row.client_id).exists()
+    _save(
+        row, last_read="", contact=answer.contact, payment=answer.payment, sha256=answer.sha256,
+        unfinished=answer.reason == UNFINISHED if unfinished is None else unfinished,
+        open_timed_exams=answer.open_timed_exams, read_at=timezone.now(),
+        **({"changed_at": None, "changed_by": None} if moved else {}),
+    )  # fmt: skip
+
+
 def record(job_id, outcome, *, refusal: str = "") -> None:
-    """What the session returned. 126 is the dispatcher's refusal: the server's scripts do not know the command."""
+    """What the session of a read returned."""
+    from . import site_changes
+
     with transaction.atomic():
-        row = _lock(job_id)
-        if row is None or row.state != J.RUNNING:
-            return
-        if outcome is None:
-            _fail_read(row, _reason(refusal))
-            return
-        if outcome.lost:
-            _fail_read(row, NO_ANSWER)
-            return
-        if outcome.exit_status == DISPATCH_REJECTED:
-            _fail_read(row, NOT_OFFERED)
-            return
-        answer = parse_answer(outcome.lines, row.action, str(row.pk))
-        if answer is None or answer.exit_code != outcome.exit_status:
-            _fail_read(row, NO_ANSWER)
-            return
-        if answer.status != "ok" or answer.exit_code != 0 or answer.contact is None or answer.reason not in (
-            "", UNFINISHED,
-        ):  # fmt: skip
-            _fail_read(row, {"release_too_old": NOT_OFFERED, "config": CONFIG, "wrong_client": CONFIG,
-                            "deploy_running": DEPLOY_RUNNING}.get(
-                answer.reason, INTERNAL))  # fmt: skip
+        row = lock(job_id)
+        if row is None or row.state != J.RUNNING or row.action != SHOW:
             return
         if row.server.client_id != row.client_id:
             _end(row, J.FAILED, INTERNAL)
             return
-        # a server that another client had before: who changed its values there is not this client's business
-        # guard: unscoped-ok: system read of the job's own server
-        moved = SiteSettings.objects.filter(server_id=row.server_id).exclude(client_id=row.client_id).exists()
-        _save(
-            row, last_read="", contact=answer.contact, payment=answer.payment, sha256=answer.sha256,
-            unfinished=answer.reason == UNFINISHED, open_timed_exams=answer.open_timed_exams, read_at=timezone.now(),
-            **({"changed_at": None, "changed_by": None} if moved else {}),
-        )  # fmt: skip
+        answer, reason = understand(row, outcome, refusal, action=SHOW)
+        if reason:
+            _fail_read(row, reason)
+            return
+        keep(row, answer)
         _end(row, J.DONE)
+        site_changes.settle(row)
 
 
 def tick(now=None) -> int:
-    """Beat, every minute: a job past its deadline ends ``no_answer``."""
+    """Beat, every minute: a read past its deadline ends ``no_answer``."""
     now = now or timezone.now()
     # guard: unscoped-ok: system sweep over the jobs past their deadline
-    late = SiteSettingsJob.objects.filter(state__in=SiteSettingsJob.ACTIVE, deadline__lte=now)
+    late = SiteSettingsJob.objects.filter(action=SHOW, state__in=SiteSettingsJob.ACTIVE, deadline__lte=now)
     done = 0
     for pk in list(late.values_list("pk", flat=True)):
         with transaction.atomic():
-            row = _lock(pk)
-            if row is None or row.state not in SiteSettingsJob.ACTIVE:
+            row = lock(pk)
+            if row is None or row.state not in SiteSettingsJob.ACTIVE or row.deadline > now:
                 continue
             _fail_read(row, NO_ANSWER)
             done += 1

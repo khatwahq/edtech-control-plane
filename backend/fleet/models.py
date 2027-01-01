@@ -565,6 +565,9 @@ class SshEvent(BaseModel):
         # GAP 15, panel endpoints (deployments.endpoints): a show or set job's end (a failed set: the warning alert
         # ``server.endpoints_failed``; a later set that ends done resolves it). Each session: ``remote.command_run``.
         ENDPOINTS_FINISHED = "server.endpoints_finished"
+        # a change of a site's contact or payment values ended (deployments.site_changes): the alert
+        # ``server.site_settings_unsure`` when the site may be down or the end is not known; the next good end closes it
+        SITE_SETTINGS_FINISHED = "server.site_settings_finished"
 
     class Actor(models.TextChoices):
         HOST = "host"  # the Owner's host command (ssh_key)

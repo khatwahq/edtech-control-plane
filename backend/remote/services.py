@@ -76,6 +76,7 @@ from .actions import BootstrapMode, RemoteAction
 
 __all__ = [
     "bootstrap",
+    "client_config_change",
     "client_config_show",
     "deploy",
     "dry_run",
@@ -123,6 +124,8 @@ TIMEOUTS = {
     RemoteAction.SET_STAGE_LIVE: 4 * 60,  # the server asks its own dry run first
     RemoteAction.SET_STAGE_CHECK: 60,
     RemoteAction.CLIENT_CONFIG_SHOW: 90,  # the running app reads its own file: a container command
+    # waits for the lock, restarts the backend and waits for it; when it is not healthy, the same once more to go back
+    RemoteAction.CLIENT_CONFIG_CHANGE: 15 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -975,28 +978,43 @@ def set_stage_check(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcom
 # --- the contact details and payment numbers of a client's site (deployments.site_settings) ----------------------
 
 
-def client_config_show(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
-    """``ssh edtech-ops@<server> client-config show`` with ONE line on stdin (``actions.client_config_show_stdin``): the
-    values the site has, as its result line; nothing changes. ``job_id`` names the panel's record of the read (checked
-    to be this server's) and is the request id."""
-    action = RemoteAction.CLIENT_CONFIG_SHOW
+def _client_config(server_id, job_id, *, change: bool) -> transport.Outcome:
+    action = RemoteAction.CLIENT_CONFIG_CHANGE if change else RemoteAction.CLIENT_CONFIG_SHOW
     try:
         _require_ssh_worker()
         # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
-        row = SiteSettingsJob.objects.filter(pk=job_id, server_id=server_id, action=SiteSettingsJob.Action.SHOW).first()
-        if row is None:
+        row = SiteSettingsJob.objects.filter(pk=job_id, server_id=server_id).first()
+        if row is None or (change and not row.sent):  # a change whose whole request was not written down is no job
             raise RemoteRefused("job_not_found")
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
         try:
-            stdin = actions.client_config_show_stdin(str(row.pk), target.slug)
+            if change:
+                stdin = actions.client_config_change_stdin(str(row.pk), target.slug, row.expect_sha256, row.request)
+            else:
+                stdin = actions.client_config_show_stdin(str(row.pk), target.slug)
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
         result = _connect_and_run(
-            target, action=action, username=actions.EDTECH_OPS_USER, command=actions.client_config_show_command(),
-            stdin=stdin, max_line=actions.CLIENT_CONFIG_LINE_MAX,
+            target, action=action, username=actions.EDTECH_OPS_USER,
+            command=actions.client_config_command(change=change), stdin=stdin,
+            max_line=actions.CLIENT_CONFIG_LINE_MAX,
         )  # fmt: skip
     except RemoteRefused as exc:
         _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
         raise
     _record_command(server_id, action, "", result=result)
     return result
+
+
+def client_config_show(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> client-config show`` with ONE line on stdin (``actions.client_config_show_stdin``): the
+    values the site has, as its result line; nothing changes. ``job_id`` names the panel's record of the read, or of the
+    change that reads first (checked to be this server's), and is the request id."""
+    return _client_config(server_id, job_id, change=False)
+
+
+def client_config_change(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> client-config set``: the whole of both blocks as the job holds them
+    (``deployments.site_changes.prepare``), and the digest of the file they were made from. The site's backend restarts.
+    Refused (``job_not_found``) for a job that was not prepared."""
+    return _client_config(server_id, job_id, change=True)

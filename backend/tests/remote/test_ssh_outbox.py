@@ -21,7 +21,7 @@ from fleet import services as fleet
 from fleet.models import Server, ServerCredential, SshEvent
 from notifications import services as alerts
 from notifications.models import Alert, Notification
-from remote import endpoint_jobs, prepare_jobs, transport
+from remote import endpoint_jobs, prepare_jobs, site_settings_jobs, transport
 from remote import services as remote
 from remote.actions import BootstrapMode
 from tests.fleet.conftest import make_server, sign_in
@@ -87,6 +87,9 @@ def test_every_ssh_worker_path_runs_without_data_kek_and_records_nothing_itself(
                                          '"monthly_url":null,"retagged":0,"untagged":0,"agent":"not_run",'
                                          '"backup":null,"exit_code":2}'], False, 5)  # fmt: skip
     endpoint_jobs.update(str(job.pk))
+    # a change of a site's payment values, on a server whose scripts do not know the command
+    fake.outcome = transport.Outcome(126, [], False, 5)
+    site_settings_jobs.change(str(_site_change_queued(owner, server).pk))
     fake.raises = transport.HostKeyRefused(OTHER_PIN)
     _refused(lambda: remote.dry_run(server.pk, release.pk), "host_key_mismatch")
 
@@ -119,6 +122,15 @@ def _endpoints_queued(owner, server, settings):
     return EndpointsJob.objects.create(  # guard: unscoped-ok: test
         server=server, client=server.client, action="set", requested_by=owner,
         registry_host=settings.PANEL_REGISTRY_HOST, hooks_base_url=settings.PANEL_HOOKS_BASE_URL,
+    )  # fmt: skip
+
+
+def _site_change_queued(owner, server):
+    from deployments.models import SiteSettingsJob
+
+    return SiteSettingsJob.objects.create(  # guard: unscoped-ok: test
+        server=server, client=server.client, action="set", requested_by=owner, fields=["payment.wallet"],
+        changes={"contact": {}, "payment": {"wallet": "1"}}, seen={"contact": {}, "payment": {}},
     )  # fmt: skip
 
 

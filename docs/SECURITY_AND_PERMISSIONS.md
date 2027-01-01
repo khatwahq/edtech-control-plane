@@ -462,6 +462,18 @@ for `clients.payment_edit`; `POST .../refresh/` reads again and needs `clients.c
 up. The values stand in the database and in the API's answer only: never in a log line, an audit entry, an alert or a
 task argument. The request is the audit event `client.site_settings_read`, with the server ids.
 
+**Changing them** (`deployments.site_changes`, `POST /api/clients/<id>/site-settings/`) uses `client-config set`; the
+site's backend restarts. Each block needs its own permission, every request a fresh step-up (`clients.site_settings`),
+and a new InstaPay or wallet value is typed twice. The ssh-worker checks everything again, reads the server, and stops
+with the site untouched when a changed value is no longer what the person saw, or when students are in a timed exam and
+the person did not accept that. What was not changed goes back exactly as it was read. A server with a cut-off change is
+asked alone, with both permissions, and every value must still be the one on the screen. No clear answer is `unclear`:
+never taken for done or for not done; the panel reads the server again and that decides. Every Owner is emailed when a
+payment value changed, and at once when that is not known. Audit events (`client.site_settings_change_requested`,
+`server.site_settings_finished`) and mails hold field names and the last three characters of an InstaPay or wallet value;
+the values stand in the job only until it is settled. The alert `server.site_settings_unsure` is critical when the
+server could not go back to the old values. No second person is asked.
+
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
 deployment, and `uat → live` is the **only writer of `live`**. Nothing sets it back from `live`: a first deploy on a replacement

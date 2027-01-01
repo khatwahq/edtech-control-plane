@@ -78,8 +78,14 @@ SET_STAGE_CHECK = "set-stage check"
 SET_STAGE_FORM = re.compile(r"set-stage (live|check)")  # the second check: exactly a literal, nothing after it
 
 CLIENT_CONFIG_SHOW = "client-config show"
-CLIENT_CONFIG_FORM = re.compile(r"client-config show")  # the second check: exactly the literal, nothing after it
+CLIENT_CONFIG_SET = "client-config set"
+CLIENT_CONFIG_FORM = re.compile(r"client-config (show|set)")  # the second check: exactly a literal, nothing after it
 CLIENT_CONFIG_SHOW_MAX = 256  # bytes: the platform's limit for the request line of ``show``
+CLIENT_CONFIG_SET_MAX = 8192  # and of ``set``
+CLIENT_CONFIG_KEYS = (  # in the order of the platform's form
+    ("payment", ("instapay", "wallet", "instructions")),
+    ("contact", ("phone", "whatsapp", "email", "address", "address_en")),
+)
 # The answer is ONE ASCII line (``\uXXXX``) with every value: up to about 25,000 characters of Arabic text.
 CLIENT_CONFIG_LINE_MAX = 64 * 1024
 
@@ -111,6 +117,7 @@ class RemoteAction(models.TextChoices):
     SET_STAGE_LIVE = "set_stage_live"  # go-live: the server is marked Live, after every server's purge
     SET_STAGE_CHECK = "set_stage_check"  # before any purge: can this server be marked Live; changes nothing
     CLIENT_CONFIG_SHOW = "client_config_show"  # the site's contact and payment values, read only
+    CLIENT_CONFIG_CHANGE = "client_config_change"  # the same values changed; the site's backend restarts
 
 
 class BootstrapMode(models.TextChoices):
@@ -627,8 +634,8 @@ def set_stage_stdin(request_id: str, client_slug: str) -> bytes:
     return line
 
 
-def client_config_show_command() -> str:
-    command = CLIENT_CONFIG_SHOW
+def client_config_command(*, change: bool = False) -> str:
+    command = CLIENT_CONFIG_SET if change else CLIENT_CONFIG_SHOW
     if not CLIENT_CONFIG_FORM.fullmatch(command):
         raise InvalidArgument("command")
     return command
@@ -640,4 +647,26 @@ def client_config_show_stdin(request_id: str, client_slug: str) -> bytes:
     line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
     if len(line) > CLIENT_CONFIG_SHOW_MAX:
         raise InvalidArgument("client config request")
+    return line
+
+
+def client_config_change_stdin(request_id: str, client_slug: str, expect_sha256: str, values: dict) -> bytes:
+    """The one stdin line of ``client-config set``: always the whole of both blocks, in UTF-8."""
+    if not isinstance(expect_sha256, str) or not PURGE_DEMO_SHA256.fullmatch(expect_sha256):
+        raise InvalidArgument("digest")
+    data = {"schema": "edtech-client-config/1", "request_id": request_id, "client": check_slug(client_slug),
+            "expect_sha256": expect_sha256}  # fmt: skip
+    for block, names in CLIENT_CONFIG_KEYS:
+        given = values.get(block) if isinstance(values, dict) else None
+        if not isinstance(given, dict) or set(given) != set(names):
+            raise InvalidArgument("client config values")
+        if any(value is not None and not isinstance(value, str) for value in given.values()):
+            raise InvalidArgument("client config values")
+        data[block] = {name: given[name] for name in names}
+    try:
+        line = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    except UnicodeEncodeError:  # half a character
+        raise InvalidArgument("client config values") from None
+    if len(line) > CLIENT_CONFIG_SET_MAX:
+        raise InvalidArgument("client config values")
     return line
