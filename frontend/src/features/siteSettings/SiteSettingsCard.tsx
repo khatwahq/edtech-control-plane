@@ -15,11 +15,9 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useGetSiteSettingsQuery, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
-import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, WHO_FINISHES, failedReadOf, hasArabicDigits, isWorking, takesEdits, valueOf, valuesOn } from "./siteSettingsRules";
+import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, WHO_FINISHES, failedReadOf, hasArabicDigits, isWorking, paceOf, takesEdits, valueOf, valuesOn } from "./siteSettingsRules";
 import { SiteSettingsSheet } from "./SiteSettingsSheet";
 import { namesOf, useWhen } from "./text";
-
-const POLL_MS = 5_000;
 
 function Fields({ title, fields, server }: { title: string; fields: SiteField[]; server: SiteServer }) {
   const fill = useFilledBoardText();
@@ -136,9 +134,9 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
   const [refused, setRefused] = useState<unknown>(null);
   const [sheet, setSheet] = useState<Open | null>(null);
   const data = settings.currentData;
-  // an unclear change is read again by the panel itself: the card follows until that read came
-  const follows = !settings.isError && (data?.servers.some((server) => isWorking(server.job) || (server.last_change?.state === "unclear" && server.job?.action !== "show")) ?? false);
-  useEffect(() => setPoll(follows ? POLL_MS : 0), [follows]);
+  // an unclear change is read again by the panel itself and settled there: the card follows, calmly
+  const pace = settings.isError || !data ? 0 : paceOf(data.servers, Date.now());
+  useEffect(() => setPoll(pace), [pace]);
 
   const title = fill("Contact and payment: what students see");
   if ((settings.error as { status?: number } | undefined)?.status === 404) return null;
@@ -148,7 +146,7 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
   const mayEdit = client.status !== "archived" && (data.can_edit.contact || data.can_edit.payment);
   const seesPayment = data.can_edit.payment || data.servers.some((server) => server.payment !== null);
   const reading = refreshing.isLoading || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
-  const changing = data.servers.some((server) => isWorking(server.job) && server.job?.action === "set");
+  const changing = data.servers.some((server) => isWorking(server.last_change));
   const mayFinish = client.status === "archived" ? null : data.can_edit.contact && data.can_edit.payment;
   const anyOpen = data.servers.some(takesEdits);
   async function readAgain() {

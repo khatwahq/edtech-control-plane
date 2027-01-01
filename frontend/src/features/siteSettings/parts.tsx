@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import type { SiteJob, SiteServer } from "./siteSettingsApi";
-import { FIELDS, SITE_TEXT, type SiteField, hintsOf, inOrder, isPastAlarm, isWorking, reasonOf, siteOf } from "./siteSettingsRules";
+import { FIELDS, SITE_TEXT, STOPPED_CHECKING, type SiteField, hintsOf, inOrder, isPastAlarm, isWorking, reasonOf, siteOf, stillChecks } from "./siteSettingsRules";
 import { useWhen } from "./text";
 
 /** A value as students see it, or in words what stands in its place: never an empty space, never a built-in value as if it were typed here. */
@@ -28,7 +28,7 @@ export function Hints({ field, value }: { field: SiteField; value: string | null
 
 const reasonText = (job: SiteJob, server: SiteServer, fill: FilledText) => {
   const reason = reasonOf(job);
-  const site = SITE_TEXT[siteOf(job, server)];
+  const site = job.state === "unclear" && !stillChecks(job, Date.now()) ? STOPPED_CHECKING : SITE_TEXT[siteOf(job, server)];
   const field = job.reason === "bad_value" ? FIELDS.find((item) => item.key === job.field) : undefined;
   return [field && `${fill(field.label)}:`, fill(reason.text), site && fill(site)].filter(Boolean).join(" ");
 };

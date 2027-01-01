@@ -58,7 +58,7 @@ describe("the second typing", () => {
   });
   it("marks nobody sees, brought by a paste, do not get into a value", () => {
     expect(clean("\u200f000\u202c 111\ufeff ")).toBe("000 111");
-    for (const mark of ["\u061c", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u202a", "\u202e", "\u2060", "\u2066", "\u2069", "\ufeff"]) expect(clean(`0${mark}1`), mark.charCodeAt(0).toString(16)).toBe("01");
+    for (const mark of ["\u061c", "\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u202a", "\u202e", "\u2060", "\u2066", "\u2069", "\ufeff", "\u00ad", "\u0000", "\ue000", "\u3164"]) expect(clean(`0${mark}1`), mark.charCodeAt(0).toString(16)).toBe("01");
   });
   it("the instructions keep the two joiners, which Arabic and emoji are written with; the server takes them there", () => {
     expect(clean("a\u200cb\u200dc\u200f", "payment.instructions")).toBe("a\u200cb\u200dc");
@@ -72,7 +72,7 @@ describe("the contract's rules", () => {
   ] as const)("%s takes %j", (key, value) => expect(problemOf(key, value)).toBeUndefined());
   it.each([
     ["contact.phone", "0000000"], ["contact.phone", "0".repeat(25)], ["contact.phone", "٠١٠٠٠٠٠٠"], ["contact.phone", "000-000-000"], ["contact.whatsapp", "0000000000"],
-    ["contact.whatsapp", "+"], ["contact.email", "a@example"], ["contact.address", "a <b>"], ["contact.address_en", "x".repeat(201)],
+    ["contact.whatsapp", "+"], ["contact.whatsapp", "+0 000 000 000"], ["contact.whatsapp", "+20 0"], ["contact.email", "é@example.test"], ["payment.wallet", "０１０"], ["contact.email", "a@example"], ["contact.address", "a <b>"], ["contact.address_en", "x".repeat(201)],
     ["payment.wallet", "x".repeat(201)], ["payment.instapay", "a\nb"], ["payment.instructions", "x".repeat(1001)],
   ] as const)("%s does not take %j", (key, value) => expect(problemOf(key, value)).toBeTruthy());
 });
@@ -131,7 +131,7 @@ describe("Arabic digits", () => {
 describe("what is said", () => {
   const job = { id: "j", action: "set" as const, state: "failed" as const, result: null, field: null, at: "2026-12-31T10:00:00Z" };
   it("only a failed way back sounds like the site may be down", () => {
-    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal", "something_new", null];
+    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "not_allowed", "write_failed", "internal", "something_new", null];
     expect(reasons.filter((reason) => reasonOf({ ...job, reason }).site === "down")).toEqual(["rollback_failed"]);
   });
   it("a failed way back speaks of the past after an hour, or once the server was read after it", () => {

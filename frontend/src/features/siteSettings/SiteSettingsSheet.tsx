@@ -86,7 +86,7 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
     : hintsOf(field, typed ?? base).length > 0 ? <Hints field={field} value={typed ?? base} />
     : typed === undefined && base === undefined ? fill("What stands there now is not known.")
     : builtIn ? fill("Not set here: the site shows what was built into it. It stays so if you leave this field.")
-    : typed === undefined && base === "" ? fill("Nothing is shown")
+    : typed === undefined && sameValue(field.key, base, "") ? fill("Nothing is shown")
     : field.help && fill(field.help);
   const props = {
     ...PRIVATE, value: typed ?? base ?? "", dir: field.mono || field.ltr ? "ltr" : "auto",
@@ -287,6 +287,10 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     if (reading || lines.length === 0 || problems.length > 0) return;
     toConfirm();
   }
+  async function readFirst() {
+    const result = await refresh(clientId);
+    setRefused((result.error as Partial<ApiError> | undefined) ?? null);
+  }
   async function confirm(event: FormEvent) {
     event.preventDefault();
     setPressed(true);
@@ -299,7 +303,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
       const error = result.error as Partial<ApiError>;
       setRefused(error);
       const names = Object.keys(fieldErrors(error));
-      if (error.code === "stale_version" || error.code === "unfinished_change" || error.code === "not_offered" || names.some((name) => !name.startsWith("confirm_payment."))) {
+      if (error.code === "stale_version" || error.code === "unfinished_change" || error.code === "not_offered" || error.code === "never_read" || names.some((name) => !name.startsWith("confirm_payment."))) {
         setPressed(false);
         if (!finishes) setStep("edit");
       }
@@ -315,8 +319,15 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   const refusedText = !refused ? null
     : only && code === "permission_denied" ? fill(WHO_FINISHES)
     : !finishes && Object.keys(fields).some((name) => name !== "servers") ? null
-    : fields.servers ? fill(REFUSED.stale_version!)
+    : fields.servers ? fill(REFUSED.servers!)
     : code && Object.hasOwn(REFUSED, code) ? fill(REFUSED[code]!, { server: refusedServer ?? fill("a server") }) : describeApiError(refused);
+
+  const refusal = (
+    <>
+      <FormError message={refusedText} />
+      {code === "never_read" && <Button type="button" variant="secondary" size="compact" className="self-start" disabled={reading} onClick={() => void readFirst()}>{fill(reading ? "Reading…" : "Read again")}</Button>}
+    </>
+  );
 
   const title = way === "edit" ? fill("Contact and payment: {client}", { client: clientName })
     : fill(finishes ? "Finish the change: {server}" : "Correct the change: {server}", { server: onlyName });
@@ -341,7 +352,8 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
       const only = data.servers.filter((entry) => entry.server !== server.server).map((entry) => entry.server);
       setLeft(only); // the others are done, or have their own Try again
       setSent(null);
-      setRefused(null);
+      const field = server.last_change?.reason === "bad_value" ? server.last_change.field : null;
+      setRefused(field ? { code: "bad_value", fields: { [field]: ["The server did not accept the value."] } } : null); // marked until it is typed in
       void refresh(clientId); // what stands there now, and who is inside an exam
       if (how === "edit" && !finishes) toEdit();
       else toConfirm(stampOf(data, [server]));
@@ -415,7 +427,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
           )}
         </SheetBody>
         <SheetFooter>
-          <FormError message={refusedText} />
+          {refusal}
           <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
             <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" />
             <div className="min-w-0">{fill("Asks for a fresh code from your authenticator app, and is recorded with your name.")}{finishes ? ` ${fill("Every Owner gets an email when a payment value was in that change, or when that is not known.")}` : lines.some((line) => line.field.key.startsWith("payment.")) && ` ${fill("Every Owner gets an email about a changed payment value.")}`}</div>
@@ -466,7 +478,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
         )}
       </SheetBody>
       <SheetFooter>
-        <FormError message={refusedText ?? (pressed && problems.length > 0 ? fill("Some fields need a look before you go on.") : pressed && lines.length === 0 ? fill(cut ? "Nothing was changed. To bring these values into force as they are, close this and choose Finish the change." : "Nothing was changed.") : null)} />
+        {refusedText ? refusal : <FormError message={pressed && problems.length > 0 ? fill("Some fields need a look before you go on.") : pressed && lines.length === 0 ? fill(cut ? "Nothing was changed. To bring these values into force as they are, close this and choose Finish the change." : "Nothing was changed.") : null} />}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" size="large" onClick={close}>{fill("Cancel")}</Button>
           <Button type="submit" size="large" disabled={reading || targets.length === 0}>{fill("Continue · control")}</Button>

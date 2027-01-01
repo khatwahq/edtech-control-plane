@@ -10,7 +10,7 @@ export interface SiteContact { phone: string | null; whatsapp: string | null; em
 export interface SitePayment { instapay: string | null; wallet: string | null; instructions: string | null }
 
 export type SiteJobReason = "changed_meanwhile" | "open_timed_exams" | "bad_value" | "unfinished_change" | "config" | "not_offered" | "deploy_running" | "unfinished_deploy"
-  | "not_healthy_before" | "unreachable" | "rolled_back" | "rollback_failed" | "no_answer" | "not_applied" | "internal";
+  | "not_healthy_before" | "unreachable" | "rolled_back" | "rollback_failed" | "no_answer" | "not_applied" | "not_allowed" | "write_failed" | "internal";
 
 export interface SiteJob {
   id: string;
@@ -39,7 +39,7 @@ export interface SiteServer {
   read_at: string | null;
   /** In it, null is "not set here: the site shows what was built into it", and "" is "nothing is shown". */
   contact: SiteContact | null;
-  /** null also when the person may not see it (`can_edit.payment` is false then). */
+  /** In it, null and "" are the same: nothing is shown. Only text and "" are ever sent. null also when the person may not see it (`can_edit.payment` is false then). */
   payment: SitePayment | null;
   /** Students inside a timed exam at the last read; null: the server could not say. */
   open_timed_exams: number | null;

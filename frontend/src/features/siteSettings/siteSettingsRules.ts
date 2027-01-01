@@ -46,11 +46,10 @@ export function valueOf(server: SiteServer, key: FieldKey): string | null | unde
 const plain = (key: FieldKey, value: string | null | undefined) => (blockOf(key) === "payment" && value === null ? "" : value);
 export const sameValue = (key: FieldKey, a: string | null | undefined, b: string | null | undefined) => plain(key, a) === plain(key, b);
 
-/** Marks that a paste may bring along and nobody can see (writing direction, zero width, byte order): the server refuses them. */
-const HIDDEN = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
-/** The zero-width joiners: part of how Arabic and emoji are written, so the instructions may hold them. */
-const JOINERS = /[\u200c\u200d]/g;
-const withoutMarks = (value: string, key?: FieldKey) => (key === "payment.instructions" ? value : value.replace(JOINERS, "")).replace(HIDDEN, "");
+/** What a paste may bring along and nobody can see (writing direction, zero width, byte order, blank letters): the API takes the same out (`clean` in site_changes.py). */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\u034f\u115f\u1160\u3164\uffa0]/gu;
+/** A line break stays and is judged by the field's rule. The two joiners are part of how Arabic and emoji are written: the instructions may hold them. */
+const withoutMarks = (value: string, key?: FieldKey) => value.replace(HIDDEN, (mark) => ((key === "payment.instructions" ? "\n\r\u200c\u200d" : "\n\r").includes(mark) ? mark : ""));
 export const clean = (value: string, key?: FieldKey) => withoutMarks(value, key).replace(/\r\n?/g, "\n").trim();
 
 /** ٠-٩ and ۰-۹ as 0-9, one for one; everything else stays as typed. */
@@ -69,9 +68,9 @@ export function problemOf(key: FieldKey, raw: string): string | undefined {
       if (!/^\+?[0-9 ]+$/.test(value)) return "Digits 0 to 9 and spaces only, with + at the start if there is one.";
       return length < 8 || length > 24 ? "8 to 24 characters." : undefined;
     case "contact.whatsapp":
-      return /^\+[0-9 ]*[0-9][0-9 ]*$/.test(value) ? undefined : "Start with + and the country code, then digits 0 to 9 and spaces only.";
+      return /^\+[1-9][0-9 ]{6,21}[0-9]$/.test(value) ? undefined : "Start with + and the country code, then digits 0 to 9 and spaces only.";
     case "contact.email":
-      return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value) ? undefined : "A full address, such as name@example.com.";
+      return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(value) ? undefined : "A full address, such as name@example.com.";
     case "contact.address":
     case "contact.address_en":
       if (/[<>\n]/.test(value)) return "One line, without < or >.";
@@ -80,6 +79,7 @@ export function problemOf(key: FieldKey, raw: string): string | undefined {
       return length > 1000 ? "Up to 1000 characters." : undefined;
     default:
       if (value.includes("\n")) return "One line only.";
+      if (/\p{Nd}/u.test(latinDigits(value).replace(/[0-9]/g, ""))) return "Use the digits 0 to 9.";
       return length > 200 ? "Up to 200 characters." : undefined;
   }
 }
@@ -181,21 +181,23 @@ const REASONS: Record<string, ReasonText> = {
   unfinished_change: { site: "untouched", again: null, text: "An earlier change on this server was cut off, so this one stopped. Finish that one or correct it, on this server's own line." },
   config: { site: "unchanged", again: null, text: "The settings file on the server is broken, or its site does not answer. Somebody has to look at the server." },
   not_offered: { site: "unchanged", again: null, text: "This server runs an older release or older scripts. It needs a newer release, and its scripts refreshed once after it." },
-  deploy_running: { site: "unchanged", again: "confirm", text: "A deployment is running on this server. Wait until it ends." },
+  deploy_running: { site: "unchanged", again: "confirm", text: "A deployment or another change is at work on this server. Wait until it ends." },
   unfinished_deploy: { site: "unchanged", again: null, text: "The last deployment on this server did not finish. It has to be settled first." },
   not_healthy_before: { site: "unchanged", again: "confirm", text: "The site was not healthy before the change, so nothing was touched." },
   unreachable: { site: "unchanged", again: "confirm", text: "No connection to the server. Nothing was sent." },
   rolled_back: { site: "old", again: "confirm", text: "The site did not start with the new values." },
   rollback_failed: { site: "down", again: null, text: "The site did not start with the new values, and the old ones did not come back either. The site may be down." },
-  no_answer: { site: "unknown", again: null, text: "The connection broke during the change, so it is not known whether it is there. The panel reads the server again by itself." },
-  not_applied: { site: "unchanged", again: "confirm", text: "The connection broke during the change. The server was read again since, and the change is not there." },
+  no_answer: { site: "unknown", again: null, text: "No clear answer came back, so it is not known whether the change is there." },
+  not_applied: { site: "unchanged", again: "confirm", text: "No clear answer came back at first. The server was read again since, and the change is not there." },
+  not_allowed: { site: "unchanged", again: null, text: "The right to change this was taken away before the change ran. Nothing was sent." },
+  write_failed: { site: "unchanged", again: "confirm", text: "The server could not write its settings file, perhaps because its disk is full." },
 };
 export const SITE_TEXT: Record<ReasonText["site"], string | null> = {
   unchanged: "This server keeps its old values.",
   untouched: "This change did not touch the server.",
   old: "The old values are back on the site.",
   down: "Call whoever looks after the servers now, and open the site to check it.",
-  unknown: null,
+  unknown: "The panel keeps checking by itself for some hours.",
   read: null,
 };
 /** Why a read failed. It changed nothing, so nothing is said about the site. The server's `state` is the same for all of these. */
@@ -228,6 +230,12 @@ export const siteOf = (job: SiteJob, server: SiteServer) => {
 export const WHO_FINISHES = "Only a person who may change both the contact details and the payment numbers can finish it or correct it.";
 
 const HOUR = 3_600_000;
+/** The panel reads the server of an unclear change again at once, then every ten minutes for six hours (READ_AGAIN_FOR in site_changes.py). */
+export const stillChecks = (change: SiteJob | null, now: number) => change?.state === "unclear" && now - Date.parse(change.at) < 6 * HOUR;
+export const STOPPED_CHECKING = "The panel does not check by itself any more. Read the server again.";
+/** How often the page asks: while a job works often, while an unclear change waits for the panel's next read calmly, otherwise never. */
+export const paceOf = (servers: SiteServer[], now: number) =>
+  servers.some((server) => isWorking(server.job) || isWorking(server.last_change)) ? 5_000 : servers.some((server) => stillChecks(server.last_change, now)) ? 60_000 : 0;
 /**
  * Whether a failed way back speaks of the past: it is over an hour old, or the server was read after it. Nobody knows then
  * whether the site is still down: a read alone does not prove that it is up. (A server's own change may also move
@@ -238,6 +246,8 @@ export const isPastAlarm = (change: SiteJob, server: SiteServer, now: number) =>
 
 /** The refusals of this API that need words of their own; the others have the panel's. */
 export const REFUSED: Record<string, string> = {
+  servers: "One of these servers is no longer this client's. Nothing was sent. The list is a new one now: look, then go on.",
+  never_read: "{server} was never read, so nothing was sent. Read it first: what you typed stays here.",
   nothing_changed: "Nothing was changed.",
   permission_denied: "You may not change this.",
   stale_version: "The values or the servers changed meanwhile. The new ones are shown now: look, then go on.",

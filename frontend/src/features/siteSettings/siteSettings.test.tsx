@@ -1,5 +1,6 @@
 import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { setupListeners } from "@reduxjs/toolkit/query/react";
 
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { BOARD_AR } from "@/i18n/designBoards";
@@ -137,7 +138,7 @@ describe("the card", () => {
     [{ state: "failed", result: null, reason: "rolled_back" }, "Not changed", /^The site did not start with the new values\. The old values are back/],
     [{ state: "failed", result: null, reason: "not_applied" }, "Not changed", /the change is not there\. This server keeps its old values\.$/],
     [{ state: "failed", result: null, reason: "bad_value", field: "payment.wallet" }, "Not changed", /^Mobile wallet: The server did not accept the value\./],
-    [{ state: "unclear", result: null, reason: "no_answer" }, "Not clear", /it is not known whether it is there/],
+    [{ state: "unclear", result: null, reason: "no_answer" }, "Not clear", /it is not known whether the change is there/],
   ] as const)("a last change %j is still said after a later read", async (over, badge, words) => {
     open(world(settings([server("1", { job: READ, last_change: job(over) })])));
     const box = await card();
@@ -213,7 +214,7 @@ describe("the sheet", () => {
     const paste = async (label: string, text: string) => { const field = sheet.getByLabelText(label); await user.clear(field); await user.click(field); await user.paste(text); return field; };
     expect(await paste("Mobile wallet", "\u202a\u061c\u200f٠١٠ 0000\u200b 0002\u202c\ufeff")).toHaveValue("010 0000 0002");
     expect(sheet.getByText("Arabic digits were turned into 0-9.")).toBeVisible();
-    expect(await paste("WhatsApp", "\u2066+00 000\u200d 000 0001\u2069")).toHaveValue("+00 000 000 0001");
+    expect(await paste("WhatsApp", "\u2066+999 000\u200d 000 0001\u2069")).toHaveValue("+999 000 000 0001");
     expect(sheet.getAllByText("Hidden marks that came with the text were taken out.")).toHaveLength(2);
     expect(await paste("Email", "\u200enew@example.test\u200c")).toHaveValue("new@example.test");
     expect(await paste("Phone", "\u200e0000 0001\u2060")).toHaveValue("0000 0001");
@@ -227,7 +228,7 @@ describe("the sheet", () => {
     expect(again).toHaveValue("010 0000 0002");
     await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
     await waitFor(() => expect(it_.state.sent[0]).toMatchObject({
-      contact: { phone: "0000 0001", whatsapp: "+00 000 000 0001", email: "new@example.test" }, payment: { wallet: "010 0000 0002", instapay: NEW_PAY }, confirm_payment: { wallet: "010 0000 0002", instapay: NEW_PAY },
+      contact: { phone: "0000 0001", whatsapp: "+999 000 000 0001", email: "new@example.test" }, payment: { wallet: "010 0000 0002", instapay: NEW_PAY }, confirm_payment: { wallet: "010 0000 0002", instapay: NEW_PAY },
     }));
   });
 
@@ -575,7 +576,7 @@ describe.each(BOTH)("a change that was cut off (%s)", (language) => {
     const sheet = await dialog("Finish the change: {server}");
     const press = async () => { const send = await sheet.findByRole("button", { name: say("Finish the change") }); await ready(send); await user.click(send); };
     await press();
-    expect(await sheet.findByText(`${say("A deployment is running on this server. Wait until it ends.")} ${say("This change did not touch the server.")}`)).toBeVisible();
+    expect(await sheet.findByText(`${say("A deployment or another change is at work on this server. Wait until it ends.")} ${say("This change did not touch the server.")}`)).toBeVisible();
     await user.click(sheet.getByRole("button", { name: `${say("Try again")}: sample-1` }));
     expect(sheet.getByText(WALLET)).toBeVisible();
     await press();
@@ -834,6 +835,160 @@ describe.each(BOTH)("the read half as the API has it (%s)", (language) => {
   });
 });
 
+describe.each(BOTH)("the write half as the API has it (%s)", (language) => {
+  const { say, is, has } = speaks(language);
+  const me: Me = { ...EDITOR, language };
+  const named = () => card(say("Contact and payment: what students see"));
+  const openForm = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click((await named()).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    await waitFor(() => expect(sheet.getByRole("button", { name: say("Continue · control") })).toBeEnabled());
+    return sheet;
+  };
+  const sendEmail = async (user: ReturnType<typeof userEvent.setup>, sheet: Awaited<ReturnType<typeof openForm>>) => {
+    await retype(user, sheet.getByLabelText(say("Email")), "new@example.test");
+    await user.click(sheet.getByRole("button", { name: say("Continue · control") }));
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+  };
+
+  it("409 never_read: names the server, offers to read it, and what was typed stays", async () => {
+    const user = userEvent.setup();
+    const it_: ReturnType<typeof world> = world(settings([server("1")]), {
+      onSend: () => { it_.state.now = settings([server("1", { ...NO_VALUES, state: "never_read" })]); return apiError(409, "never_read", { server: "1" }); },
+    });
+    const { fetch } = open(it_, me);
+    const sheet = await openForm(user);
+    await sendEmail(user, sheet);
+    expect(await sheet.findByText(has("{server} was never read, so nothing was sent. Read it first: what you typed stays here.", { server: "sample-1" }))).toBeVisible();
+    it_.state.now = settings([server("1")]);
+    const before = requestsOf(fetch).filter((line) => line.endsWith("/refresh/")).length;
+    await user.click(sheet.getByRole("button", { name: say("Read again") }));
+    await waitFor(() => expect(requestsOf(fetch).filter((line) => line.endsWith("/refresh/"))).toHaveLength(before + 1));
+    expect(await sheet.findByLabelText(say("Email"))).toHaveValue("new@example.test");
+    expect(sheet.queryByText(has("{server} was never read, so nothing was sent. Read it first: what you typed stays here.", { server: "sample-1" }))).toBeNull();
+  });
+
+  it("400 servers: one is no longer this client's; the list is read again and what was typed stays", async () => {
+    const user = userEvent.setup();
+    const it_: ReturnType<typeof world> = world(settings([server("1"), server("2")]), {
+      onSend: () => { it_.state.now = settings([server("1")], { version: 3 }); return apiError(400, "invalid_input", { fields: { servers: ["Choose servers of this client."] } }); },
+    });
+    open(it_, me);
+    const sheet = await openForm(user);
+    await sendEmail(user, sheet);
+    expect(await sheet.findByText(has("One of these servers is no longer this client's. Nothing was sent. The list is a new one now: look, then go on."))).toBeVisible();
+    await waitFor(() => expect(sheet.queryByText("sample-2")).toBeNull());
+    expect(sheet.getByLabelText(say("Email"))).toHaveValue("new@example.test");
+  });
+
+  it.each([
+    ["not_allowed", "The right to change this was taken away before the change ran. Nothing was sent.", false],
+    ["write_failed", "The server could not write its settings file, perhaps because its disk is full.", true],
+    ["deploy_running", "A deployment or another change is at work on this server. Wait until it ends.", true],
+  ] as const)("the reason %s of a change has its words, and the site is unchanged", async (reason, words, again) => {
+    const user = userEvent.setup();
+    open(world(settings([server("1")]), { onSend: () => settings([server("1", { job: job({ state: "failed", result: null, reason }) })]) }), me);
+    const sheet = await openForm(user);
+    await sendEmail(user, sheet);
+    expect(await sheet.findByText(`${say(words)} ${say("This server keeps its old values.")}`)).toBeVisible();
+    expect(sheet.queryByRole("button", { name: `${say("Try again")}: sample-1` }) !== null).toBe(again);
+  });
+
+  it("bad_value: after Try again the field that the server named is marked, until it is typed in", async () => {
+    const user = userEvent.setup();
+    open(world(settings([server("1")]), { onSend: () => settings([server("1", { job: job({ state: "failed", result: null, reason: "bad_value", field: "payment.wallet" }) })]) }), me);
+    const sheet = await openForm(user);
+    await retype(user, sheet.getByLabelText(say("Mobile wallet")), "000 000 0002");
+    await user.click(sheet.getByRole("button", { name: say("Continue · control") }));
+    await user.type(sheet.getByLabelText(is("Type it again: {field}", { field: say("Mobile wallet") })), "000 000 0002");
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    await user.click(await sheet.findByRole("button", { name: `${say("Try again")}: sample-1` }));
+    const wallet = await sheet.findByLabelText(say("Mobile wallet"));
+    expect(wallet).toBeInvalid();
+    expect(wallet).toHaveValue("000 000 0002");
+    expect(sheet.getByText(say("The server did not accept the value."))).toBeVisible();
+    expect(sheet.getByLabelText(say("InstaPay"))).not.toBeInvalid();
+    await user.type(wallet, "3");
+    expect(wallet).not.toBeInvalid();
+  });
+
+  it("a cleared payment value is sent as \"\", reads back as null, and that is no difference and no second change", async () => {
+    const user = userEvent.setup();
+    const cleared = { instapay: OLD_PAY, wallet: null, instructions: null };
+    const it_ = world(settings([server("1"), server("2", { payment: { ...cleared, wallet: "" } })]), {
+      onSend: () => settings([server("1", { payment: cleared, job: job() }), server("2", { payment: { ...cleared, wallet: "" } })], { version: 5 }),
+    });
+    open(it_, me);
+    const sheet = await openForm(user);
+    await user.clear(sheet.getByLabelText(say("Mobile wallet")));
+    await user.click(sheet.getByRole("button", { name: say("Continue · control") }));
+    await user.click(sheet.getByRole("checkbox", { name: say("Yes, students will see no wallet number.") }));
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    await waitFor(() => expect(it_.state.sent[0]).toMatchObject({ payment: { wallet: "" }, confirm_payment: { wallet: "" } }));
+    expect(await sheet.findByText(say("Confirmed by the server"))).toBeVisible();
+    await user.click(sheet.getAllByRole("button", { name: say("Close") }).at(-1)!);
+    const box = await named();
+    expect(box.queryByRole("note")).toBeNull();
+    await user.click(box.getByRole("button", { name: say("Edit") }));
+    const second = within(await screen.findByRole("dialog"));
+    const next = second.getByRole("button", { name: say("Continue · control") });
+    await waitFor(() => expect(next).toBeEnabled());
+    const wallet = second.getByLabelText(say("Mobile wallet"));
+    expect(wallet).toHaveValue("");
+    await user.type(wallet, "0");
+    await user.clear(wallet);
+    await user.click(next);
+    expect(second.getByText(say("Nothing was changed."))).toBeVisible();
+    expect(it_.state.sent).toHaveLength(1);
+  });
+
+  it("an unclear change says that the panel keeps checking; after its six hours it says that it stopped", async () => {
+    const unclear = (minutes: number) => job({ state: "unclear", result: null, reason: "no_answer", at: new Date(Date.now() - minutes * 60_000).toISOString() });
+    open(world(settings([server("1", { job: unclear(5) }), server("2", { job: unclear(400) })])), me);
+    const box = await named();
+    const line = (name: string) => within(box.getByRole("region", { name }));
+    const WORDS = "No clear answer came back, so it is not known whether the change is there.";
+    expect(line("sample-1").getByText(`${say(WORDS)} ${say("The panel keeps checking by itself for some hours.")}`)).toBeVisible();
+    expect(line("sample-2").getByText(`${say(WORDS)} ${say("The panel does not check by itself any more. Read the server again.")}`)).toBeVisible();
+  });
+});
+
+describe("following an unclear change", () => {
+  const unclear = () => job({ state: "unclear", result: null, reason: "no_answer", at: new Date().toISOString() });
+  const READ_DONE = () => job({ id: "r1", action: "show", result: null, at: new Date().toISOString() });
+  it("asks at a calm pace, only with the page visible, and stops once it is settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const visible = vi.spyOn(document, "visibilityState", "get");
+    try {
+      const it_ = world(settings([server("1", { job: READ_DONE(), last_change: unclear() })]));
+      const { fetch, store } = open(it_);
+      onTestFinished(setupListeners(store.dispatch)); // as App does
+      const gets = () => requestsOf(fetch).filter((line) => line === "GET /api/clients/c1/site-settings/").length;
+      await card();
+      const first = gets();
+      await act(() => vi.advanceTimersByTimeAsync(40_000));
+      expect(gets()).toBe(first);
+      await act(() => vi.advanceTimersByTimeAsync(25_000));
+      expect(gets()).toBe(first + 1);
+      visible.mockReturnValue("hidden");
+      act(() => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      expect(gets()).toBe(first + 1);
+      visible.mockReturnValue("visible");
+      act(() => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
+      it_.state.now = settings([server("1", { job: READ_DONE(), last_change: job({ at: new Date().toISOString() }) })]);
+      await act(() => vi.advanceTimersByTimeAsync(65_000));
+      expect(screen.queryByText("Not clear")).toBeNull();
+      const settled = gets();
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      expect(gets()).toBe(settled);
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("in Arabic", () => {
   it("no Latin word is left in it, and no و stands against a Latin word, a digit or a name", () => {
     const words = Object.values(SITE_AR);
@@ -847,7 +1002,7 @@ describe("in Arabic", () => {
       .filter((text) => /^[A-Z{a].*[a-z]/.test(text) && !/^(ar|a|address|again|live|edit|confirm)$/.test(text));
     expect(called.length).toBeGreaterThan(60);
     const base = { id: "j", action: "set", state: "failed", result: null, field: null, at: "" } as const;
-    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal"]
+    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "not_allowed", "write_failed", "internal"]
       .flatMap((reason) => [reasonOf({ ...base, reason }).text, reasonOf({ ...base, action: "show", reason }).text]);
     const fields = FIELDS.flatMap((field) => [field.label, field.help, field.emptying]);
     const all = [...called, ...reasons, ...fields, DIGITS_HINT, ...["payment.wallet", "payment.instructions"].flatMap((key) => hintsOf(FIELDS.find((field) => field.key === key)!, "0 0")), ...Object.values(SITE_TEXT), ...Object.values(REFUSED)].filter((text): text is string => Boolean(text));
