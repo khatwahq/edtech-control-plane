@@ -2,8 +2,7 @@ import { ArrowUpDown } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { PeriodSegments } from "@/components/ui/period-filter";
-import { ExportBoardIcon } from "@/components/layout/boardIcons";
-import { Button } from "@/components/ui/button";
+import { ExportButton } from "@/features/exports/ExportButton";
 import { useT } from "@/i18n";
 import { cairoToday, formatMonthIn, formatMonthLongIn, formatMonthNameIn } from "@/lib/datetime";
 import type { PeriodParams } from "@/lib/period";
@@ -11,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 import { TrendingUp, TriangleAlert } from "lucide-react";
 
-import { Amount, FinanceHeader, Mono, Soon } from "./bits";
+import { Amount, FinanceHeader, Mono } from "./bits";
 import { HOME } from "./expenseMath";
 import { SERVICES, type ProfitFigures, useGetProfitAndLossQuery } from "./expensesApi";
 import { Bar, EmptyBlock, ErrorBanner, LoadingLine } from "./states";
@@ -151,7 +150,7 @@ export function ProfitLossPage() {
   return (
     <div className="flex flex-col gap-6 [line-height:normal]">
       <FinanceHeader current="profit" crumbs={[{ label: tx("Profit and loss") }]} title={tx("Profit and loss")}
-        actions={<Soon><Button variant="secondary" disabled><ExportBoardIcon aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{tx("Export")}</Button></Soon>} />
+        actions={<ExportButton dataset="profit_and_loss" filters={{ ...applied }} />} />
       <div className="flex flex-wrap items-center gap-3">
         <PeriodSegments value={choice} custom={custom} options={CHOICES.map((value) => ({ value, label: tx(LABEL[value]) }))}
           onSelect={select} onCustom={(from, to) => { setCustom({ from, to }); setChoice("custom"); const params = paramsOf("custom", { from, to }); if (params) setApplied(params); }}/>

@@ -954,7 +954,7 @@ The pages only shape what a person sees; every rule is the server's, checked on 
 | sends, with a confirmation or an assignment, the version on screen when the person decided | refuses it with 409 if the record changed meanwhile |
 | (PR 2d) shows the release picker for a pin only with `clients.manage` and a release reader, lists only releases that are neither withdrawn nor alerted, and shows an existing pin read-only otherwise | refuses a pin without `clients.manage` (403), answers 404 to a pin set without a release reader, and refuses a bad release (400) whatever the picker listed |
 | (PR 2d) reads client names from `/api/clients/choices/` and `client_name`, never the full client list, on the server pages | gives server readers five client fields and the name on a server, nothing more |
-| offers no export control yet (a guard test fails on export code) | exports only through `POST /api/exports/` (decision 56, §6.2zh) |
+| offers the server's own file only, where a role may export (the Finance pages; a guard test fails on any other export code) | exports only through `POST /api/exports/` (decision 56, §6.2zh) |
 
 The step-up proof lives on the server only. The authenticator code typed in the step-up dialog goes to
 `/api/auth/step-up/` in the request body and nowhere else: not into the URL, browser storage or the API cache's state.
@@ -2013,7 +2013,7 @@ Excel sheet runs from right to left. Without one it keeps the API's column names
   throttle): dataset, format, filters as codes and ids (of `paid_from` only that it was given; of `leads` and
   `crm_activity` only the names of the filters given, `filter_names`, because a search may be a person's name), row count, sha256. No value from a row and none of the
   caller's own text.
-- **Guards**: the frontend still may not export (decision 22's scan); in the backend only `exports` writes a CSV, and
+- **Guards**: the frontend may only hand over the server's file (`lib/exportFile.ts`; decision 22's scan refuses anything else); in the backend only `exports` writes a CSV, and
   only it and two named downloads (the sealed env copy, the brand zip) answer with a file.
 
 ### 6.2zj The clients list's summary and counts (`clientlist/`; read only)
