@@ -1071,6 +1071,96 @@ describe.each(BOTH)("a text of several lines in a field of one (%s)", (language)
   });
 });
 
+describe.each(BOTH)("no answer came back to the press (%s)", (language) => {
+  const { say, has } = speaks(language);
+  const LOST = "No answer came back, so it is not known whether the change was sent. The card shows it if it was.";
+  const TAKEN = job({ id: "j9", state: "running", result: null });
+  const LOSSES: [string, () => Response][] = [["a 502 without a body", () => new Response("", { status: 502 })], ["no connection", () => { throw new TypeError("Failed to fetch"); }]];
+  /** Everything typed, the second typing too, then the press; the GETs after it can be held back or fail. */
+  async function press(answer: () => Response, taken: boolean, two = false) {
+    const user = userEvent.setup();
+    const rows = (over: Partial<SiteServer> = {}) => (two ? ["1", "2"] : ["1"]).map((id) => server(id, { last_change: job({ id: "j0" }), ...over }));
+    const reads = { mode: "ok" as "ok" | "fail" | "hold", release: () => {} };
+    const it_: ReturnType<typeof world> = world(settings(rows()), { onSend: () => { if (taken) it_.state.now = settings(rows({ job: TAKEN, last_change: TAKEN })); return answer(); } });
+    const handler: typeof it_.handler = async (request, url) => {
+      if (request.method === "GET" && url.pathname === "/api/clients/c1/site-settings/") {
+        if (reads.mode === "hold") await new Promise<void>((resolve) => { reads.release = resolve; });
+        if (reads.mode === "fail") return apiError(503, "unavailable");
+      }
+      return it_.handler(request, url);
+    };
+    const { fetch } = open({ ...it_, handler }, { ...EDITOR, language });
+    await user.click((await card(say("Contact and payment: what students see"))).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    const next = sheet.getByRole("button", { name: say("Continue · control") });
+    await waitFor(() => expect(next).toBeEnabled());
+    await retype(user, sheet.getByLabelText(say("Mobile wallet")), "010 0000 0002");
+    await user.click(next);
+    await user.type(sheet.getByRole("textbox"), "010 0000 0002");
+    const send = () => sheet.getByRole("button", { name: say("Change it on the site") });
+    return { user, sheet, it_, reads, fetch, send };
+  }
+
+  it.each(LOSSES)("%s, and the change was taken: its job is shown, and nothing offers to send it again", async (_, answer) => {
+    const { user, sheet, it_, reads, send } = await press(answer, true, true);
+    reads.mode = "hold";
+    await user.click(send());
+    expect(await sheet.findByText(has(LOST))).toBeVisible();
+    expect(send()).toBeDisabled();
+    reads.mode = "ok";
+    await waitFor(() => { reads.release(); expect(sheet.getAllByText(say("Changing now"))).toHaveLength(2); });
+    expect(sheet.queryByRole("button", { name: say("Change it on the site") })).toBeNull();
+    expect(sheet.queryByText(has(LOST))).toBeNull();
+    expect(it_.state.sent).toHaveLength(1);
+  });
+
+  it.each(LOSSES)("%s, and nothing was taken: said after the new read, the second typing stays, and it can be sent again", async (_, answer) => {
+    const { user, sheet, it_, send } = await press(answer, false);
+    await user.click(send());
+    expect(await sheet.findByText(has("The change is not recorded yet. You can send it again."))).toBeVisible();
+    expect(sheet.queryByText(has(LOST))).toBeNull();
+    expect(sheet.getByRole("textbox")).toHaveValue("010 0000 0002");
+    await waitFor(() => expect(send()).toBeEnabled());
+    await user.click(send());
+    await waitFor(() => expect(it_.state.sent).toHaveLength(2));
+  });
+
+  it("the new read fails too: no sending, not by way of the fields either, until a read came back", async () => {
+    const { user, sheet, it_, reads, send } = await press(LOSSES[0]![1], true);
+    reads.mode = "fail";
+    await user.click(send());
+    const again = await sheet.findByRole("button", { name: say("Read again") });
+    expect(sheet.getByText(has(LOST))).toBeVisible();
+    expect(send()).toBeDisabled();
+    await user.click(sheet.getByRole("button", { name: say("Back") }));
+    expect(sheet.getByText(has(LOST))).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: say("Continue · control") }));
+    expect(sheet.getByText(has(LOST))).toBeVisible();
+    expect(send()).toBeDisabled();
+    expect(it_.state.sent).toHaveLength(1);
+    expect(again).toBeDefined();
+    reads.mode = "ok";
+    await user.click(sheet.getByRole("button", { name: say("Read again") }));
+    expect(await sheet.findByText(say("Changing now"))).toBeVisible();
+    expect(it_.state.sent).toHaveLength(1);
+  });
+
+  it("a read that had started before the answer was lost does not count", async () => {
+    const { user, sheet, it_, reads, fetch, send } = await press(LOSSES[0]![1], false);
+    const gets = () => requestsOf(fetch).filter((line) => line === "GET /api/clients/c1/site-settings/").length;
+    reads.mode = "hold";
+    const before = gets();
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await user.click(send());
+    await sheet.findByText(has(LOST));
+    reads.mode = "ok";
+    reads.release();
+    await waitFor(() => expect(send()).toBeEnabled());
+    expect(gets()).toBeGreaterThan(before);
+    expect(it_.state.sent).toHaveLength(1);
+  });
+});
+
 describe("following an unclear change", () => {
   const unclear = () => job({ state: "unclear", result: null, reason: "no_answer", at: new Date().toISOString() });
   const READ_DONE = () => job({ id: "r1", action: "show", result: null, at: new Date().toISOString() });

@@ -1,6 +1,7 @@
 import { type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Lock, TriangleAlert } from "lucide-react";
 
+import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
@@ -15,7 +16,7 @@ import { Mono } from "@/pages/designV2/Board";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { Hints, JobLine, SiteValue } from "./parts";
-import { type SiteServer, type SiteSettings, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
+import { type SiteServer, type SiteSettings, readSince, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
 import {
   CONTACT_FIELDS, type Draft, type FieldKey, type Line, ONE_LINE, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, WHO_FINISHES, changeOf, clean, failedReadOf, hasArabicDigits, hasBreaks, hintsOf, inOrder, latinDigits, isWorking, linesOf, onOneLine, openExams, problemOf,
   reasonOf, sameValue, secondAgrees, takesEdits, tidy, valueOf, valuesOn,
@@ -205,7 +206,13 @@ function SecondStep({ line, second, error, pressed, onGive }: { line: Line; seco
 /** What the person looked at: the stored values, the servers, and whether a change there is cut off. */
 const stampOf = (data: SiteSettings, servers: SiteServer[]) => `${data.version} ${servers.map((server) => `${server.server}${server.unfinished_change === true ? "!" : ""}`).join(" ")}`;
 
-interface Sent { servers: string[]; jobs: Record<string, string | undefined> }
+type Jobs = Record<string, string | undefined>;
+const jobsOf = (servers: SiteServer[]): Jobs => Object.fromEntries(servers.map((server) => [server.server, server.last_change?.id]));
+interface Sent { servers: string[]; jobs: Jobs }
+/** A press whose answer never came: the servers it was for, each with its last change before it, and what the read after it said. */
+interface Lost { before: Jobs; read: "reading" | "failed" | "not_taken" }
+const isLost = (error: Partial<ApiError>) => error.status === 0 || (error.status ?? 0) >= 500;
+const LOST = "No answer came back, so it is not known whether the change was sent. The card shows it if it was.";
 
 /**
  * The one sheet that changes them: the fields, then old and new line by line with the second typing of money values, then
@@ -234,6 +241,9 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   const [refused, setRefused] = useState<Partial<ApiError> | null>(null);
   const [busy, setBusy] = useState(false); // from the press until the step after it: the answer may arrive on the page first
   const [sent, setSent] = useState<Sent | null>(null);
+  const [lost, setLost] = useState<Lost | null>(null);
+  const notKnown = lost !== null && lost.read !== "not_taken"; // nothing is sent until a new read has come back
+  const dispatch = useAppDispatch();
 
   // read again once, when the sheet opens
   const opened = useRef(false);
@@ -269,6 +279,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
 
   function type(key: FieldKey, value: string | undefined) {
     setRefused(null);
+    if (!notKnown) setLost(null);
     setDraft((before) => {
       const next = { ...before };
       if (value === undefined) delete next[key];
@@ -288,6 +299,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     setPressed(false);
     setBehind(false);
     setRefused(null);
+    if (!notKnown) setLost(null);
     setStep("confirm");
   }
   function next(event: FormEvent) {
@@ -300,13 +312,30 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     const result = await refresh(clientId);
     setRefused((result.error as Partial<ApiError> | undefined) ?? null);
   }
+  /** After a lost answer: was it taken? One request makes the jobs of all its servers or none, so a new job on each of them is this one. */
+  async function findOut(before: Jobs) {
+    const since = Date.now();
+    setBusy(true);
+    setLost({ before, read: "reading" });
+    const now = await dispatch(readSince(clientId, since));
+    setBusy(false);
+    const rows = now?.servers.filter((server) => Object.hasOwn(before, server.server)) ?? [];
+    if (rows.length === 0 || !rows.every((server) => server.last_change && server.last_change.id !== before[server.server])) return setLost({ before, read: now ? "not_taken" : "failed" });
+    setLost(null);
+    setSent({ servers: rows.map((server) => server.server), jobs: jobsOf(rows) });
+    setPressed(false);
+    setStep("sent");
+  }
   async function confirm(event: FormEvent) {
     event.preventDefault();
     setPressed(true);
-    if (busy || reading || (finishes && (moved || nothingLeft)) || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
+    if (busy || reading || notKnown || (finishes && (moved || nothingLeft)) || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
     setRefused(null);
+    setLost(null);
     setBusy(true);
+    const before = jobsOf(targets);
     const result = await send({ clientId, change: changeOf(lines, targets, data.version, second, asksTick && agreed) });
+    if (result.error && isLost(result.error as Partial<ApiError>)) return findOut(before);
     setBusy(false);
     if (result.error) {
       const error = result.error as Partial<ApiError>;
@@ -318,14 +347,13 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
       }
       return;
     }
-    const jobs = Object.fromEntries((result.data?.servers ?? []).map((server) => [server.server, server.last_change?.id]));
-    setSent({ servers: targets.map((server) => server.server), jobs });
+    setSent({ servers: targets.map((server) => server.server), jobs: jobsOf(result.data?.servers ?? []) });
     setPressed(false);
     setStep("sent");
   }
 
   const refusedServer = data.servers.find((server) => server.server === refused?.server)?.name;
-  const refusedText = !refused ? null
+  const refusedText = lost ? fill(lost.read === "not_taken" ? "The change is not recorded yet. You can send it again." : LOST) : !refused ? null
     : only && code === "permission_denied" ? fill(WHO_FINISHES)
     : !finishes && Object.keys(fields).some((name) => name !== "servers") ? null
     : fields.servers ? fill(REFUSED.servers!)
@@ -334,6 +362,12 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   const refusal = (
     <>
       <FormError message={refusedText} />
+      {lost?.read === "failed" && (
+        <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
+          <span>{fill("The card could not be read again either. Until it is read, nothing more can be sent from here.")}</span>
+          <Button type="button" variant="secondary" size="compact" onClick={() => void findOut(lost.before)}>{fill("Read again")}</Button>
+        </div>
+      )}
       {code === "never_read" && <Button type="button" variant="secondary" size="compact" className="self-start" disabled={reading} onClick={() => void readFirst()}>{fill(reading ? "Reading…" : "Read again")}</Button>}
     </>
   );
@@ -443,7 +477,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" size="large" onClick={() => (finishes ? close() : toEdit())}>{fill(finishes ? "Cancel" : "Back")}</Button>
-            <Button type="submit" size="large" disabled={busy || reading || (finishes && (moved || nothingLeft))}>{fill(finishes ? "Finish the change" : "Change it on the site")}</Button>
+            <Button type="submit" size="large" disabled={busy || reading || notKnown || (finishes && (moved || nothingLeft))}>{fill(finishes ? "Finish the change" : "Change it on the site")}</Button>
           </div>
         </SheetFooter>
       </form>,

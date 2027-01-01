@@ -94,6 +94,9 @@ export const SITE_AR: Record<string, string> = {
   "{server} takes no change now: another one is under way, or it is not known yet how the last one ended. The server may still be at it, and the new value may already be on the site. The panel finds out by itself, in 40 minutes at most if it can reach the server. Nothing was sent.": "{server} مش بياخد تغيير دلوقتي: فيه تغيير تاني شغّال، أو لسه مش معروف آخر واحد خلص على إيه. ممكن السيرفر لسه شغّال فيه، وممكن القيمة الجديدة تكون ظاهرة على الموقع خلاص. اللوحة هتعرف لوحدها، في خلال 40 دقيقة بالكتير لو قدرت توصل للسيرفر. مفيش حاجة اتبعتت.",
   "This client is archived. Nothing was sent.": "العميل ده مؤرشف. مفيش حاجة اتبعتت.",
   "a server": "سيرفر",
+  "No answer came back, so it is not known whether the change was sent. The card shows it if it was.": "مجاش رد، فمش معروف إذا كان التغيير اتبعت. لو اتبعت هيظهر في الكارت.",
+  "The change is not recorded yet. You can send it again.": "التغيير لسه متسجّلش. تقدر تبعته تاني.",
+  "The card could not be read again either. Until it is read, nothing more can be sent from here.": "الكارت كمان ما اتقراش تاني. لحد ما يتقرا، مفيش حاجة تانية هتتبعت من هنا.",
   "One of these servers is no longer this client's. Nothing was sent. The list is a new one now: look, then go on.": "فيه سيرفر من دول مابقاش بتاع العميل ده. مفيش حاجة اتبعتت. القايمة اتجدّدت دلوقتي: راجعها وكمّل.",
   "{server} was never read, so nothing was sent. Read it first: what you typed stays here.": "{server} ما اتقراش قبل كده، فمفيش حاجة اتبعتت. اقراه الأول، واللي كتبته هيفضل هنا.",
   // the sheet: the fields

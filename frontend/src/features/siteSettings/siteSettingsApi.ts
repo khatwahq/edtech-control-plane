@@ -1,3 +1,4 @@
+import type { AppDispatch } from "@/app/store";
 import { api } from "@/lib/api/api";
 
 /**
@@ -103,5 +104,16 @@ export const siteSettingsApi = api.injectEndpoints({
     }),
   }),
 });
+
+/**
+ * What stands there now, by a read that began after `since`. One that was already under way may have been answered before
+ * a change arrived, so it does not count. null: it could not be read.
+ */
+export const readSince = (clientId: string, since: number) => async (dispatch: AppDispatch): Promise<SiteSettings | null> => {
+  for (;;) {
+    const read = await dispatch(siteSettingsApi.endpoints.getSiteSettings.initiate(clientId, { forceRefetch: true, subscribe: false }));
+    if ((read.startedTimeStamp ?? 0) >= since) return read.isSuccess ? read.data : null;
+  }
+};
 
 export const { useGetSiteSettingsQuery, useRefreshSiteSettingsMutation, useChangeSiteSettingsMutation } = siteSettingsApi;
