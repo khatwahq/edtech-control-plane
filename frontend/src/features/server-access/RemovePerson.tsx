@@ -12,7 +12,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { isLost } from "./keyText";
 import { LostNote } from "./LostNote";
 import { type AccessKey, listSince, useRemoveAccessKeyMutation, useRemoveEverywhereMutation } from "./serverAccessApi";
-import { CODE_AND_MAIL, type LostRead, SESSION_STAYS, refusalText } from "./serverKeysText";
+import { CODE_AND_MAIL, type LostRead, SESSION_STAYS, namesIn, refusalText } from "./serverKeysText";
 
 function Choice({ checked, onChoose, title, text }: { checked: boolean; onChoose: () => void; title: string; text: string }) {
   return (
@@ -46,7 +46,7 @@ export function RemovePerson({ row, onLeaving }: { row: AccessKey; /** The remov
   const [lost, setLost] = useState<LostRead | null>(null);
   const notKnown = lost === "reading" || lost === "failed";
   const fromServers = offList || (row.servers.length > 0 && everywhere);
-  const names = (servers: AccessKey["servers"]) => servers.map((server) => server.label).join(language === "ar" ? "، " : ", ");
+  const names = (servers: AccessKey["servers"]) => namesIn(servers.map((server) => server.label), language);
   const servers = names(row.servers);
 
   async function once(work: () => Promise<void>) {

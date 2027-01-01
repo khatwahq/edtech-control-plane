@@ -7,7 +7,7 @@ import { renderApp } from "@/test/renderApp";
 
 import { FAILED, KEY_ERRORS, OTHER_ERRORS, pastedProblem } from "./keyText";
 import type { AccessKey, ServerAccess } from "./serverAccessApi";
-import { LOST, REFUSED_UNKNOWN, SESSION_STAYS } from "./serverKeysText";
+import { LOST, REFUSED_UNKNOWN, SESSION_STAYS, namesIn } from "./serverKeysText";
 
 const PUB = `ssh-ed25519 ${"AAAAexample".repeat(6)} someone@laptop`;
 const KEEPER = meWith("servers.access.manage");
@@ -29,6 +29,11 @@ function open(first: ServerAccess, me = KEEPER, refuse?: Response) {
 }
 
 describe("Server access", () => {
+  it("in an Arabic sentence each server's name is kept apart, and the list runs from the right", () => {
+    expect(namesIn(["sample-prod-1", "sample-prod-2"], "en")).toBe("sample-prod-1, sample-prod-2");
+    expect(namesIn(["sample-prod-1", "sample-prod-2"], "ar")).toBe("\u200f\u2068sample-prod-1\u2069، \u2068sample-prod-2\u2069");
+  });
+
   it("an empty list says why one key is needed, and adds the first", async () => {
     const user = userEvent.setup();
     const state = open({ keys: [], removed: [] });

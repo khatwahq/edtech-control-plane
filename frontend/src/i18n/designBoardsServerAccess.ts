@@ -45,7 +45,7 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "Put there from the panel, which has lost its own record of it": "اتحط من اللوحة، بس سجلّه ضاع منها",
   "Take the key of {name} off": "شيل مفتاح {name}", "Take the key {fingerprint} off": "شيل المفتاح {fingerprint}",
   "Nobody has read this server yet, so it is not known who can log in. Press “Read again” first.": "محدش قرا السيرفر ده لسه، فمش معروف مين يقدر يدخل. دوس «اقرا تاني» الأول.",
-  "Not on this server yet": "لسه مش متاح على السيرفر ده",
+  "Not available on this server yet": "لسه مش متاح على السيرفر ده",
   "The scripts on this server are too old for this. They have to be refreshed first. Until then a technical person adds keys and takes them off by hand, on the server.": "سكربتات السيرفر ده قديمة على الموضوع ده، ولازم تتحدّث الأول. لحد ساعتها، حد تقني بيضيف المفاتيح ويشيلها بإيده على السيرفر.",
   "The server could not be read.": "مقدرناش نقرا السيرفر.", "This is how it stood at the last read. It may have changed since.": "ده الوضع وقت آخر قراية. ممكن يكون اتغيّر بعدها.", "So it is not known who can log in.": "فمش معروف مين يقدر يدخل.",
   // the last change

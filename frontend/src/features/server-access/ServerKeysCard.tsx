@@ -32,7 +32,7 @@ function KeyRow({ name, badges, fingerprint, type, meta, action }: { name: strin
   const fill = useFilledBoardText();
   return (
     <li className="flex items-start gap-3 border-t border-line py-2.5 first:border-t-0 first:pt-0">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 ar:text-right">
         <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1"><span dir="auto" className="max-w-full truncate text-[13.5px] font-semibold text-t1">{name}</span>{badges}</span>
         {fingerprint ? <Code>{fingerprint}</Code> : <span className={SMALL}>{fill("Fingerprint not known")}</span>}
         {(type || meta) && <span className={`flex flex-wrap gap-x-3 ${SMALL}`}>{type && <Mono>{type}</Mono>}{meta && <span>{meta}</span>}</span>}
@@ -120,7 +120,7 @@ function StateNote({ data }: { data: ServerKeys }) {
   const fill = useFilledBoardText();
   if (data.state === "never_read") return <PartNote tone="info"><p className="m-0">{fill("Nobody has read this server yet, so it is not known who can log in. Press “Read again” first.")}</p></PartNote>;
   if (data.state === "not_offered") {
-    return <PartNote tone="warn" title={fill("Not on this server yet")}><p className="m-0">{fill("The scripts on this server are too old for this. They have to be refreshed first. Until then a technical person adds keys and takes them off by hand, on the server.")}</p></PartNote>;
+    return <PartNote tone="warn" title={fill("Not available on this server yet")}><p className="m-0">{fill("The scripts on this server are too old for this. They have to be refreshed first. Until then a technical person adds keys and takes them off by hand, on the server.")}</p></PartNote>;
   }
   if (data.state === "unreachable") {
     return <PartNote tone="warn" title={fill("The server could not be read.")}><p className="m-0">{fill(data.read_at ? "This is how it stood at the last read. It may have changed since." : "So it is not known who can log in.")}</p></PartNote>;

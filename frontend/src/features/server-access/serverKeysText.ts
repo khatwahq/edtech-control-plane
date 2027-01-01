@@ -67,6 +67,9 @@ const hasUnclear = (data: ServerKeys) => data.last_change?.state === "unclear" |
 /** How often the card asks: often while a job works, calmly while the panel settles an unclear change, otherwise never. */
 export const paceOf = (data: ServerKeys) => (isWorking(data) ? 3_000 : hasUnclear(data) ? 15_000 : 0);
 
+/** Names in a sentence. In Arabic each name is kept apart, so that the list runs from right to left and a name that wraps does not mix with the next. */
+export const namesIn = (names: string[], language: Language) => (language === "ar" ? `\u200f${names.map((name) => `\u2068${name}\u2069`).join("، ")}` : names.join(", "));
+
 export const READ_FIRST = "Read the server first.";
 export const KEY_UNCLEAR = "It is not known yet how the last change of this key ended. Read the server again first.";
 /** Why this key cannot be added now; null when it can. Changes wait for each other on the server, so a running one blocks nothing. */
