@@ -51,7 +51,8 @@ _SEALED: list = []
 
 
 def register_sealed(servers) -> None:
-    """``servers(user, client_id, held) -> [{server, label, sealed_at, stored_at}]``: which servers have their env
+    """``servers(user, client_id, held) -> [{server, label, status, sealed_at, sealed_with,
+    stored_at}]``: which servers have their env
     files sealed to the company recovery key."""
     _SEALED[:] = [servers]
 
@@ -61,6 +62,7 @@ def recovery(user, client_id) -> dict:
     held = rbac.effective_permissions(user)
     return {
         "recovery_key": envbackup.recovery_key(),
+        "recovery_key_invalid": envbackup.recovery_key_invalid(),
         "recovery_servers": _SEALED[0](user, client_id, held) if _SEALED else [],
     }
 

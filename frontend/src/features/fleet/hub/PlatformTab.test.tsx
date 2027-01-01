@@ -19,12 +19,12 @@ const SERVER = { id: "s1", label: "client-a-1", status: "ready", plan: "Cloud VP
 const TLS = { key: "tls", name: "TLS certificate", value: "64 days left", detail: "", source: "probe", checked_at: "2026-12-24T05:00:00Z", fresh: true, limits: null, badge: "healthy", number: 64.4 };
 const deployment = (id: string, state: string, started: string | null, extra: Record<string, unknown> = {}) => ({ id, tag: "v1.3.1", state, started_at: started, finished_at: started, requested_by: "ops@khatwa.test", ...extra });
 
-interface World { tls?: unknown; deploys?: unknown; servers?: unknown; running?: unknown }
+interface World { tls?: unknown; deploys?: unknown; servers?: unknown; running?: unknown; stage?: ClientDetail["stage"] }
 const FAIL = Symbol("fail");
 function serve(world: World = {}) {
   return (_request: Request, url: URL) => {
     switch (url.pathname) {
-      case "/api/clients/c1/": return Response.json(CLIENT);
+      case "/api/clients/c1/": return Response.json({ ...CLIENT, stage: world.stage ?? CLIENT.stage });
       case "/api/servers/": return world.servers === FAIL ? apiError(500, "boom") : Response.json(page((world.servers as unknown[]) ?? [SERVER]));
       case "/api/clients/c1/running/": return world.running === FAIL ? apiError(500, "boom") : Response.json({ results: [{ server: { id: "s1", label: "x" }, release: { id: "r1", tag: "v1.3.1" }, recorded_at: "2026-12-10T10:00:00Z", attention: null }] });
       case "/api/servers/s1/status/":
@@ -61,6 +61,12 @@ describe("Platform tab: certificate and last deploy", () => {
     expect(card.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(row("Staging address")).toHaveTextContent("Could not load");
     expect(screen.queryByText("No server yet")).toBeNull();
+  });
+
+  it.each(["uat", "live"] as const)("a %s client with one server: the empty production row is only for one that is not live", async (stage) => {
+    renderApp("/clients/c1?tab=platform", meWith(...ME), serve({ stage }));
+    expect(await screen.findByText("client-a-1")).toBeVisible();
+    expect(screen.queryAllByText("Production · not created yet")).toHaveLength(stage === "live" ? 0 : 1);
   });
 
   it("a client with no server says No server yet", async () => {

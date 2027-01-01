@@ -150,6 +150,7 @@ export const STEP_UP_LABELS: Record<string, string> = {
   "clients.go_live": "Take a client from UAT to Live",
   "deploy.request": "Request a deployment of a release to a client's servers",
   "deploy.confirm": "Confirm a deployment after its dry-run",
+  "deploy.approve": "Approve another person's deployment to a live client",
   "deploy.reconcile": "Re-run a lost or unclear deployment (reconcile)",
   "deploy.first_gated": "Deploy a fresh server for the first time with its features file",
   "deploy.provision": "Prepare a new server: run the platform's baseline and setup as root, then remove the panel's root key",
