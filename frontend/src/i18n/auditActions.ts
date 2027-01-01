@@ -69,6 +69,7 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'server_access.removed': 'مفتاح SSH اتشال من قايمة دخول السيرفرات',
   'server.host_key_mismatch': 'SSH اترفض: الـ host key بتاع السيرفر مش معروف أو مش هو المثبّت (تنبيه حرج)',
   'server.ssh_key_generated': 'مفتاح SSH للسيرفر اتولّد',
+  'server.ssh_keys_ended': 'طلب مفاتيح SSH للسيرفر خلص (اتعملت، أو ليه لأ)',
   'server.ssh_keys_requested': 'اتطلب عمل مفاتيح SSH للسيرفر',
   'server.ssh_key_rotated': 'مفتاح SSH للسيرفر اتبدّل (host)',
   'server.ssh_key_destroyed': 'مفتاح SSH للسيرفر اتدمّر',

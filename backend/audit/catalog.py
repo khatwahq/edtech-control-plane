@@ -243,6 +243,7 @@ _register(
     "command",
 )
 _register("server.ssh_keys_requested", "Server SSH keys requested", "request_id", "replace")
+_register("server.ssh_keys_ended", "Server SSH keys request ended (made, or why not)", "request_id", "result")
 _register("server.ssh_key_generated", "Server SSH key generated", "credential_id", "kind", "fingerprint", "expires_at")
 _register(
     "server.ssh_key_rotated",

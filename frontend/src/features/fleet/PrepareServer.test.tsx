@@ -394,6 +394,49 @@ describe("Prepare server: the server baseline (GAP 4b)", () => {
     expect(dialog.queryByRole("region", { name: "Platform setup" })).toBeNull();
   });
 
+  const stage = { name: "harden" as const, started_at: "2026-12-16T09:00:00Z", finished_at: null, exit_status: null, lost: false, summary: null, log: "" };
+
+  it.each(["harden_lost", "harden_no_result", "timeout", "worker_error"])("%s at the last step: the way back from the provider's console", async (code) => {
+    const user = userEvent.setup();
+    const failed = run({ state: "failed", failure_code: code, stages: [stage] });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    const dialog = await openPrepare(user);
+    const steps = dialog.getByText(/If running again is refused/, { selector: "summary" }).closest("details")!;
+    expect(steps).toHaveAttribute("open");
+    expect(steps).toHaveTextContent("rm /etc/ssh/sshd_config.d/00-hardening.conf && systemctl reload ssh");
+    // by the key itself: the line of an expired key has the same comment
+    const end = PUBLIC.split(" ").find((part) => part.startsWith("AAAA"))!.slice(-12);
+    expect(end).toHaveLength(12);
+    expect(steps).toHaveTextContent(`grep -cF '${end}' /root/.ssh/authorized_keys`);
+    expect(steps).not.toHaveTextContent("grep -c cp-bootstrap");
+  });
+
+  it("without a key now, the way back starts with a new one", async () => {
+    const user = userEvent.setup();
+    const failed = run({ state: "failed", failure_code: "harden_lost", stages: [stage] });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, prepare: failed })));
+    const dialog = await openPrepare(user);
+    const steps = dialog.getByText(/If running again is refused/, { selector: "summary" }).closest("details")!;
+    expect(steps).toHaveTextContent("The panel's key has expired");
+    expect(steps).not.toHaveTextContent("grep");
+  });
+
+  it("a refused root key folds the same steps", async () => {
+    const user = userEvent.setup();
+    const failed = run({ state: "failed", failure_code: "auth_refused" });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    const dialog = await openPrepare(user);
+    expect(dialog.getByText(/Did an earlier try reach the last step/).closest("details")).not.toHaveAttribute("open");
+  });
+
+  it.each(["timeout", "worker_error"])("%s before the last step shows no console steps", async (code) => {
+    const user = userEvent.setup();
+    const failed = run({ state: "failed", failure_code: code });
+    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    const dialog = await openPrepare(user);
+    expect(dialog.queryByText(/open root login/i)).toBeNull();
+  });
+
   it("an older release is not offered, and says why", async () => {
     const user = userEvent.setup();
     const view = { ...VIEW, releases: [], refused_releases: [{ tag: "v1.2.9", code: "baseline_missing" }] };
