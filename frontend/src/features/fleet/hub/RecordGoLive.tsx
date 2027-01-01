@@ -92,6 +92,8 @@ export function RecordGoLive({ client, state, typed, onClose, children }: {
   const wrong = (field: keyof GoLiveRecordInput) => (refused.includes(field) ? tx(FIELD_TEXT[field]) : undefined);
 
   const offered = state.currentData?.can_record_by_hand === true;
+  // not refused here: the server records it, and the client keeps the mark
+  const noBackup = state.currentData?.checklist.some((check) => check.code === "offsite_backup_missing" && !check.ok);
   const ready = state.fresh && offered && values.confirm === client.slug && Boolean(went && signed) && !dayError && !signedError
     && Boolean(values.signoff_note.trim() && values.reason.trim()) && values.demo_data_removed;
 
@@ -137,6 +139,7 @@ export function RecordGoLive({ client, state, typed, onClose, children }: {
         </label>
         {wrong("demo_data_removed") && <p id={demoId} role="alert" className="m-0 text-[12px] text-bad">{wrong("demo_data_removed")}</p>}
       </div>
+      {noBackup && <p className="m-0 text-[13px] leading-[1.6] text-t2">{tx("No recent off-site backup on every server, so the client gets the mark “Live without off-site backup”.")}</p>}
       <FormField label={`${tx("Type the client's slug to confirm")}: ${client.slug}`} required error={wrong("confirm")}>
         <TextControl mono dir="ltr" autoComplete="off" maxLength={63} value={values.confirm} onChange={(event) => change("confirm", event.target.value)} />
       </FormField>

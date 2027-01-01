@@ -100,6 +100,7 @@ const BASE_AR: Record<string, string> = {
  "Why it was done by hand, and by whom.": "ليه اتعمل بالإيد، ومين عمله.",
  "Write why it was done by hand and by whom, in 500 characters at most.": "اكتب ليه اتعمل بالإيد ومين عمله، في 500 حرف بالكتير.",
  "The demo data was removed from the client's servers. The panel cannot see this: it is your own word.": "الداتا التجريبية اتمسحت من سيرفرات العميل. اللوحة مش بتشوف ده: دي كلمتك إنت.",
+ "No recent off-site backup on every server, so the client gets the mark “Live without off-site backup”.": "مفيش نسخة احتياطية خارجية حديثة لكل السيرفرات، فالعميل هيظهر عليه «شغّال من غير نسخة احتياطية خارجية».",
  "Without this the go-live cannot be recorded.": "من غير العلامة دي مينفعش التشغيل الفعلي يتسجّل.",
  "You do not hold the permission to record a go-live.": "مش معاك صلاحية تسجّل التشغيل الفعلي.",
  "Only an Owner can record a go-live that was done by hand.": "المالك بس يقدر يسجّل تشغيل فعلي اتعمل بالإيد.",

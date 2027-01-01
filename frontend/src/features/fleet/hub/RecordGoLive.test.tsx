@@ -95,6 +95,11 @@ describe("a go-live done by hand: who is offered the record", () => {
     expect(submit()).toBeDisabled();
   });
 
+  it.each([[false, 1], [true, 0]])("says beforehand that the client gets the mark for a missing off-site backup, only when one is missing (backup there: %s)", async (ok, times) => {
+    renderApp("/clients/c1", OWNER, panel(() => STATE({ checklist: [{ code: "offsite_backup_missing", ok, owner_may_override: true }] })).handler);
+    expect((await open()).dialog.queryAllByText(/No recent off-site backup on every server.*“Live without off-site backup”/)).toHaveLength(times);
+  });
+
   it("not another person who may take clients live: the window says that an Owner can", async () => {
     renderApp("/clients/c1", HOLDER, panel(() => STATE()).handler);
     const { dialog } = await open();
