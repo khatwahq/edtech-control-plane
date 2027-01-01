@@ -215,7 +215,8 @@ def view(server: Server) -> dict:
             "id": str(job.pk), "action": job.action, "state": job.state, "at": job.created_at,
         },
         "last_change": None if last is None else {
-            "action": last.action, "name": last.entry.name if last.entry else None, "fingerprint": last.fingerprint,
+            "id": str(last.pk), "action": last.action,
+            "name": last.entry.name if last.entry else None, "fingerprint": last.fingerprint,
             "state": last.state, "reason": last.reason or None, "by": _who(last.requested_by),
             "at": last.finished_at or last.created_at,
         },
