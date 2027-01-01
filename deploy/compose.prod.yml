@@ -238,6 +238,7 @@ services:
       # which works for public packages only.
       GHCR_USERNAME: ${GHCR_USERNAME:-}
       GHCR_TOKEN: ${GHCR_TOKEN:-}
+      GHCR_TOKEN_EXPIRES: ${GHCR_TOKEN_EXPIRES:-}  # its last day, for the alert before it (releases.token_expiry)
       # P10: the release key (public) the mirror verifies release.json.sig with (releases.release_signature)
       RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
       # The registry's `mirror` account (read + create on edtech/**, no update or delete). The ssh-worker gets only its
