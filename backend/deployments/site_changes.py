@@ -227,10 +227,11 @@ def _check_free(client: Client, server: Server) -> None:
 
 
 def _may_still_run(server: Server) -> bool:
-    """An unclear change that is not settled and not old enough. One that a read since then found cut off has ended."""
+    """The last change that was sent is unclear, not settled and not old enough. One that a read since then found cut
+    off has ended; and after that a newer change that ended (it finished or corrected this one) says how things are."""
     # guard: unscoped-ok: a system read of the changes of the locked server
-    row = SiteSettingsJob.objects.filter(server=server, action=SET, state=J.UNCLEAR).order_by("-created_at").first()
-    if row is None or row.finished_at <= timezone.now() - MAY_STILL_RUN:
+    row = SiteSettingsJob.objects.filter(server=server, action=SET, sent=True).order_by("-created_at").first()
+    if row is None or row.state != J.UNCLEAR or row.finished_at <= timezone.now() - MAY_STILL_RUN:
         return False
     # guard: unscoped-ok: what the panel last read from the same server
     kept = SiteSettings.objects.filter(server=server).first()

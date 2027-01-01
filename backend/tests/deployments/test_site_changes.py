@@ -458,6 +458,9 @@ def test_new_values_that_may_not_be_in_force_stay_unclear_until_finished(boss, c
     first.refresh_from_db()
     assert first.request is None
     assert not Alert.objects.filter(kind=ALERT, resolved_at=None).exists()
+    assert change(boss, clock, world, payment={"wallet": "01000000555"}).status_code == 202  # the next one is free
+    work(queued)
+    assert last(world.server).state == J.DONE and box.payment["wallet"] == "01000000555"
 
 
 def test_an_answer_with_other_values_is_not_taken_for_done(boss, clock, world, box, queued, monkeypatch):
