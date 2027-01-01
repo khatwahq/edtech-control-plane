@@ -25,6 +25,52 @@ export function deployErrorText(error: unknown): string {
   return describeApiError(error);
 }
 
+/** Whether a confirmed deployment still waits for its second person: nobody can start its run before. */
+export function awaitsApproval(row: Deployment): boolean {
+  return row.state === "approved" && row.approval_rule === "second_person" && !row.approved_by;
+}
+
+/** The step of a live deployment that was refused: one code can mean another thing at another step. */
+export type LiveStep = "confirm" | "approve" | "run" | "run_alone";
+
+const LIVE_ERRORS: Record<LiveStep, Record<string, string>> = {
+  confirm: {
+    approver_required: "Nobody else can approve this now, and only an Owner may deploy to a live client alone. Ask an Owner to request it.",
+    owner_required: "Only an Owner may deploy to a live client without a second person.",
+  },
+  approve: {
+    permission_denied: "You do not hold the permission to approve live deployments, or the requester lost the permission to deploy.",
+    approver_not_eligible:
+      "You cannot approve this person's deployment: one of you invited the other, or they gave you the approval permission, in the last 30 days.",
+  },
+  run: {
+    approval_missing: "Nobody has approved this deployment yet.",
+    approver_required: "You are no longer an Owner, so you cannot deploy alone. Cancel this one and request it again.",
+    approver_not_eligible: "The approval no longer counts: the approver signed out or may no longer approve. Cancel this one and request it again.",
+  },
+  run_alone: {
+    approver_required: "Somebody else can approve now, or you are no longer an Owner, so it cannot go alone. Cancel this one and request it again.",
+  },
+};
+
+/** The sentence of a refusal on a live client's deployment, in English (LIVE_DEPLOY_AR has each one's Arabic). */
+export function liveErrorText(error: unknown, step: LiveStep): string {
+  const code = (error as Partial<ApiError> | null)?.code ?? "";
+  return LIVE_ERRORS[step][code] ?? deployErrorText(error);
+}
+
+/** The refusals that only mean the approval stopped counting before the run: ask again. */
+const ASK_AGAIN = new Set(["approver_required", "approver_not_eligible"]);
+
+export function asksAgain(code: string | undefined): boolean {
+  return ASK_AGAIN.has(code ?? "");
+}
+
+/** The same, found by the SSH worker when it picked the run up: the deployment has ended and nothing ran. */
+export const ENDED_ASK_AGAIN = "The approval stopped counting before the run started, so nothing ran. Request it again.";
+
+export const LIVE_ERROR_SENTENCES = Object.values(LIVE_ERRORS).flatMap((byCode) => Object.values(byCode));
+
 /**
  * The alert the end of this deployment raised, as the engine opens it: warning or critical results of the exit map
  * (a `deployed` result with a warning step is succeeded_with_warning), a failed verify (warning), an unknown that

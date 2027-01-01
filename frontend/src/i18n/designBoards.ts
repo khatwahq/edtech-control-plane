@@ -1,5 +1,6 @@
 import { CLIENT_SHEET_AR } from "./designBoardsClientSheet";
 import { EXPENSES_AR } from "./designBoardsExpenses";
+import { LIVE_DEPLOY_AR } from "./designBoardsLiveDeploy";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
@@ -680,11 +681,11 @@ const BASE_AR: Record<string, string> = {
  "Choose a package": "اختار باقة",
  "Not applied yet": "لسه ما اتطبّقش",
  "Waiting for the signer": "مستني التوقيع",
- "Held": "موقوف مؤقتًا",
+ "Held · state": "محجوز",
  "Signed, not sent yet": "اتوقّع ولسه ما اتبعتش",
  "Deliver": "ابعت للسيرفر",
  "The signer will sign this in a moment.": "الموقّع هيوقّعه كمان شوية.",
- "On hold. Any Owner can cancel it before it is signed.": "موقوف مؤقتًا. أي مالك يقدر يلغيه قبل ما يتوقّع.",
+ "On hold. Any Owner can cancel it before it is signed.": "محجوز. أي مالك يقدر يلغيه قبل ما يتوقّع.",
  "Signed. Send it to the server to finish.": "اتوقّع. ابعته للسيرفر عشان يخلص.",
  "Some modules need others that are off:": "في مزايا محتاجة مزايا تانية مقفولة:",
  "Each change asks for a fresh code from your authenticator app and is recorded in the audit log.": "كل تغيير بيطلب كود جديد من تطبيق المصادقة وبيتسجّل في سجل التدقيق.",
@@ -1023,4 +1024,4 @@ const BASE_AR: Record<string, string> = {
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...VIDEO_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...LIVE_DEPLOY_AR, ...VIDEO_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
