@@ -48,12 +48,18 @@ export interface LibraryStep {
   servers?: LibraryServer[];
 }
 
-/** What the client's servers hold now. Never the key itself. */
+/** What the client's servers hold now: `key_*` are of the newest key that one of them has, `set_at` is null on a server that has none. Never the key itself. */
 export interface LibraryConnection {
   connected_at: string | null;
   key_last4: string | null;
   key_set_at: string | null;
-  servers: { server: string; label: string; set_at: string | null }[];
+  servers: {
+    server: string; label: string; set_at: string | null;
+    /** Whether it has the key that `key_last4` names; absent: the API does not say. */
+    current?: boolean;
+    /** Its last change has no known end, so nobody knows what it has now; absent: the API does not say. */
+    unsure?: boolean;
+  }[];
 }
 
 export interface LibraryJob {
@@ -74,8 +80,10 @@ export interface LibraryJob {
   test_sent?: boolean | null;
   /** The four steps of the setup as they are now; absent: an older API, or a job that has none. */
   steps?: LibraryStep[];
-  /** What the job cannot get by itself ("library_key"). */
+  /** What the job cannot get by itself ("library_key"): after one that is "done" and only waits, and after one that failed because of the key. */
   needs?: string | null;
+  /** Whether a key was pasted with it and erased before it was used; absent: the API does not say. */
+  key_expired?: boolean;
 }
 
 export interface VideoLibrary {
@@ -83,13 +91,13 @@ export interface VideoLibrary {
   library_version: number;
   /** The library linked now; null: none. `job.library_id` is only what that job found or made. */
   library_id: string | null;
-  /** Null: no server has the library's values yet; absent: an API that cannot set the library up by itself. */
+  /** Null: the panel knows of no server with the library's values; absent: an API that cannot set the library up by itself. */
   connection?: LibraryConnection | null;
-  /** After a new key: the old one still works until a person deletes it at the service (no API does). */
+  /** After every server has a new key: the old one still works until a person deletes it at the service (no API does). */
   old_key?: { last4: string | null; since: string } | null;
-  /** An older API's place for `connection.connected_at`. */
+  /** The same as `connection.connected_at`, and there without a connection too: an older API's, or a library connected by hand. */
   connected_at?: string | null;
-  /** Only of an API that cannot set the library up by itself: the line a person runs on the client's server; null without a library or a main domain. */
+  /** The way by hand, shown only while the API cannot set the library up by itself (no `connection`): the line a person runs on the client's server; null without a library or a main domain. */
   server?: { command: string } | null;
   /** The newest job. */
   job: LibraryJob | null;

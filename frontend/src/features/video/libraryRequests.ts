@@ -27,7 +27,7 @@ const hold = (dispatch: Dispatch, clientId: string, value: HeldRequest | null) =
 const heldIn = (state: unknown, clientId: string) => heldApi.endpoints.libraryRequest.select(clientId)(state as Parameters<ReturnType<typeof heldApi.endpoints.libraryRequest.select>>[0]).data ?? null;
 
 /** Refusals that mean the page is behind: it is read again. */
-const BEHIND = ["stale_version", "job_active", "already_linked", "not_linked", "client_archived"];
+const BEHIND = ["stale_version", "job_active", "already_linked", "not_linked", "client_archived", "no_old_key"];
 /** The answer was lost (no network, a time limit, a fault of the server): the request may have been taken all the same. */
 export const isLost = (error: unknown) => {
   const status = (error as { status?: number } | null | undefined)?.status;
@@ -69,6 +69,6 @@ export async function releaseAfterRead(clientId: string, { dispatch, getState, q
 /** What is held for this client, and `once`: it sends only while nothing is, also for two presses before the page is drawn again (null: not sent). */
 export function useHeldRequest(clientId: string) {
   const store = useStore();
-  const held = heldApi.endpoints.libraryRequest.useQueryState(clientId).data ?? null;
+  const held = heldApi.endpoints.libraryRequest.useQueryState(clientId).currentData ?? null; // `data` would still be the last client's
   return { held, once: <T,>(send: () => T): T | null => (heldIn(store.getState(), clientId) ? null : send()) };
 }

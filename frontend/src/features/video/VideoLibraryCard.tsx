@@ -22,8 +22,8 @@ import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import {
-  ACTION_TEXT, CONTROL_TEXT, LOST_ANSWER, NEEDS_OTHERWISE, NEEDS_TEXT, NO_BUTTON_TEXT, OPTION_TEXT, OWNER_ADDS_KEY, PROTECTION_NEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, SITE_MAY_BE_DOWN, STATE_TEXT, STEP_TEXT, type ShownStep,
-  WAITING_TEXT, WAITS_OTHERWISE, differingOptions, domainProblem, failureText, fixFirst, leavesSiteDown, onlyWaits, outcomeOf, protectionOf, stepsOf, unknownFailure,
+  ACTION_TEXT, CONTROL_TEXT, NEEDS_OTHERWISE, NEEDS_TEXT, NO_BUTTON_TEXT, OPTION_TEXT, OWNER_ADDS_KEY, PROTECTION_NEXT, PROTECTION_TEXT, REFUSAL_TEXT, SETTING_TEXT, SITE_MAY_BE_DOWN, STATE_TEXT, STEP_TEXT, type ShownStep,
+  WAITING_TEXT, WAITS_OTHERWISE, differingOptions, domainProblem, failureText, fixFirst, keyIsKnown, lateKeyText, leavesSiteDown, nextAction, outcomeOf, protectionOf, siteAtRisk, stepsOf, stoppedAtOne, unknownFailure, unsureText, waitsOutside,
 } from "./libraryCodes";
 import { LibraryByHand } from "./LibraryByHand";
 import { LibraryKeyField } from "./LibraryKeyField";
@@ -127,16 +127,20 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
   const found = !linked && job && (job.failure_code === "library_exists" || byName.create.failure_code === "library_exists") ? job : null;
   const outcome = job && !told ? outcomeOf(job) : { said: [], next: [] };
   const protection = protectionOf(newest, data.library_id);
-  const starts = manages && !problem && !working && (automatic ? !allDone && !onlyWaits(steps) : !linked) && !found?.library_id && !byHand;
-  const asksKey = job?.needs === "library_key" && manages && !problem && !working;
+  const later = bare && waitsOutside(steps); // the wizard comes before the first deploy: it is finished on the client's page
+  const starts = manages && !problem && !working && (automatic ? !allDone : !linked) && !found?.library_id && !byHand && !later;
+  const danger = siteAtRisk(steps);
+  const needsKey = job?.needs === "library_key" && !danger && !archived && !problem && !working; // an Owner can paste it now
+  const asksKey = needsKey && manages;
+  const lateKey = job && lateKeyText(job);
   const connect = connectedAt(data) ? "Connect again" : "Connect · state";
   const start = !automatic ? (byHand && linked ? connect : "Create library") : stopped || lost ? (fixFirst(steps, job) ? "It is put right, go on" : "Try again") : steps.some((step) => step.state === "done" || step.state === "waiting") ? "Finish the setup" : "Set up the library";
   // what to press is said only where the button is; anyone else reads who can go on
   const has = manages && !problem && (job?.action === "create" && job.failure_code !== "created_not_set_up" ? !linked : linked);
-  const noButton = (outcome.next.length > 0 || found || stopped || lost || data.old_key) && !manages ? NO_BUTTON_TEXT[archived ? "archived" : "permission"] : null;
+  const noButton = (outcome.next.length > 0 || found || stopped || lost || data.old_key || (told && !working && !needsKey && (job.needs || waitsOutside(steps)))) && !manages ? NO_BUTTON_TEXT[archived ? "archived" : "permission"] : null;
   const connected = connectedAt(data);
   const key = data.connection;
-  const servers = byName.server.servers ?? key?.servers.map((row): LibraryServer => ({ server: row.server, label: row.label, state: "done", failure_code: "", at: row.set_at })) ?? [];
+  const servers = byName.server.servers ?? [];
   const menu = automatic && key?.key_set_at && manages && !problem && (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -145,7 +149,7 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
       <DropdownMenuContent align="end"><DropdownMenuItem disabled={busy} onSelect={() => setRotating(true)}>{fill("Make a new key")}</DropdownMenuItem></DropdownMenuContent>
     </DropdownMenu>
   );
-  const plain = (step: ShownStep) => { const now = said(step.state, step.failure_code); return step.state === "failed" && leavesSiteDown(step.failure_code) ? <SiteDown fill={fill}>{fill(now!.text)}</SiteDown> : <span className={now?.look}>{fill(now?.text ?? STEP_TEXT[step.name][1])}{step.state === "failed" && <Code code={unknownFailure(step.failure_code)} />}</span>; };
+  const plain = (step: ShownStep) => { const now = said(step.state, step.failure_code, step.name === "server"); return step.state === "failed" && leavesSiteDown(step.failure_code) ? <SiteDown fill={fill}>{fill(now!.text)}</SiteDown> : <span className={now?.look}>{fill(now?.text ?? STEP_TEXT[step.name][1])}{step.state === "failed" && <Code code={unknownFailure(step.failure_code)} />}</span>; };
 
   return frame(
     <>
@@ -162,19 +166,21 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
         </Step>
         <Step n={3} step={byName.server} when={when} fill={fill}>
           {byName.server.state !== "done" && plain(byName.server)}
-          {key?.key_last4 && <span>{key.key_set_at ? fill("The library's key ends in {last4}, set {when}.", { last4: key.key_last4, when: when(key.key_set_at) }) : fill("The library's key ends in {last4}.", { last4: key.key_last4 })}</span>}
+          {key?.key_last4 && keyIsKnown(byName.server) && <span>{key.key_set_at ? fill("The library's key ends in {last4}, set {when}.", { last4: key.key_last4, when: when(key.key_set_at) }) : fill("The library's key ends in {last4}.", { last4: key.key_last4 })}</span>}
           <Servers rows={servers} step={byName.server} when={when} fill={fill} />
         </Step>
         <Step n={4} step={byName.test} when={when} fill={fill} badge={byName.test.state === "done" ? <StatusBadge tone="blue" dot>{fill("Test message asked for")}</StatusBadge> : undefined}>
           {byName.test.state === "done" ? <span>{fill("This does not say that the message arrived: check it on the client's platform.")}</span> : plain(byName.test)}
         </Step>
       </ol>}
-      {job?.needs && !working && !asksKey && <Needs what={job.needs} fill={fill} />}
-      {asksKey && !isOwner(me) && <p role="status" className={NOTE}>{fill(OWNER_ADDS_KEY)}</p>}
+      {job?.needs && !working && !needsKey && !danger && <Needs what={job.needs} fill={fill} />}
+      {lateKey && <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill(lateKey)}</p>}
+      {needsKey && !(manages && isOwner(me)) && <p role="status" className={NOTE}>{fill(OWNER_ADDS_KEY)}</p>}
       {asksKey && isOwner(me) && <LibraryKeyField clientId={client.id} action={job.action === "rotate" ? "rotate" : "setup"} version={version} busy={busy} words={refusalOf} />}
-      {lost && <p className={cn("m-0 text-[12.5px] leading-[1.7]", lost.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(lost.state === "unknown" ? LOST_ANSWER : failureText(lost.failure_code))}{lost.state === "failed" && <Code code={unknownFailure(lost.failure_code)} />}</p>}
+      {lost && <p className={cn("m-0 text-[12.5px] leading-[1.7]", lost.state === "unknown" ? "text-warn-text" : "text-bad")}>{fill(lost.state === "unknown" ? unsureText(lost.failure_code) : failureText(lost.failure_code))}{lost.state === "failed" && <Code code={unknownFailure(lost.failure_code)} />}</p>}
+      {later && !working && <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("After the first deploy, finish it on the client's page, in the Platform tab.")}</p>}
       {working && <p role="status" className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("It can wait behind a deploy. This page follows it.")}</p>}
-      {starts && !asksKey && <div><Button type="button" size="compact" variant={fixFirst(steps, job) ? "secondary" : "default"} disabled={busy} onClick={() => void ask(automatic ? "setup" : "create")}>{fill(start)}</Button></div>}
+      {starts && !asksKey && <div><Button type="button" size="compact" variant={fixFirst(steps, job) || waitsOutside(steps) ? "secondary" : "default"} disabled={busy} onClick={() => void ask(automatic ? nextAction(steps, job) : "create")}>{fill(start)}</Button></div>}
       {!automatic && !byHand && linked && !connected && <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("The panel cannot do the rest by itself yet.")}</p>}
       {allDone && !byHand && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] leading-[1.7] text-t2">
@@ -213,8 +219,8 @@ function Library({ client, bare }: { client: ClientDetail; bare?: boolean }) {
           {job && linked && job.library_id === data.library_id && job.settings.length > 0 && <Settings rows={job.settings} before={job.settings_before} fill={fill} />}
         </div>
       )}
-      <ConfirmAction open={rotating} onOpenChange={setRotating} title={fill("Make a new key for this library?")} confirmLabel="Make a new key" success="The new key is on its way." version={version} describe={(error) => refusalOf(error, fill)}
-        description={<p className="m-0">{fill("The panel puts the new key on the client's servers. The site's API restarts, for about a minute. After that, the old key has to be deleted in VStream: the panel reminds you.")}</p>}
+      <ConfirmAction open={rotating} onOpenChange={setRotating} title={fill("Make a new key for this library?")} confirmLabel="Make a new key" success="Asked for. When the panel is ready, an Owner pastes the new key here." version={version} describe={(error) => refusalOf(error, fill)}
+        description={<p className="m-0">{fill("An Owner makes the new key in VStream and pastes it here. The panel then puts it on the client's servers, and the site's API restarts, for about a minute. After that, the old key has to be deleted in VStream: the panel reminds you.")}</p>}
         run={async (seen) => {
           const result = await once(() => request({ clientId: client.id, action: "rotate", version: seen }));
           if (!result) return { error: { code: "job_active" } };
@@ -288,10 +294,10 @@ function SiteDown({ children, fill }: { children: ReactNode; fill: FilledText })
 }
 
 /** What a step says now: why it stopped, what it waits for, or what it does. */
-function said(state: ShownStep["state"], code: string): { text: string; look?: string } | null {
+function said(state: ShownStep["state"], code: string, atServer: boolean): { text: string; look?: string } | null {
   // the values were taken back and the site runs: told as a warning, not as a loss
-  if (state === "failed") return { text: failureText(code), look: code === "rolled_back" ? "text-warn-text" : "text-bad" };
-  if (state === "unknown") return { text: code === "lost" ? failureText(code) : LOST_ANSWER, look: "text-warn-text" };
+  if (state === "failed") return { text: failureText(code, atServer), look: code === "rolled_back" ? "text-warn-text" : "text-bad" };
+  if (state === "unknown") return { text: unsureText(code), look: "text-warn-text" };
   if (state === "waiting") return { text: waitingFor(code)[1] };
   return null;
 }
@@ -299,15 +305,16 @@ function said(state: ShownStep["state"], code: string): { text: string; look?: s
 /** The client's servers, each with its own state: all of them get the library's values. */
 function Servers({ rows, step, when, fill }: { rows: LibraryServer[]; /** The step above them: its reason is not said twice. */ step: ShownStep; when: (value: string) => string; fill: FilledText }) {
   if (!rows.length) return null;
+  const stopped = stoppedAtOne(rows);
   return (
     <ul aria-label={fill("Servers")} className="m-0 mt-1 flex list-none flex-col rounded-lg border border-line p-0">
       {rows.map((row) => {
-        const text = row.state === step.state && row.failure_code === step.failure_code ? null : said(row.state, row.failure_code);
+        const text = row.state === step.state && row.failure_code === step.failure_code ? null : said(row.state, row.failure_code, true);
         const state = row.state === "waiting" && !row.failure_code ? "none" : row.state;
         return (
           <li key={row.server} className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-t border-line px-3 py-2 first:border-t-0">
             <bdi className="break-all font-mono text-[12px] text-t1">{row.label}</bdi>
-            <StepBadge state={state} code={row.failure_code} fill={fill} />
+            {state === "none" && stopped ? <StatusBadge tone="neutral" dot>{fill("Not reached yet · state")}</StatusBadge> : <StepBadge state={state} code={row.failure_code} fill={fill} />}
             {row.at && state === "done" && <span className="text-[12px]">{when(row.at)}</span>}
             {text && state === "failed" && leavesSiteDown(row.failure_code) ? <div className="w-full"><SiteDown fill={fill}>{fill(text.text)}</SiteDown></div> : text && state !== "none" && <span className={cn("w-full", text.look)}>{fill(text.text)}{state === "failed" && <Code code={unknownFailure(row.failure_code)} />}</span>}
           </li>

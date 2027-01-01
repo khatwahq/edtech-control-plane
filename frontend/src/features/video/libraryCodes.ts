@@ -1,4 +1,4 @@
-import { type LibraryAction, type LibraryJob, type LibraryStep, type LibraryStepName, type VideoLibrary, connectedAt } from "./videoApi";
+import { type LibraryAction, type LibraryConnection, type LibraryJob, type LibraryServer, type LibraryStep, type LibraryStepName, type VideoLibrary, connectedAt } from "./videoApi";
 
 /** What each request is called once it is made. */
 export const ACTION_TEXT: Record<LibraryAction, string> = {
@@ -50,7 +50,17 @@ export const FAILURE_TEXT: Record<string, string> = {
   write_failed: "The server could not save the new values. The panel changed nothing on the client's site. Try again. If it happens again, tell a technical person.",
   rolled_back: "The site did not start well with the new values, so the server put the last working ones back, and the site runs with them. Try again. If it happens again, tell a technical person.",
   rollback_failed: "The new values did not work, and the server could not put the old ones back.",
-  lost: "The server's answer was lost, so it is not known what the server has now. Try again: the panel asks the server first.",
+  lost: "The server's answer was lost, so it is not known what the server has now. Check that the client's site opens. The panel then needs the library's key again, even if the server already has it.",
+  // no session with the server, or nothing readable from it, before any value was sent
+  unreachable: "The panel could not reach the client's server, or could not read its answer. The panel changed nothing on the client's site. Try again. If it happens again, tell a technical person.",
+  // the pasted key (backend remote/video_setup_jobs.py): judged before any server is given it
+  key_unreadable: "The panel could not open the pasted key, so no server got it. It has to be pasted again.",
+  key_refused: "VStream says that this key does not open this library, so no server got it. It has to be a key of this library.",
+  key_of_account: "This key opens more than this client's library, so no server got it. It has to be a key made for this library alone.",
+};
+/** What a code of the job as a whole means when one of the client's servers ended with it. */
+const SERVER_FAILURE_TEXT: Record<string, string> = {
+  client_changed: "This server was moved to another client meanwhile, so the panel stopped there. The panel changed nothing on the client's site. Check the client's servers in the panel, then try again.",
 };
 /** The one end that may leave the client's site down: said first, and as strongly as the panel can. */
 export const SITE_MAY_BE_DOWN = "The client's site may be down. Call a technical person now.";
@@ -78,6 +88,8 @@ const NEXT_TEXT: Record<string, string> = {
   link_changed: "Ask again.",
 };
 const OTHER_FAILURE = "It did not work.";
+/** The panel's own worker stopped in the middle of a step: no answer was lost, but the step may be done. */
+const STOPPED_UNSURE = "The work stopped before its end, so this may have been done. The panel looks first, before it repeats anything.";
 /** The library may be there without the panel knowing it: a create looks for it by its name first. */
 const UNSURE_CREATE = "The library may have been made.";
 const UNSURE_CREATE_NEXT = "Press {button}: it finds a library that is already there and never makes a second one.";
@@ -94,6 +106,7 @@ function testText(job: LibraryJob): string[] {
 
 /** What the newest job has to say, and what to press next; nothing while it runs or when it ended well. */
 export function outcomeOf(job: LibraryJob): { said: string[]; next: string[] } {
+  if (job.state === "unknown" && (job.action === "setup" || job.action === "rotate")) return { said: [unsureText(job.failure_code)], next: [] };
   if (job.state === "unknown") return job.action === "create" ? { said: [UNSURE_CREATE], next: [UNSURE_CREATE_NEXT] } : { said: [UNSURE_CHANGE], next: [UNSURE_CHANGE_NEXT] };
   if (job.state !== "failed") return { said: [], next: [] };
   const code = job.failure_code;
@@ -119,6 +132,9 @@ export const REFUSAL_TEXT: Record<string, string> = {
   stale_version: "Someone else changed this meanwhile. Look at it again, then try.",
   client_archived: "The client is archived. Nothing was sent.",
   owner_required: "Only an Owner may add the library's key. Nothing was sent.",
+  invalid_library_key: "This does not look like a key from VStream. Nothing was sent.",
+  worker_not_ready: "The panel cannot take a key yet. Nothing was sent. Try again in about a minute.",
+  no_old_key: "There is no old key left to delete.",
 };
 
 /** The four steps: what each is called and what it does. */
@@ -128,26 +144,50 @@ export const STEP_TEXT: Record<LibraryStepName, [title: string, text: string]> =
   server: ["Connect the server", "The panel writes the library's values on the client's server by itself. The site's API then restarts, for about a minute."],
   test: ["Test message", "VStream sends its messages to the client's platform, and the panel asks for a test one."],
 };
-/** What a step waits for (never a failure): the badge, and what happens next. */
+/** What a step waits for (never a failure): the badge, and what happens next. Nothing in the API starts a setup again by itself once the wait is over. */
 export const WAITING_TEXT: Record<string, [badge: string, text: string]> = {
-  not_deployed: ["Waiting for the first deploy", "It goes on after the client's platform is deployed for the first time."],
-  no_server: ["Waiting for the client's server", "The client has no server in service yet."],
+  not_deployed: ["Waiting for the first deploy", "The client's platform has to be deployed on the server first. After that, the setup still has to be finished: it does not go on by itself."],
+  no_server: ["Waiting for the client's server", "The client has no server in service yet. Once there is one, the setup still has to be finished: it does not go on by itself."],
   no_domain: ["Waiting for the client's domain", "Record the client's main domain first."],
+  // the first client of all meets this one: nobody's mistake, and nothing failed
+  key_unproven: ["Waiting for a second library in VStream", "Nobody did anything wrong, and no server got the key. The panel has to see that the key opens this library alone, and there is no other library in the VStream account to try it on. Make one empty library in VStream, once, and do not give it a client's name. Then the key has to be pasted again."],
   server_scripts_too_old: ["Waiting for the server's update", "The files on the server are older than this step needs. A technical person updates them once. The panel changed nothing on the client's site."],
 };
 export const WAITS_OTHERWISE: [badge: string, text: string] = ["Waiting · state", "It waits for something outside this step."];
 /** A lost answer: the setup looks for what was done before it does it again. */
-export const LOST_ANSWER = "The answer was lost, so this may have been done. The panel looks first, before it repeats anything.";
-export const NEEDS_TEXT: Record<string, string> = { library_key: "The library's own key is not ready yet. The panel connects the server once it is." };
+const LOST_ANSWER = "The answer was lost, so this may have been done. The panel looks first, before it repeats anything.";
+/** Of a step, or a job, whose end nobody knows. */
+export const unsureText = (code: string): string => (code === "lost" ? FAILURE_TEXT.lost! : ["worker_lost", "worker_error"].includes(code) ? STOPPED_UNSURE : LOST_ANSWER);
+export const NEEDS_TEXT: Record<string, string> = { library_key: "The setup waits for the library's own key." };
 /** In place of the key's field, for somebody who may do the rest. */
 export const OWNER_ADDS_KEY = "An Owner adds the library's key here.";
+/** A pasted key waits sealed for ten minutes at most, so that a job which ended later and asks for one may have lost it. `key_expired` says it where the API has it. */
+const LATE_KEY = "This request took more than ten minutes, and a pasted key is kept for ten at most. If one was pasted, the panel erased it, and no server got it.";
+const KEY_EXPIRED = "The pasted key waited for more than ten minutes, so the panel erased it, and no server got it. It has to be pasted again.";
+const KEY_TIME_MS = 10 * 60_000;
+export const lateKeyText = (job: LibraryJob): string | null => {
+  if (job.needs !== "library_key") return null;
+  if (job.key_expired !== undefined) return job.key_expired ? KEY_EXPIRED : null;
+  return job.state === "done" && job.finished_at !== null && Date.parse(job.finished_at) - Date.parse(job.created_at) >= KEY_TIME_MS ? LATE_KEY : null;
+};
 export const NEEDS_OTHERWISE = "Something is not ready yet, so the panel cannot go on.";
 
 export type ShownStep = Omit<LibraryStep, "state"> & { state: LibraryStep["state"] | "none" };
 
 const waits = (code: string) => Object.hasOwn(WAITING_TEXT, code);
-/** A wait is never shown as a failure, whatever the state beside its code; one for its turn alone has not started. */
-const shownState = ({ state, failure_code }: LibraryStep | ShownStep): ShownStep["state"] => (state === "failed" && waits(failure_code) ? "waiting" : state === "waiting" && !failure_code ? "none" : state);
+const isOver = (job: LibraryJob) => job.state !== "queued" && job.state !== "running";
+/** A wait is never shown as a failure, whatever the state beside its code; one for its turn alone has not started, nor has one still in line when its job is over. */
+const shownState = ({ state, failure_code }: LibraryStep | ShownStep, over: boolean): ShownStep["state"] =>
+  (state === "failed" && waits(failure_code) ? "waiting" : (state === "waiting" && !failure_code) || (state === "queued" && over) ? "none" : state);
+
+/** Each server in service, as the newest answer tells it. One whose values are older than the newest key's first arrival still has the key before it. */
+const serversNow = (connection: LibraryConnection): LibraryServer[] => connection.servers.map((row) => {
+  if (row.unsure) return { server: row.server, label: row.label, state: "unknown", failure_code: "lost", at: null };
+  const has = row.current ?? (row.set_at !== null && (connection.key_set_at === null || Date.parse(row.set_at) >= Date.parse(connection.key_set_at)));
+  return { server: row.server, label: row.label, state: has ? "done" : "waiting", failure_code: "", at: has ? row.set_at : null };
+});
+/** Whether every server holds the library's values now; null: an older API, which does not say. */
+const allHold = (connection: VideoLibrary["connection"]): boolean | null => (connection === undefined ? null : connection !== null && serversNow(connection).every((row) => row.state === "done"));
 
 /**
  * The four steps as the newest job tells them. A job without steps (an older API, or only a check) leaves what the rest
@@ -156,23 +196,30 @@ const shownState = ({ state, failure_code }: LibraryStep | ShownStep): ShownStep
 export function stepsOf(library: VideoLibrary): ShownStep[] {
   const { job, connection, library_id } = library;
   const names = Object.keys(STEP_TEXT) as LibraryStepName[];
+  const hold = allHold(connection);
+  const servers = connection ? serversNow(connection) : [];
+  const unsure = servers.some((row) => row.state === "unknown");
   if (job?.steps) return names.map((name): ShownStep => job.steps!.find((step) => step.name === name) ?? { name, state: "none", failure_code: "", at: null })
     // a library linked by hand after a failed create is there, whatever the old job says
     .map((step): ShownStep => (step.name === "create" && library_id !== null && (step.state === "failed" || step.state === "unknown") ? { ...step, state: "done", failure_code: "", at: null }
-      : { ...step, state: shownState(step), servers: step.servers?.map((row) => (row.state === "failed" && waits(row.failure_code) ? { ...row, state: "waiting" } : row)) }));
+      // since that job the client got another server
+      : step.name === "server" && step.state === "done" && hold === false && !unsure ? { ...step, state: "none", at: null, servers }
+      // nobody knows what a server has, whatever this job found
+      : step.name === "server" && unsure && isOver(job) && ["done", "none"].includes(shownState(step, true)) ? { ...step, state: "unknown", failure_code: "lost", at: null, servers }
+      : { ...step, state: shownState(step, isOver(job)), servers: step.servers?.map((row) => (row.state === "failed" && waits(row.failure_code) ? { ...row, state: "waiting" } : row)) }));
   const connected = connectedAt(library);
   const read = job && library_id && job.library_id === library_id ? job.settings : [];
   const done: Record<LibraryStepName, [boolean, string | null]> = {
     create: [library_id !== null, null],
     settings: [connected !== null || (protectionOf(job, library_id) === "right" && read.every((row) => row.state === "same")), null],
-    server: [connected !== null || Boolean(connection?.key_set_at), connection?.key_set_at ?? null],
+    server: [hold ?? connected !== null, connection?.key_set_at ?? null],
     test: [connected !== null, connected],
   };
-  return names.map((name) => ({ name, state: done[name][0] ? "done" : "none", failure_code: "", at: done[name][1] }));
+  return names.map((name) => (name === "server" && unsure ? { name, state: "unknown", failure_code: "lost", at: null, servers } : { name, state: done[name][0] ? "done" : "none", failure_code: "", at: done[name][0] ? done[name][1] : null, ...(name === "server" && connection && { servers }) }));
 }
 
 /** What went wrong in a step, in words. */
-export const failureText = (code: string): string => FAILURE_TEXT[code] ?? OTHER_FAILURE;
+export const failureText = (code: string, atServer = false): string => (atServer ? SERVER_FAILURE_TEXT[code] : undefined) ?? FAILURE_TEXT[code] ?? OTHER_FAILURE;
 /** A code without words here: shown as it is beside "It did not work.", to be told to a technician. */
 export const unknownFailure = (code: string): string => (Object.hasOwn(FAILURE_TEXT, code) ? "" : code);
 
@@ -183,11 +230,24 @@ const stoppedBy = (steps: ShownStep[], job: LibraryJob | null): string[] => [
 /** Whether a person has to put something right before asking again can help. */
 export const fixFirst = (steps: ShownStep[], job: LibraryJob | null): boolean => stoppedBy(steps, job).some((code) => FIX_FIRST.includes(code));
 
-/** Everything that is left waits for a deploy or a server: asking again can do nothing until then. */
-export const onlyWaits = (steps: ShownStep[]): boolean => {
-  const left = steps.filter((step) => step.state !== "done");
-  return left.length > 0 && left.every((step) => step.state === "waiting" && ["not_deployed", "no_server"].includes(step.failure_code));
+/** The setup waits for a deploy or a server: asking again helps only after it. The page does not know when that is, so the button stays, as the quiet one. */
+export const waitsOutside = (steps: ShownStep[]): boolean => steps.some((step) => step.state === "waiting" && ["not_deployed", "no_server"].includes(step.failure_code));
+
+/** What the page's main button asks for. A new key that no server has yet is asked for again as such: a plain setup would find the old one in place and call it done. */
+export const nextAction = (steps: ShownStep[], job: LibraryJob | null): "setup" | "rotate" => {
+  const server = steps.find((step) => step.name === "server");
+  return job?.action === "rotate" && job.steps && server?.state !== "done" && !job.steps.some((step) => step.servers?.some((row) => row.state === "done")) ? "rotate" : "setup";
 };
+
+/** A server whose site may be down, or that nobody knows the end of: the job touched no server after it. */
+const endangers = (row: { state: string; failure_code: string }) => leavesSiteDown(row.failure_code) || (row.state === "unknown" && row.failure_code === "lost");
+export const stoppedAtOne = (rows: LibraryServer[]): boolean => rows.some(endangers);
+/** A site may be down: first a person looks at it, and only then is a key asked for. */
+export const siteAtRisk = (steps: ShownStep[]): boolean => steps.some((step) => [step, ...(step.servers ?? [])].some((one) => leavesSiteDown(one.failure_code)));
+
+/** Whether the last change of the servers ended clearly; else nobody knows which key one of them has. */
+export const keyIsKnown = (step: ShownStep): boolean =>
+  ![step, ...(step.servers ?? [])].some((one) => one.state === "unknown" || (one.state === "failed" && ["rollback_failed", "worker_error"].includes(one.failure_code)));
 
 export const SETTING_TEXT: Record<string, string> = {
   require_signed_urls: "Signed links only",
@@ -237,8 +297,8 @@ export function protectionOf(job: LibraryJob | null, libraryId: string | null): 
   return read.length === PROTECTION.length && read.every((row) => row.state === "same") ? "right" : "unchecked";
 }
 
-export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT, NEXT_TEXT, NO_BUTTON_TEXT, NEEDS_TEXT].flatMap((texts) => Object.values(texts))
-  .concat(...Object.values(STEP_TEXT), ...Object.values(WAITING_TEXT), WAITS_OTHERWISE, LOST_ANSWER, SITE_MAY_BE_DOWN, NEEDS_OTHERWISE, OWNER_ADDS_KEY, OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
+export const ALL_TEXTS = [ACTION_TEXT, STATE_TEXT, FAILURE_TEXT, SERVER_FAILURE_TEXT, REFUSAL_TEXT, SETTING_TEXT, OPTION_TEXT, CONTROL_TEXT, PROTECTION_TEXT, NEXT_TEXT, NO_BUTTON_TEXT, NEEDS_TEXT].flatMap((texts) => Object.values(texts))
+  .concat(...Object.values(STEP_TEXT), ...Object.values(WAITING_TEXT), WAITS_OTHERWISE, LOST_ANSWER, STOPPED_UNSURE, LATE_KEY, KEY_EXPIRED, SITE_MAY_BE_DOWN, NEEDS_OTHERWISE, OWNER_ADDS_KEY, OTHER_FAILURE, TEST_NOT_SENT_EITHER, TEST_UNSURE_EITHER, CONNECT_AFTER, UNSURE_CREATE, UNSURE_CREATE_NEXT, UNSURE_CHANGE, UNSURE_CHANGE_NEXT, PROTECTION_NEXT);
 
 /** The main domain, as the API takes it: recorded, and without www., api. or dashboard. */
 export const domainProblem = (domain: string): string | null =>

@@ -207,7 +207,7 @@ describe("the onboarding wizard (W-1)", () => {
   it.each([
     ["en", "Waiting for the first deploy", "Finish the setup", ["Create the library", "Write its settings", "Connect the server", "Test message"]],
     ["ar", "مستني أول نشر", "كمّل التجهيز", ["إنشاء المكتبة", "ضبط إعداداتها", "توصيل السيرفر", "رسالة تجربة"]],
-  ] as const)("(%s) the video step does its four steps here, before the server is prepared: the last two wait for the first deploy, and it can be passed", async (language, waits, button, names) => {
+  ] as const)("(%s) the video step does its four steps here, before the server is prepared: the server waits for the first deploy, and it can be passed", async (language, waits, button, names) => {
     const user = userEvent.setup();
     const base = detail();
     const at = STEP_KEYS.indexOf("domain") + 1;
@@ -218,7 +218,7 @@ describe("the onboarding wizard (W-1)", () => {
     const done = (name: string) => ({ name, state: "done", failure_code: "", at: "2026-12-30T10:00:00Z" });
     const library = { library_version: 1, library_id: "11111111-1111-4111-8111-111111111111", connection: null, old_key: null, job: {
       id: "j1", action: "setup", state: "done", failure_code: "", library_name: "x", domains: [], library_id: "11111111-1111-4111-8111-111111111111", settings_before: [], settings: [], created_at: "2026-12-30T10:00:00Z", finished_at: "2026-12-30T10:00:00Z",
-      steps: [done("create"), done("settings"), wait("server"), wait("test")],
+      steps: [done("create"), done("settings"), wait("server"), { ...wait("test"), failure_code: "" }], // as the API sends it
     } };
     const rest = wizard(d, { results: [...checks().results, { step: "video", code: "library_linked", status: "ok" }] });
     renderApp("/onboarding/o1", { ...meWith("clients.onboard", "clients.view", "video.view", "video.manage"), language }, (request, url) => {
@@ -226,9 +226,10 @@ describe("the onboarding wizard (W-1)", () => {
       if (url.pathname === "/api/clients/c1/") return Response.json({ id: "c1", name: "Client A", slug: "client-a", domain: "a.example.test", status: "active", contacts: [], version: 1 });
       return rest(request, url);
     });
-    expect(await screen.findAllByText(waits)).toHaveLength(2);
+    expect(await screen.findAllByText(waits)).toHaveLength(1);
     expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(expect.arrayContaining([...names]));
     expect(screen.queryByRole("button", { name: button })).toBeNull(); // nothing to press beside the page's own Continue
+    expect(screen.getByText(language === "ar" ? "بعد أول نشر، كمّله من صفحة العميل، في تبويب المنصة." : "After the first deploy, finish it on the client's page, in the Platform tab.")).toBeVisible();
     expect(screen.queryByRole("textbox")).toBeNull();
     await user.click(screen.getByRole("button", { name: language === "ar" ? "كمّل" : "Continue" }));
     expect(screen.queryByText(waits)).toBeNull();

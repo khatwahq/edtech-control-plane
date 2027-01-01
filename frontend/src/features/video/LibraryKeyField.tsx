@@ -33,7 +33,8 @@ export function LibraryKeyField({ clientId, action, version, busy, words }: {
     setEmpty(!value);
     if (!value) return field.focus();
     const sent = send({ clientId, action, version }, value);
-    setRefused((await sent)?.error ?? null);
+    const error = (await sent)?.error ?? null;
+    setRefused(error?.code === "invalid" ? { ...error, code: "invalid_library_key" } : error); // the key is the only thing typed here: one too long fails the form's check
   }
 
   return (
@@ -45,7 +46,7 @@ export function LibraryKeyField({ clientId, action, version, busy, words }: {
           <Input {...LEFT_ALONE} id={id} name="library_key" type="password" required dir="ltr" aria-describedby={`${id}-note`} className="w-full max-w-[360px] font-mono" />
           <Button type="submit" size="compact" disabled={busy}>{fill("Send the key")}</Button>
         </div>
-        <span id={`${id}-note`} className="text-t3">{fill("It goes to the client's server. The panel does not keep it.")}</span>
+        <span id={`${id}-note`} className="text-t3">{fill("It goes to the client's servers. Until then the panel keeps it sealed, for ten minutes at most.")}</span>
       </div>
       {empty && <p role="alert" className="m-0 text-bad">{fill("The field was empty, so nothing was sent. Paste the library's key first.")}</p>}
       {refused && !busy && <p role="alert" className="m-0 text-bad">{words(refused, fill)}{refused.code !== "owner_required" && ` ${fill("The field was emptied. Paste the key again.")}`}</p>}

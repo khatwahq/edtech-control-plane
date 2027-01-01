@@ -137,7 +137,7 @@ describe("the library's key, pasted once", () => {
     expect(input).toHaveAttribute("spellcheck", "false");
     expect(input).toHaveAttribute("dir", "ltr");
     expect(input).not.toHaveAttribute("placeholder");
-    expect(input).toHaveAccessibleDescription(say(language, "It goes to the client's server. The panel does not keep it."));
+    expect(input).toHaveAccessibleDescription(say(language, "It goes to the client's servers. Until then the panel keeps it sealed, for ten minutes at most."));
     const form = input.closest("form")!;
     expect(form).toHaveTextContent(say(language, "In VStream's dashboard, open this library and make an API key for it alone, not the account's key. Then paste it here, once."));
     expect([...form.querySelectorAll("button")].map((button) => button.textContent)).toEqual([say(language, "Send the key")]); // no "show"
