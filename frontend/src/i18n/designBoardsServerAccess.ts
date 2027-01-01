@@ -94,6 +94,7 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "No answer came back, and another change came in since. Look at how it stands now, then decide.": "مجاش رد، وفيه تغيير تاني جه بعدها. بص على الوضع دلوقتي، وبعدين قرر.",
   "No answer came back, so it is not known whether the read was started.": "مجاش رد، فمش معروف إذا كانت القراية بدأت ولا لأ.",
   "The card could not be read again either. Until it is read, nothing more can be sent from here.": "الكارت كمان ما اتقراش تاني. لحد ما يتقرا، مفيش حاجة تانية هتتبعت من هنا.",
+  "No answer came back. A key under the same name was recorded since, but it is not certain that it is the one you sent. Compare its fingerprint with the person's own, then decide.": "مجاش رد. اتسجّل بعدها مفتاح بنفس الاسم، بس مش أكيد إنه المفتاح اللي بعته. قارن بصمته ببصمة مفتاح الشخص نفسه، وبعدين قرر.",
   // v1.1: everywhere at once, a replaced change, a second Owner, a key put there by hand
   "These people can still log in to the servers below. Take the key off all of them here, or off one on its own page.": "الناس دي لسه تقدر تدخل السيرفرات اللي تحت. شيل المفتاح منهم كلهم من هنا، أو من سيرفر واحد من صفحته.",
   "{name} is off the list. Taking the key off has started on: {servers}.": "{name} اتشال من القايمة. شيل المفتاح بدأ على: {servers}.",

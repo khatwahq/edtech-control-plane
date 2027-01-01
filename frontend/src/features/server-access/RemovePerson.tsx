@@ -26,12 +26,22 @@ function Choice({ checked, onChoose, title, text }: { checked: boolean; onChoose
   );
 }
 
+interface RemovePersonProps {
+  row: AccessKey;
+  /** The removals on the servers have started: the page follows. `still`: where the key still is. */
+  onLeaving: (still: AccessKey["servers"] | null) => void;
+}
+
 /**
  * Removes a person from the list; one who is on servers leaves these too, unless only the list is chosen. Somebody who is
  * off the list already leaves the servers. It sends one request for a press, and after a lost answer none before the
  * list was read again.
  */
-export function RemovePerson({ row, onLeaving }: { row: AccessKey; /** The removals on the servers have started: the page follows. `still`: where the key still is. */ onLeaving: (still: AccessKey["servers"] | null) => void }) {
+export function RemovePerson(props: RemovePersonProps) {
+  return <RemoveWindow key={props.row.id} {...props} />; // an open window and what came back belong to one person
+}
+
+function RemoveWindow({ row, onLeaving }: RemovePersonProps) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const dispatch = useAppDispatch();

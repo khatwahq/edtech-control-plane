@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 
 import { REFUSAL_TEXT } from "@/features/deployments/codes";
 import type { Server } from "@/features/fleet/fleetApi";
@@ -11,6 +12,7 @@ import { KEY_ERRORS, isPrivateKey } from "./keyText";
 import { ServerKeysCard } from "./ServerKeysCard";
 import type { LastChange, ServerKeys, ServerPerson } from "./serverKeysApi";
 import * as text from "./serverKeysText";
+import { useKeyChange } from "./useKeyChange";
 
 const PUB = `ssh-ed25519 ${"AAAAexample".repeat(6)} someone@laptop`;
 const PRIVATE = ["-----BEGIN OPENSSH", "PRIVATE KEY-----\nexample"].join(" "); // not a key: the words alone
@@ -449,6 +451,95 @@ describe("Who can log in to a server: removing", () => {
   });
 });
 
+describe("Who can log in to a server: a new person after a lost answer", () => {
+  const SAME_NAME = { name: "Sample Newcomer", fingerprint: "SHA256:exampleother" };
+  it.each([
+    ["the last change", { last_change: change({ ...SAME_NAME, state: "running" }) }], ["a new row", { people: [person({}), person({ id: "p9", ...SAME_NAME, state: "adding" })], last_change: change({ state: "running" }) }],
+    ["a new row that stands off", { people: [person({}), person({ id: "p9", ...SAME_NAME, state: "off" })], last_change: change({ ...SAME_NAME, state: "failed", reason: "internal" }) }],
+  ] as const)("a key under the same name may be another one: it is not called done, and its fingerprint is shown (%s)", async (_from, since) => {
+    const user = userEvent.setup();
+    const state = open(keys({ people: [person({})] }), KEEPER, () => { state.keys = keys({ people: [person({})], ...since } as Partial<ServerKeys>); return LOST_ANSWER(); });
+    const sheet = await openAdd(user);
+    await user.type(sheet.getByLabelText(/^Whose key is it/), "Sample Newcomer");
+    await user.click(sheet.getByLabelText(/^The public key/));
+    await user.paste(PUB);
+    await user.click(sheet.getByRole("button", { name: "Add the key" }));
+    const said = await sheet.findByText(text.LOST.same_name);
+    expect(said).toBeVisible();
+    expect(sheet.getByText("SHA256:exampleother")).toBeVisible();
+    expect(sheet.getByLabelText(/^The public key/)).toHaveValue(PUB);
+    expect(state.sent).toHaveLength(1);
+  });
+});
+
+describe("Who can log in to a server: what belongs to one server stays with it", () => {
+  const A = { id: "s1", label: "sample-prod-1" }, B = { id: "s2", label: "sample-prod-2" };
+  const fire = (name: string) => fireEvent.click(screen.getByRole("button", { name, hidden: true })); // behind an open window
+  function Two() {
+    const [server, setServer] = useState(A);
+    return <><button onClick={() => setServer(server === A ? B : A)}>Other server</button><ServerKeysCard server={server} /></>;
+  }
+  function two(part = <Two />, answer: Answer = LOST_ANSWER) {
+    const sent: string[] = [];
+    renderPart(part, KEEPER, (request, url) => {
+      if (!url.pathname.includes("/access/")) return undefined;
+      if (request.method === "GET") return Response.json(keys({ people: [person({})] }));
+      sent.push(url.pathname);
+      return answer();
+    });
+    return sent;
+  }
+
+  it("the add window and the key typed in it are gone on another server, and on the way back", async () => {
+    const user = userEvent.setup();
+    const sent = two();
+    const sheet = await openAdd(user);
+    await user.type(sheet.getByLabelText(/^Whose key is it/), "Sample Newcomer");
+    await user.click(sheet.getByLabelText(/^The public key/));
+    await user.paste(PUB);
+    for (const label of [B.label, A.label]) {
+      fire("Other server");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await user.click(await addButton());
+      const next = within(screen.getByRole("dialog", { name: `Put a key on ${label}` }));
+      expect(next.getByLabelText(/^Whose key is it/)).toHaveValue("");
+      expect(next.getByLabelText(/^The public key/)).toHaveValue("");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("a refusal and a lost answer are not said on another server", async () => {
+    for (const [answer, said] of [[() => apiError(409, "host_hold"), /./], [LOST_ANSWER, text.LOST.not_taken]] as const) {
+      const user = userEvent.setup();
+      const sent = two(<Two />, answer);
+      const dialog = await openRemove(user);
+      await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+      if (typeof said === "string") expect(await dialog.findByText(said)).toBeVisible();
+      else expect(await dialog.findByRole("alert")).toBeVisible();
+      fire("Other server");
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(await screen.findByText("Sample Engineer")).toBeVisible();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(sent).toEqual(["/api/servers/s1/access/remove/"]);
+      cleanup();
+    }
+  });
+
+  it("a change asked for on one server is never sent to another", async () => {
+    function Bare() {
+      const [id, setId] = useState("s1");
+      const change = useKeyChange(id, undefined);
+      return <><button onClick={() => setId("s2")}>Other server</button><button onClick={() => void change.send({ action: "remove", fingerprint: "SHA256:x" })}>Send</button></>;
+    }
+    const sent = two(<Bare />, () => Response.json(keys(), { status: 202 }));
+    await screen.findByRole("button", { name: "Send" });
+    fire("Other server");
+    fire("Send");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("Who can log in to a server: who sees it, and in which language", () => {
   const SERVER: Server = {
     id: "s1", label: "sample-prod-1", provider: "Provider X", region: "eu", address: "198.51.100.7", os: "Debian 13", vcpu: 2, ram_mb: 4096, disk_gb: 80, status: "ready", renewal_date: null,
@@ -474,6 +565,29 @@ describe("Who can log in to a server: who sees it, and in which language", () =>
     await screen.findByText("Address and SSH host key");
     expect(screen.queryByText("Who can log in (SSH)")).toBeNull();
     expect(asked(fetch)).toBe(false);
+  });
+
+  it("browser Back to another server: no window, and nothing sent there", async () => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    const { router } = renderApp("/servers?server=s2", KEEPER, (request, url) => {
+      if (request.method === "POST") sent.push(url.pathname);
+      const id = /^\/api\/servers\/(s[12])\//.exec(url.pathname)?.[1];
+      if (url.pathname === "/api/servers/") return Response.json(page([SERVER]));
+      if (url.pathname.endsWith("/access/")) return Response.json(keys({ people: [person({})] }));
+      return id && url.pathname === `/api/servers/${id}/` ? Response.json({ ...SERVER, id, label: id === "s1" ? "sample-prod-1" : "sample-prod-2" }) : undefined;
+    });
+    await addButton();
+    await act(() => router.navigate("/servers?server=s1"));
+    await screen.findByRole("dialog", { name: "sample-prod-1" });
+    const sheet = await openAdd(user);
+    await user.click(sheet.getByLabelText(/^The public key/));
+    await user.paste(PUB);
+    await act(() => router.navigate(-1));
+    await screen.findByRole("dialog", { name: "sample-prod-2" });
+    expect(await addButton()).toBeEnabled();
+    expect(screen.queryByRole("dialog", { name: /^Put a key on/ })).toBeNull();
+    expect(sent).toEqual([]);
   });
 
   it("speaks Arabic: the card, both windows and a failed change, with no English sentence left", async () => {

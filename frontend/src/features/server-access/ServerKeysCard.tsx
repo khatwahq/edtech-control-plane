@@ -32,7 +32,7 @@ function KeyRow({ name, badges, fingerprint, type, meta, action }: { name: strin
   const fill = useFilledBoardText();
   return (
     <li className="flex items-start gap-3 border-t border-line py-2.5 first:border-t-0 first:pt-0">
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 ar:text-right">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1 ar:[&>code]:text-end">
         <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1"><span dir="auto" className="max-w-full truncate text-[13.5px] font-semibold text-t1">{name}</span>{badges}</span>
         {fingerprint ? <Code>{fingerprint}</Code> : <span className={SMALL}>{fill("Fingerprint not known")}</span>}
         {(type || meta) && <span className={`flex flex-wrap gap-x-3 ${SMALL}`}>{type && <Mono>{type}</Mono>}{meta && <span>{meta}</span>}</span>}
@@ -134,6 +134,10 @@ function StateNote({ data }: { data: ServerKeys }) {
  * with servers.access.manage (the caller checks). A panel whose API does not have it yet (404) shows no card.
  */
 export function ServerKeysCard({ server }: { server: { id: string; label: string } }) {
+  return <KeysOf key={server.id} server={server} />; // an open window, a typed key and what came back belong to one server
+}
+
+function KeysOf({ server }: { server: { id: string; label: string } }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const [poll, setPoll] = useState(0);
@@ -166,7 +170,7 @@ export function ServerKeysCard({ server }: { server: { id: string; label: string
   const close = () => setOpen(null);
   const sending = change.busy || change.notKnown;
   const problem = change.lost
-    ? <LostNote read={change.lost} busy={change.busy} stuck="The card could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void change.lookAgain().then((taken) => { if (taken) close(); })} />
+    ? <LostNote read={change.lost} seen={change.seen} busy={change.busy} stuck="The card could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void change.lookAgain().then((taken) => { if (taken) close(); })} />
     : change.refused ? <FormError message={refusalText(change.refused, fill, language)} /> : null;
   const removeButton = (target: Target) => whyNotRemove(data) === null && (
     <Button type="button" variant="danger" size="compact" className="flex-none" disabled={sending} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}

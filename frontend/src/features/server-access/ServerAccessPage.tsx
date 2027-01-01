@@ -78,11 +78,11 @@ function Row({ row, onLeaving }: { row: AccessKey; onLeaving: Leaving }) {
       <span role="rowheader" className="flex min-w-0 flex-col items-start gap-1 py-2">
         <span dir="auto" className="max-w-full truncate text-[13.5px] font-semibold text-t1">{row.name}</span>
         <span className={`${META} min-[1180px]:hidden`}>{added}</span>
-        <Mono className="max-w-full whitespace-normal break-all ar:text-right text-[12px] text-t3 min-[760px]:hidden">{row.fingerprint}</Mono>
+        <Mono className="max-w-full whitespace-normal break-all ar:text-end text-[12px] text-t3 min-[760px]:hidden">{row.fingerprint}</Mono>
         <span className="flex max-w-full flex-wrap gap-x-3 min-[1180px]:hidden">{on}</span>
       </span>
       <span role="cell" className={`${MID} flex flex-col items-start gap-0.5 py-2`}>
-        <Mono className="max-w-full select-all whitespace-normal break-all ar:text-right text-[12.5px] text-t2">{row.fingerprint}</Mono>
+        <Mono className="max-w-full select-all whitespace-normal break-all ar:text-end text-[12.5px] text-t2">{row.fingerprint}</Mono>
         <Mono className="text-[12px] text-t3">{row.type}</Mono>
       </span>
       <span role="cell" className={`${WIDE} text-[13px] leading-[1.6] text-t2`}>{added}</span>
@@ -115,7 +115,7 @@ function StillThere({ rows, started, onLeaving }: { rows: AccessKey[]; /** By pe
           <li key={row.id} className="flex min-w-0 items-start gap-3 rounded-lg bg-surface px-3.5 py-2.5 max-[560px]:flex-col"><div className="flex min-w-0 flex-1 flex-col items-start gap-1">
             <span dir="auto" className="max-w-full truncate text-[13.5px] font-semibold text-t1">{row.name}</span>
             <span className={META}>{fill("Removed on {day} by {person}", { day: formatInstantDayIn(row.removed_at, language), person: row.removed_by ?? "—" })}</span>
-            <Mono className="max-w-full whitespace-normal break-all ar:text-right text-[12px] text-t3">{row.fingerprint}</Mono>
+            <Mono className="max-w-full whitespace-normal break-all ar:text-end text-[12px] text-t3">{row.fingerprint}</Mono>
             <span className="flex max-w-full flex-wrap gap-x-3 text-[12.5px] text-t2">{fill("Still on:")} {!opensServers ? <Servers servers={row.servers} /> : row.servers.map((server) => (
               <Link key={server.id} to={`/servers?server=${encodeURIComponent(server.id)}`} className="max-w-full font-medium text-primary-text hover:underline"><Mono className="max-w-full truncate align-bottom">{server.label}</Mono></Link>
             ))}</span>

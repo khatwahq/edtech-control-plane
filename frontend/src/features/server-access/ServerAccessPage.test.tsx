@@ -1,11 +1,13 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 
 import { BOARD_AR } from "@/i18n/designBoards";
 import { apiError, meWith } from "@/test/api";
-import { renderApp } from "@/test/renderApp";
+import { renderApp, renderPart } from "@/test/renderApp";
 
 import { FAILED, KEY_ERRORS, OTHER_ERRORS, pastedProblem } from "./keyText";
+import { RemovePerson } from "./RemovePerson";
 import type { AccessKey, ServerAccess } from "./serverAccessApi";
 import { LOST, REFUSED_UNKNOWN, SESSION_STAYS, namesIn } from "./serverKeysText";
 
@@ -29,6 +31,24 @@ function open(first: ServerAccess, me = KEEPER, refuse?: Response) {
 }
 
 describe("Server access", () => {
+  it("the remove window of one person never becomes another's", async () => {
+    const user = userEvent.setup();
+    function Two() {
+      const [id, setId] = useState("k1");
+      return <><button onClick={() => setId("k2")}>Other person</button><RemovePerson row={row({ id, name: id === "k1" ? "Sample Engineer" : "Sample Helper", servers: ON })} onLeaving={() => {}} /></>;
+    }
+    const sent: string[] = [];
+    renderPart(<Two />, KEEPER, (request, url) => { if (request.method === "POST") sent.push(url.pathname); return apiError(409, "brand_new_code"); });
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = within(screen.getByRole("alertdialog", { name: "Remove the key of Sample Engineer?" }));
+    await user.click(dialog.getByRole("radio", { name: "Only off the list" }));
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText(REFUSED_UNKNOWN)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Other person", hidden: true }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent).toHaveLength(1);
+  });
+
   it("in an Arabic sentence each server's name is kept apart, and the list runs from the right", () => {
     expect(namesIn(["sample-prod-1", "sample-prod-2"], "en")).toBe("sample-prod-1, sample-prod-2");
     expect(namesIn(["sample-prod-1", "sample-prod-2"], "ar")).toBe("\u200f\u2068sample-prod-1\u2069، \u2068sample-prod-2\u2069");

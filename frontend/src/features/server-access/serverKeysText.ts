@@ -86,6 +86,7 @@ export const LOST = {
   not_taken: "No answer came back at first. The request is not recorded, so you can send it again.",
   unsaid: "No answer came back, and the list does not say whether the removal has started: the server's page does. You can send it again, a second time changes nothing.",
   other: "No answer came back, and another change came in since. Look at how it stands now, then decide.",
+  same_name: "No answer came back. A key under the same name was recorded since, but it is not certain that it is the one you sent. Compare its fingerprint with the person's own, then decide.",
 } as const;
 export type LostRead = keyof typeof LOST;
 export const READ_LOST = "No answer came back, so it is not known whether the read was started.";

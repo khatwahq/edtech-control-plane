@@ -68,7 +68,7 @@ export function AddServerKey({ label, data, change, problem, close }: WindowProp
               <LabeledSelect label={fill("Person")} required value={person ? picked : ""} onValueChange={(next) => { setPicked(next); reset(); }}
                 error={asked && !person ? fill("Choose a person first.") : null}
                 options={[{ value: "", label: fill("Choose a person"), disabled: true }, ...off.map((row) => ({ value: row.id, label: row.can_add ? row.name : fill("{name} (RSA key, not accepted)", { name: row.name }), disabled: !row.can_add }))]} />
-              {person && <div className="flex min-w-0 flex-col items-start gap-1 ar:text-right"><span className="text-[12px] text-t3">{fill("Key fingerprint")}</span><Code>{person.fingerprint}</Code></div>}
+              {person && <div className="flex min-w-0 flex-col items-start gap-1 ar:[&>code]:text-end"><span className="text-[12px] text-t3">{fill("Key fingerprint")}</span><Code>{person.fingerprint}</Code></div>}
               {rsa.length > 0 && (
                 <p className="m-0 text-[12.5px] leading-[1.65] text-t2">
                   {fill("Servers take ed25519 and ecdsa keys only. An RSA key has to be replaced with a new one first: {names}.", { names: namesIn(rsa.map((row) => row.name), language) })}
