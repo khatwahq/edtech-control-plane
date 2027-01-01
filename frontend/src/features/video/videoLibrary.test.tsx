@@ -336,7 +336,7 @@ describe("The client's video library: how a request ended", () => {
     expect(box.queryByText(/more than one with this name|أكتر من واحدة بالاسم/)).toBeNull();
   });
 
-  it.each([["en", "The work stopped before its end. Press Check settings to try again."], ["ar", "الشغل وقف قبل ما يخلص. دوس «راجع الإعدادات» علشان تجرّب تاني."]] as const)("(%s) a check that was lost says to try again", async (language, text) => {
+  it.each([["en", "The work stopped before its end. Press Check settings to try again."], ["ar", "الشغل وقف قبل ما يخلص. دوس «راجع الإعدادات» علشان تحاول تاني."]] as const)("(%s) a check that was lost says to try again", async (language, text) => {
     open(serve([{ ...LINKED, job: job({ action: "check", state: "failed", failure_code: "worker_lost" }) }]), MANAGE, language);
     expect((await card(ENDS[language].title)).getByText(text)).toBeVisible();
   });
@@ -357,7 +357,7 @@ describe("The client's video library: how a request ended", () => {
     ["one to link", { ...NONE, job: failed({ failure_code: "library_exists" }) }],
     ["several of the name", { ...NONE, job: failed({ failure_code: "library_exists", library_id: null }) }],
   ];
-  const PRESS = { en: /\bpress\b|try again|ask again|then link it|check settings/i, ar: /دوس «|جرّب تاني|اطلبه تاني|وبعدين اربطها|راجع الإعدادات/ };
+  const PRESS = { en: /\bpress\b|try again|ask again|then link it|check settings/i, ar: /دوس «|حاول تاني|اطلبه تاني|وبعدين اربطها|راجع الإعدادات/ };
   const WHO = {
     en: { viewer: "The next step is for someone who may manage clients' video.", archived: "The client is archived, so nothing more can be done here." },
     ar: { viewer: "الخطوة الجاية محتاجة حد معاه صلاحية إدارة فيديو العملاء.", archived: "العميل ده متأرشف، فمفيش حاجة تانية تتعمل هنا." },
