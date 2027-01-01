@@ -1,5 +1,5 @@
 import type { SiteServer } from "./siteSettingsApi";
-import { FIELDS, type FieldKey, changeOf, clean, hintsOf, inOrder, isPastAlarm, latinDigits, linesOf, openExams, problemOf, reasonOf, secondAgrees, valuesOn } from "./siteSettingsRules";
+import { FIELDS, changeOf, clean, hintsOf, inOrder, isPastAlarm, latinDigits, linesOf, openExams, problemOf, reasonOf, sameValue, secondAgrees, tidy, type FieldKey, valuesOn } from "./siteSettingsRules";
 
 const ALL = { contact: true, payment: true };
 const server = (id: string, over: Partial<SiteServer> = {}): SiteServer => ({
@@ -73,7 +73,7 @@ describe("the contract's rules", () => {
   it.each([
     ["contact.phone", "0000000"], ["contact.phone", "0".repeat(25)], ["contact.phone", "٠١٠٠٠٠٠٠"], ["contact.phone", "000-000-000"], ["contact.whatsapp", "0000000000"],
     ["contact.whatsapp", "+"], ["contact.whatsapp", "+0 000 000 000"], ["contact.whatsapp", "+20 0"], ["contact.email", "é@example.test"], ["payment.wallet", "０１０"], ["contact.email", "a@example"], ["contact.address", "a <b>"], ["contact.address_en", "x".repeat(201)],
-    ["payment.wallet", "x".repeat(201)], ["payment.instapay", "a\nb"], ["payment.instructions", "x".repeat(1001)],
+    ["payment.wallet", "x".repeat(201)], ["payment.instapay", "a\nb"], ["payment.wallet", "010\t010"], ["contact.phone", "0100 0000\n0100"], ["contact.address", "a\u2028b"], ["contact.email", "a@example.test\x85b"], ["payment.instructions", "x".repeat(1001)],
   ] as const)("%s does not take %j", (key, value) => expect(problemOf(key, value)).toBeTruthy());
 });
 
@@ -150,5 +150,23 @@ describe("what is said", () => {
     expect(openExams(server("1", { open_timed_exams: null }), true)).toBeNull();
     expect(openExams(server("1", { job: { ...job, reason: "open_timed_exams" } }), true)).toBeNull();
     expect(openExams(server("1", { open_timed_exams: 3, job: { ...job, reason: "open_timed_exams" } }), true)).toBe(3);
+  });
+});
+
+describe("line breaks and tabs, as the API takes them", () => {
+  it("one line: kept inside, so that two numbers never become one, and taken off at the ends", () => {
+    for (const mark of ["\n", "\t", "\v", "\f", "\r", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]) {
+      expect(tidy(field("payment.wallet"), `010${mark}020`)).toBe(`010${mark}020`);
+      expect(problemOf("payment.wallet", `010${mark}020`)).toBe("One line only: take out the line breaks and tabs.");
+      expect(tidy(field("payment.wallet"), `${mark}010${mark}`)).toBe("010");
+      expect(clean(`${mark}010${mark}`, "payment.wallet")).toBe("010");
+    }
+  });
+  it("the instructions: every break is a line break, a tab a space", () => {
+    expect(clean("one\r\ntwo\rthree\u2028four\tfive", "payment.instructions")).toBe("one\ntwo\nthree\nfour five");
+  });
+  it("spaces that somebody wrote around a value by hand are no difference", () => {
+    expect(sameValue("payment.wallet", " 010 ", "010")).toBe(true);
+    expect(sameValue("contact.email", null, "")).toBe(false);
   });
 });

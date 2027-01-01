@@ -15,7 +15,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useGetSiteSettingsQuery, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
-import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, WHO_FINISHES, failedReadOf, hasArabicDigits, isWorking, paceOf, takesEdits, valueOf, valuesOn } from "./siteSettingsRules";
+import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, WHO_FINISHES, failedReadOf, hasArabicDigits, isWorking, mayStillRun, paceOf, takesEdits, valueOf, valuesOn } from "./siteSettingsRules";
 import { SiteSettingsSheet } from "./SiteSettingsSheet";
 import { namesOf, useWhen } from "./text";
 
@@ -45,7 +45,7 @@ type Open = { way: "edit" } | { way: "finish" | "correct"; server: string };
 /** An earlier change was cut off: what that means for the values below, and the two ways on, or who has them. */
 function CutOff({ server, mayFinish, open }: { server: SiteServer; /** null: nobody, since the client is archived. */ mayFinish: boolean | null; open: (sheet: Open) => void }) {
   const fill = useFilledBoardText();
-  const waits = server.state !== "known" || isWorking(server.job);
+  const waits = server.state !== "known" || isWorking(server.job) || mayStillRun(server, Date.now());
   return (
     <div className="flex flex-col items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.7] text-warn-text">
       <p className="m-0">{fill("An earlier change on this server was cut off. The values here are those in its file. The site may still run with the ones before.")}</p>

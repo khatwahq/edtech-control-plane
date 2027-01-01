@@ -43,14 +43,32 @@ export function valueOf(server: SiteServer, key: FieldKey): string | null | unde
 }
 
 /** For payment, null and "" are the same: nothing is shown. For contact they are not. */
-const plain = (key: FieldKey, value: string | null | undefined) => (blockOf(key) === "payment" && value === null ? "" : value);
+const plain = (key: FieldKey, value: string | null | undefined) => (blockOf(key) === "payment" && value === null ? "" : value?.trim()); // spaces around a value that somebody wrote by hand do not count
 export const sameValue = (key: FieldKey, a: string | null | undefined, b: string | null | undefined) => plain(key, a) === plain(key, b);
 
 /** What a paste may bring along and nobody can see (writing direction, zero width, byte order, blank letters): the API takes the same out (`clean` in site_changes.py). */
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\u034f\u115f\u1160\u3164\uffa0]/gu;
-/** A line break stays and is judged by the field's rule. The two joiners are part of how Arabic and emoji are written: the instructions may hold them. */
-const withoutMarks = (value: string, key?: FieldKey) => value.replace(HIDDEN, (mark) => ((key === "payment.instructions" ? "\n\r\u200c\u200d" : "\n\r").includes(mark) ? mark : ""));
-export const clean = (value: string, key?: FieldKey) => withoutMarks(value, key).replace(/\r\n?/g, "\n").trim();
+/** The API says the same about such a value. */
+export const ONE_LINE = "One line only: take out the line breaks and tabs.";
+/** Line breaks and the tab. In a field of one line they are never dropped in silence: two numbers would become one. */
+const BREAKS = "\t\n\v\f\r\x1c\x1d\x1e\x85\u2028\u2029";
+const isBreak = (mark: string | undefined) => mark !== undefined && BREAKS.includes(mark);
+/** The instructions have lines, and may hold the two joiners: these are part of how Arabic and emoji are written. */
+function withoutMarks(value: string, key?: FieldKey): string {
+  if (key === "payment.instructions") {
+    return [...value.replace(/\r\n/g, "\n")].map((mark) => (mark === "\t" ? " " : isBreak(mark) ? "\n" : mark)).join("").replace(HIDDEN, (mark) => ("\n\u200c\u200d".includes(mark) ? mark : ""));
+  }
+  const kept = value.replace(HIDDEN, (mark) => (isBreak(mark) ? mark : ""));
+  let [from, to] = [0, kept.length];
+  while (from < to && isBreak(kept[from])) from += 1;
+  while (to > from && isBreak(kept[to - 1])) to -= 1;
+  return kept.slice(from, to);
+}
+export const clean = (value: string, key?: FieldKey) => withoutMarks(value, key).trim();
+/** Whether a text has a line break or a tab inside, which a field of one line cannot take. */
+export const hasBreaks = (value: string) => [...clean(value)].some(isBreak);
+/** A value of several lines that somebody wrote into the file by hand, in a field of one: the browser would join its lines. */
+export const onOneLine = (value: string) => [...value].map((mark) => (isBreak(mark) ? " " : mark)).join("");
 
 /** ٠-٩ and ۰-۹ as 0-9, one for one; everything else stays as typed. */
 export const latinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 0xf));
@@ -63,6 +81,7 @@ export function problemOf(key: FieldKey, raw: string): string | undefined {
   const value = clean(raw, key);
   if (!value) return undefined;
   const length = [...value].length;
+  if (key !== "payment.instructions" && hasBreaks(value)) return ONE_LINE;
   switch (key) {
     case "contact.phone":
       if (!/^\+?[0-9 ]+$/.test(value)) return "Digits 0 to 9 and spaces only, with + at the start if there is one.";
@@ -73,12 +92,11 @@ export function problemOf(key: FieldKey, raw: string): string | undefined {
       return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(value) ? undefined : "A full address, such as name@example.com.";
     case "contact.address":
     case "contact.address_en":
-      if (/[<>\n]/.test(value)) return "One line, without < or >.";
+      if (/[<>]/.test(value)) return "One line, without < or >.";
       return length > 200 ? "Up to 200 characters." : undefined;
     case "payment.instructions":
       return length > 1000 ? "Up to 1000 characters." : undefined;
     default:
-      if (value.includes("\n")) return "One line only.";
       if (/\p{Nd}/u.test(latinDigits(value).replace(/[0-9]/g, ""))) return "Use the digits 0 to 9.";
       return length > 200 ? "Up to 200 characters." : undefined;
   }
@@ -187,7 +205,7 @@ const REASONS: Record<string, ReasonText> = {
   unreachable: { site: "unchanged", again: "confirm", text: "No connection to the server. Nothing was sent." },
   rolled_back: { site: "old", again: "confirm", text: "The site did not start with the new values." },
   rollback_failed: { site: "down", again: null, text: "The site did not start with the new values, and the old ones did not come back either. The site may be down." },
-  no_answer: { site: "unknown", again: null, text: "No clear answer came back, so it is not known whether the change is there." },
+  no_answer: { site: "unknown", again: null, text: "No clear answer came back, so it is not known yet whether the change is there." },
   not_applied: { site: "unchanged", again: "confirm", text: "No clear answer came back at first. The server was read again since, and the change is not there." },
   not_allowed: { site: "unchanged", again: null, text: "The right to change this was taken away before the change ran. Nothing was sent." },
   write_failed: { site: "unchanged", again: "confirm", text: "The server could not write its settings file, perhaps because its disk is full." },
@@ -215,7 +233,7 @@ export function reasonOf(job: SiteJob): ReasonText {
 }
 
 /** Whether the normal form may write to it. A cut-off change is finished or corrected first, alone; "not known" closes nothing. */
-export const takesEdits = (server: SiteServer) => server.state === "known" && server.unfinished_change !== true;
+export const takesEdits = (server: SiteServer) => server.state === "known" && server.unfinished_change !== true && !mayStillRun(server, Date.now());
 
 /** The read that failed last, when it is what ran last: then it says why the server's values are old. */
 export const failedReadOf = (server: SiteServer) => (server.job?.action === "show" && server.job.state === "failed" ? server.job : null);
@@ -229,9 +247,20 @@ export const siteOf = (job: SiteJob, server: SiteServer) => {
 /** Who may finish or correct a cut-off change: either block may be in it. */
 export const WHO_FINISHES = "Only a person who may change both the contact details and the payment numbers can finish it or correct it.";
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 /** The panel reads the server of an unclear change again at once, then every ten minutes for six hours (READ_AGAIN_FOR in site_changes.py). */
 export const stillChecks = (change: SiteJob | null, now: number) => change?.state === "unclear" && now - Date.parse(change.at) < 6 * HOUR;
+/**
+ * Whether an unclear change may still be at work on the server, which takes no other change until then (`_may_still_run` in
+ * site_changes.py: half an hour, and the next read after it). One that a later read found cut off has ended.
+ */
+export function mayStillRun(server: SiteServer, now: number): boolean {
+  const change = server.last_change;
+  if (change?.state !== "unclear" || now - Date.parse(change.at) >= 40 * MINUTE) return false;
+  return !(server.unfinished_change === true && server.state === "known" && server.read_at !== null && Date.parse(server.read_at) > Date.parse(change.at) + MINUTE);
+}
+export const STILL_AT_IT = "The server may still be at it, and the new value may already be on the site. The panel finds out by itself, in 40 minutes at most if it can reach the server. Until then this server takes no other change.";
 export const STOPPED_CHECKING = "The panel does not check by itself any more. Read the server again.";
 /** How often the page asks: while a job works often, while an unclear change waits for the panel's next read calmly, otherwise never. */
 export const paceOf = (servers: SiteServer[], now: number) =>
@@ -254,6 +283,6 @@ export const REFUSED: Record<string, string> = {
   unfinished_change: "An earlier change on {server} was cut off. Nothing was sent. Finish it or correct it on its own line first.",
   not_offered: "{server} runs an older release or older scripts. Nothing was sent.",
   deployment_in_progress: "A deployment is running on {server}. Wait until it ends. Nothing was sent.",
-  settings_job_running: "Another change or read is running on {server}. Wait until it ends. Nothing was sent.",
+  settings_job_running: "{server} takes no change now: another one is under way, or it is not known yet how the last one ended. The server may still be at it, and the new value may already be on the site. The panel finds out by itself, in 40 minutes at most if it can reach the server. Nothing was sent.",
   client_archived: "This client is archived. Nothing was sent.",
 };

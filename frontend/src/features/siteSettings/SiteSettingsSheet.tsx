@@ -17,7 +17,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { Hints, JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
 import {
-  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, WHO_FINISHES, changeOf, clean, failedReadOf, hasArabicDigits, hintsOf, inOrder, latinDigits, isWorking, linesOf, openExams, problemOf,
+  CONTACT_FIELDS, type Draft, type FieldKey, type Line, ONE_LINE, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, WHO_FINISHES, changeOf, clean, failedReadOf, hasArabicDigits, hasBreaks, hintsOf, inOrder, latinDigits, isWorking, linesOf, onOneLine, openExams, problemOf,
   reasonOf, sameValue, secondAgrees, takesEdits, tidy, valueOf, valuesOn,
 } from "./siteSettingsRules";
 import { namesOf } from "./text";
@@ -76,12 +76,20 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   const emptied = typed !== undefined && clean(typed, field.key) === "" && !servers.every((server) => sameValue(field.key, valueOf(server, field.key), ""));
   const builtIn = typed === undefined && contact && base === null;
   const [tidied, setTidied] = useState(AS_TYPED);
+  const [several, setSeveral] = useState(false);
+  // the browser would take the line breaks out and make one number of two
+  const oneLine = (event: ClipboardEvent | DragEvent) => {
+    const stops = hasBreaks(("clipboardData" in event ? event.clipboardData : event.dataTransfer).getData("text"));
+    if (stops) event.preventDefault();
+    setSeveral(stops);
+  };
   const change = (value: string) => {
     // back to what stands there, or a null typed in and wiped again: not a change
     if (value === (base ?? "")) onType(undefined);
     else onType(value);
   };
-  const help = problem ? <span className="text-warn-text">{fill(problem)}</span>
+  const help = several ? <span role="status" className="text-warn-text">{fill("Nothing was pasted: the text has more than one line, or a tab in it, and this field takes one line. Copy one value only.")}</span>
+    : problem ? <span className="text-warn-text">{fill(problem)}</span>
     : emptied ? <span className="text-warn-text">{fill("Nothing will be shown to students here.")}</span>
     : hintsOf(field, typed ?? base).length > 0 ? <Hints field={field} value={typed ?? base} />
     : typed === undefined && base === undefined ? fill("What stands there now is not known.")
@@ -91,6 +99,7 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   const props = {
     ...PRIVATE, value: typed ?? base ?? "", dir: field.mono || field.ltr ? "ltr" : "auto",
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setSeveral(false);
       setTidied(tidyField(field, event.target, tidied));
       change(event.target.value);
     },
@@ -98,7 +107,7 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <FormField label={fill(field.label)} help={help} error={error ?? (pressed && problem ? fill(problem) : undefined)}>
-        {field.key === "payment.instructions" ? <TextAreaControl {...props} rows={4} /> : <TextControl {...props} mono={field.mono} style={field.mono ? inOrder(props.value) : undefined} inputMode={field.key === "contact.phone" || field.key === "contact.whatsapp" ? "tel" : undefined} />}
+        {field.key === "payment.instructions" ? <TextAreaControl {...props} rows={4} /> : <TextControl {...props} value={onOneLine(props.value)} onPaste={oneLine} onDrop={oneLine} mono={field.mono} style={field.mono ? inOrder(props.value) : undefined} inputMode={field.key === "contact.phone" || field.key === "contact.whatsapp" ? "tel" : undefined} />}
       </FormField>
       {typed !== undefined && <TidiedNote done={tidied} />}
       {(typed !== undefined || builtIn || hasArabicDigits(field, base)) && (
@@ -445,7 +454,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     <section className="flex flex-col gap-4">
       <h3 className="m-0 text-[13.5px] font-semibold text-t1">{heading}</h3>
       {list.map((field) => (
-        <EditField key={field.key} field={field} servers={targets} typed={draft[field.key]} pressed={pressed} error={fields[field.key] && (language === "ar" ? fill("The server did not accept the value.") : fields[field.key]!.join(" "))}
+        <EditField key={field.key} field={field} servers={targets} typed={draft[field.key]} pressed={pressed} error={fields[field.key] && (fields[field.key]!.join(" ") === ONE_LINE ? fill(ONE_LINE) : language === "ar" ? fill("The server did not accept the value.") : fields[field.key]!.join(" "))}
           onType={(value) => type(field.key, value)} onUndo={() => type(field.key, undefined)} />
       ))}
     </section>
@@ -465,7 +474,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
             ))}
             {others.map((server) => (
               <span key={server.server} className="text-[12.5px] leading-[1.6] text-t3">
-                {fill(server.state === "known" ? "{server}: an earlier change there was cut off, so it is left out. Finish it or correct it on its own line." : server.state === "not_offered" ? "{server}: not on this server yet, so it is left out." : server.state === "unreachable" ? "{server}: it could not be read, so it is left out." : "{server}: not read yet, so it is left out.", { server: server.name })}{server.state === "unreachable" && failedReadOf(server) && ` ${fill(reasonOf(failedReadOf(server)!).text)}`}
+                {fill(server.state === "known" ? server.unfinished_change !== true ? "{server}: it is not known yet how its last change ended, so it is left out, for 40 minutes at most. The new value may already be on its site." : "{server}: an earlier change there was cut off, so it is left out. Finish it or correct it on its own line." : server.state === "not_offered" ? "{server}: not on this server yet, so it is left out." : server.state === "unreachable" ? "{server}: it could not be read, so it is left out." : "{server}: not read yet, so it is left out.", { server: server.name })}{server.state === "unreachable" && failedReadOf(server) && ` ${fill(reasonOf(failedReadOf(server)!).text)}`}
               </span>
             ))}
           </div>

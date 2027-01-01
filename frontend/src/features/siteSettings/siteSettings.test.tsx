@@ -138,7 +138,7 @@ describe("the card", () => {
     [{ state: "failed", result: null, reason: "rolled_back" }, "Not changed", /^The site did not start with the new values\. The old values are back/],
     [{ state: "failed", result: null, reason: "not_applied" }, "Not changed", /the change is not there\. This server keeps its old values\.$/],
     [{ state: "failed", result: null, reason: "bad_value", field: "payment.wallet" }, "Not changed", /^Mobile wallet: The server did not accept the value\./],
-    [{ state: "unclear", result: null, reason: "no_answer" }, "Not clear", /it is not known whether the change is there/],
+    [{ state: "unclear", result: null, reason: "no_answer" }, "Not known yet", /it is not known yet whether the change is there/],
   ] as const)("a last change %j is still said after a later read", async (over, badge, words) => {
     open(world(settings([server("1", { job: READ, last_change: job(over) })])));
     const box = await card();
@@ -463,7 +463,7 @@ describe("the sheet", () => {
   it.each([
     [{ state: "done" }, "Confirmed by the server", false],
     [{ state: "failed", result: null, reason: "not_applied" }, "Not changed", true],
-    [{ state: "unclear", result: null, reason: "no_answer" }, "Not clear", false],
+    [{ state: "unclear", result: null, reason: "no_answer" }, "Not known yet", false],
     [{ id: "other" }, "Another change came after yours. The card shows how it stands.", false],
   ] as const)("read again after sending: the result is the API's last change, %j", async (over, words, again) => {
     const user = userEvent.setup();
@@ -729,7 +729,7 @@ describe.each(BOTH)("a change that was cut off (%s)", (language) => {
   it("new values in the file with the change still cut off stay unclear: the card adds nothing of its own", async () => {
     open(world(settings([cutOff("1", { job: job({ id: "r1", action: "show", result: null }), last_change: job({ state: "unclear", result: null, reason: "no_answer" }) })])), me());
     const box = await named();
-    expect(box.getByText(say("Not clear"))).toBeVisible();
+    expect(box.getByText(say("Not known yet"))).toBeVisible();
     expect(box.getByText(is(CUT))).toBeVisible();
     expect(box.queryByText(say("Confirmed by the server"))).toBeNull();
   });
@@ -944,12 +944,130 @@ describe.each(BOTH)("the write half as the API has it (%s)", (language) => {
 
   it("an unclear change says that the panel keeps checking; after its six hours it says that it stopped", async () => {
     const unclear = (minutes: number) => job({ state: "unclear", result: null, reason: "no_answer", at: new Date(Date.now() - minutes * 60_000).toISOString() });
-    open(world(settings([server("1", { job: unclear(5) }), server("2", { job: unclear(400) })])), me);
+    open(world(settings([server("1", { job: unclear(50) }), server("2", { job: unclear(400) })])), me);
     const box = await named();
     const line = (name: string) => within(box.getByRole("region", { name }));
-    const WORDS = "No clear answer came back, so it is not known whether the change is there.";
+    const WORDS = "No clear answer came back, so it is not known yet whether the change is there.";
     expect(line("sample-1").getByText(`${say(WORDS)} ${say("The panel keeps checking by itself for some hours.")}`)).toBeVisible();
     expect(line("sample-2").getByText(`${say(WORDS)} ${say("The panel does not check by itself any more. Read the server again.")}`)).toBeVisible();
+  });
+});
+
+describe.each(BOTH)("a change that is not known yet (%s)", (language) => {
+  const { say, has } = speaks(language);
+  const me: Me = { ...EDITOR, language };
+  const named = () => card(say("Contact and payment: what students see"));
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const unclear = (minutes: number) => job({ state: "unclear", result: null, reason: "no_answer", at: ago(minutes) });
+  const LATER = job({ id: "r1", action: "show", result: null, at: ago(0) });
+  const WAITS = "The server may still be at it, and the new value may already be on the site. The panel finds out by itself, in 40 minutes at most if it can reach the server. Until then this server takes no other change.";
+  const LEFT_OUT = "{server}: it is not known yet how its last change ended, so it is left out, for 40 minutes at most. The new value may already be on its site.";
+
+  it("for 40 minutes: not known yet, never failed, what may be so, how long, and no other change", async () => {
+    open(world(settings([server("1", { job: LATER, last_change: unclear(5) })])), me);
+    const box = await named();
+    expect(box.getByText(say("Not known yet"))).toBeVisible();
+    expect(box.getByText(`${say("No clear answer came back, so it is not known yet whether the change is there.")} ${say(WAITS)}`)).toBeVisible();
+    for (const word of ["Not changed", "The change failed"]) expect(box.queryByText(say(word))).toBeNull();
+    expect(box.getByRole("button", { name: say("Edit") })).toBeDisabled();
+    expect(box.getByRole("button", { name: say("Read again") })).toBeEnabled();
+  });
+
+  it("after that the server takes a change again, so nobody is locked out by an answer that never comes", async () => {
+    open(world(settings([server("1", { job: LATER, last_change: unclear(41) })])), me);
+    const box = await named();
+    expect(box.getByText(say("Not known yet"))).toBeVisible();
+    expect(box.getByRole("button", { name: say("Edit") })).toBeEnabled();
+  });
+
+  it("of two servers only that one is left out, with the reason", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([server("1", { job: LATER, last_change: unclear(5) }), server("2")]));
+    open(it_, me);
+    await user.click((await named()).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    expect(sheet.getByText(has(LEFT_OUT, { server: "sample-1" }))).toBeVisible();
+    expect(sheet.queryByRole("checkbox", { name: "sample-1" })).toBeNull();
+    expect(sheet.getByRole("checkbox", { name: "sample-2" })).toBeChecked();
+  });
+
+  it.each([
+    ["a read since then found it cut off: it has ended", { state: "known", read_at: ago(2) }, true],
+    ["that is from before the change", { state: "known", read_at: ago(9) }, false],
+    ["the last read failed", { state: "unreachable", read_at: ago(2) }, false],
+  ] as const)("a cut-off change, %s", async (_, over, on) => {
+    open(world(settings([server("1", { ...over, unfinished_change: true, job: LATER, last_change: unclear(5) })])), me);
+    const finish = (await named()).getByRole("button", { name: (name) => plainText(name) === say("Finish the change: {server}", { server: "sample-1" }) });
+    if (on) expect(finish).toBeEnabled(); else expect(finish).toBeDisabled();
+  });
+
+  it("409 settings_job_running says the same, also when the page shows no job, and what was typed stays", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([server("1"), server("2")]), { onSend: () => apiError(409, "settings_job_running", { server: "1" }) });
+    open(it_, me);
+    await user.click((await named()).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    const next = sheet.getByRole("button", { name: say("Continue · control") });
+    await waitFor(() => expect(next).toBeEnabled());
+    await retype(user, sheet.getByLabelText(say("Email")), "new@example.test");
+    await user.click(next);
+    it_.state.now = settings([server("1", { last_change: unclear(3) }), server("2")], { version: 8 });
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    expect(await sheet.findByText(has("{server} takes no change now: another one is under way, or it is not known yet how the last one ended. The server may still be at it, and the new value may already be on the site. The panel finds out by itself, in 40 minutes at most if it can reach the server. Nothing was sent.", { server: "sample-1" }))).toBeVisible();
+    expect(await sheet.findByText(has(LEFT_OUT, { server: "sample-1" }))).toBeVisible();
+    expect(sheet.getByLabelText(say("Email"))).toHaveValue("new@example.test");
+  });
+});
+
+describe.each(BOTH)("a text of several lines in a field of one (%s)", (language) => {
+  const { say } = speaks(language);
+  const REFUSED_PASTE = "Nothing was pasted: the text has more than one line, or a tab in it, and this field takes one line. Copy one value only.";
+  const form = async (user: ReturnType<typeof userEvent.setup>, it_ = world(settings([server("1")]))) => {
+    open(it_, { ...EDITOR, language });
+    await user.click((await card(say("Contact and payment: what students see"))).getByRole("button", { name: say("Edit") }));
+    return within(await screen.findByRole("dialog"));
+  };
+  it.each(["010 0000 0000\n010 0000 0001", "010 0000 0000\t010 0000 0001", "010 0000 0000\u2028010 0000 0001"])("%j is not pasted, the field keeps its text, and it says why", async (text) => {
+    const user = userEvent.setup();
+    const sheet = await form(user);
+    for (const label of ["Mobile wallet", "Address"]) {
+      const input = sheet.getByLabelText<HTMLInputElement>(say(label));
+      const before = input.value;
+      await user.click(input);
+      await user.paste(text);
+      expect(input).toHaveValue(before);
+    }
+    expect(sheet.getAllByText(say(REFUSED_PASTE))).toHaveLength(2);
+    await user.type(sheet.getByLabelText(say("Mobile wallet")), "1");
+    expect(sheet.getAllByText(say(REFUSED_PASTE))).toHaveLength(1);
+  });
+  it("a break or tab at the end of a copied number is simply left off", async () => {
+    const user = userEvent.setup();
+    const sheet = await form(user);
+    const wallet = sheet.getByLabelText(say("Mobile wallet"));
+    await user.clear(wallet);
+    await user.paste("\u200f010 0000 0002\t\r\n");
+    expect(wallet).toHaveValue("010 0000 0002");
+    expect(sheet.queryByText(say(REFUSED_PASTE))).toBeNull();
+  });
+  it("the instructions take several lines", async () => {
+    const user = userEvent.setup();
+    const sheet = await form(user);
+    await user.click(sheet.getByLabelText(say("Payment instructions")));
+    await user.paste("one\ntwo");
+    expect(sheet.getByLabelText(say("Payment instructions"))).toHaveValue("one\ntwo");
+  });
+  it("a 400 of the API on that field stands at the field", async () => {
+    const user = userEvent.setup();
+    const words = "One line only: take out the line breaks and tabs.";
+    const sheet = await form(user, world(settings([server("1")]), { onSend: () => apiError(400, "invalid_input", { fields: { "contact.address": [words] } }) }));
+    await waitFor(() => expect(sheet.getByRole("button", { name: say("Continue · control") })).toBeEnabled());
+    await retype(user, sheet.getByLabelText(say("Address")), "2 Sample street");
+    await user.click(sheet.getByRole("button", { name: say("Continue · control") }));
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    await waitFor(() => expect(sheet.getByLabelText(say("Address"))).toBeInvalid());
+    expect(sheet.getByText(say(words))).toBeVisible();
+    expect(sheet.getByLabelText(say("Address"))).toHaveValue("2 Sample street");
   });
 });
 
@@ -978,7 +1096,7 @@ describe("following an unclear change", () => {
       act(() => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
       it_.state.now = settings([server("1", { job: READ_DONE(), last_change: job({ at: new Date().toISOString() }) })]);
       await act(() => vi.advanceTimersByTimeAsync(65_000));
-      expect(screen.queryByText("Not clear")).toBeNull();
+      expect(screen.queryByText("Not known yet")).toBeNull();
       const settled = gets();
       await act(() => vi.advanceTimersByTimeAsync(300_000));
       expect(gets()).toBe(settled);
