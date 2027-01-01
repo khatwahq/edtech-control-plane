@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lock } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -132,6 +132,7 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
   const settings = useGetSiteSettingsQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
   const [refresh, refreshing] = useRefreshSiteSettingsMutation();
   const [refused, setRefused] = useState<unknown>(null);
+  const asking = useRef(false);
   const [sheet, setSheet] = useState<Open | null>(null);
   const data = settings.currentData;
   // an unclear change is read again by the panel itself and settled there: the card follows, calmly
@@ -150,7 +151,10 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
   const mayFinish = client.status === "archived" ? null : data.can_edit.contact && data.can_edit.payment;
   const anyOpen = data.servers.some(takesEdits);
   async function readAgain() {
+    if (asking.current) return; // several presses may come before the button is off
+    asking.current = true;
     const result = await refresh(client.id);
+    asking.current = false;
     setRefused(result.error ?? null);
   }
   return (

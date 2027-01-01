@@ -1191,6 +1191,51 @@ describe.each(BOTH)("no answer came back to the press (%s)", (language) => {
   });
 });
 
+describe("one press, one request", () => {
+  const CUT = { unfinished_change: true };
+  const thrice = (button: HTMLElement) => act(async () => { for (let n = 0; n < 3; n += 1) button.click(); await Promise.resolve(); });
+  it.each(["edit", "finish", "correct"] as const)("three submits at once in %s", async (way) => {
+    const user = userEvent.setup();
+    let asked = 0;
+    // as the API does: the first is taken, the others find it running
+    const taken = job({ state: "running", result: null });
+    const it_ = world(settings([server("1", way === "edit" ? {} : CUT)]), { onSend: () => (asked++ === 0 ? settings([server("1", { job: taken, last_change: taken })]) : apiError(409, "settings_job_running", { server: "1" })) });
+    open(it_);
+    const box = await card();
+    await user.click(box.getByRole("button", { name: { edit: "Edit", finish: "Finish the change: sample-1", correct: "Correct the change: sample-1" }[way] }));
+    const sheet = within(await screen.findByRole("dialog"));
+    if (way !== "finish") {
+      const next = sheet.getByRole("button", { name: "Continue" });
+      await waitFor(() => expect(next).toBeEnabled());
+      await retype(user, sheet.getByLabelText("Email"), "new@example.test");
+      await user.click(next);
+    }
+    const send = sheet.getByRole("button", { name: way === "finish" ? "Finish the change" : "Change it on the site" });
+    await waitFor(() => expect(send).toBeEnabled());
+    await thrice(send);
+    expect(await sheet.findByText("Changing now")).toBeVisible();
+    expect(it_.state.sent).toHaveLength(1);
+  });
+  it("Read again, on the card and after never_read", async () => {
+    const user = userEvent.setup();
+    const { fetch } = open(world(settings([server("1")]), { onSend: () => apiError(409, "never_read", { server: "1" }) }));
+    const reads = () => requestsOf(fetch).filter((line) => line.endsWith("/refresh/")).length;
+    const box = await card();
+    await thrice(box.getByRole("button", { name: "Read again" }));
+    await waitFor(() => expect(box.getByRole("button", { name: "Read again" })).toBeEnabled());
+    expect(reads()).toBe(1);
+    const sheet = await openSheet(user);
+    await retype(user, sheet.getByLabelText("Email"), "new@example.test");
+    await user.click(sheet.getByRole("button", { name: "Continue" }));
+    await user.click(sheet.getByRole("button", { name: "Change it on the site" }));
+    const again = await sheet.findByRole("button", { name: "Read again" });
+    const before = reads();
+    await thrice(again);
+    await waitFor(() => expect(sheet.queryByRole("button", { name: "Read again" })).toBeNull());
+    expect(reads()).toBe(before + 1);
+  });
+});
+
 describe("following an unclear change", () => {
   const unclear = () => job({ state: "unclear", result: null, reason: "no_answer", at: new Date().toISOString() });
   const READ_DONE = () => job({ id: "r1", action: "show", result: null, at: new Date().toISOString() });

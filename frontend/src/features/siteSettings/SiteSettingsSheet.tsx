@@ -240,6 +240,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   const [behind, setBehind] = useState(false);
   const [refused, setRefused] = useState<Partial<ApiError> | null>(null);
   const [busy, setBusy] = useState(false); // from the press until the step after it: the answer may arrive on the page first
+  const under = useRef(false); // the same at once: several presses may come before `busy` is on the page
   const [sent, setSent] = useState<Sent | null>(null);
   const [lost, setLost] = useState<Lost | null>(null);
   const notKnown = lost !== null && lost.read !== "not_taken"; // nothing is sent until a new read has come back
@@ -308,6 +309,12 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     if (reading || lines.length === 0 || problems.length > 0) return;
     toConfirm();
   }
+  /** One at a time: a press while another is under way does nothing. */
+  async function once(work: () => Promise<void>) {
+    if (under.current) return;
+    under.current = true;
+    try { await work(); } finally { under.current = false; }
+  }
   async function readFirst() {
     const result = await refresh(clientId);
     setRefused((result.error as Partial<ApiError> | undefined) ?? null);
@@ -326,10 +333,13 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
     setPressed(false);
     setStep("sent");
   }
-  async function confirm(event: FormEvent) {
+  function confirm(event: FormEvent) {
     event.preventDefault();
     setPressed(true);
     if (busy || reading || notKnown || (finishes && (moved || nothingLeft)) || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
+    void once(press);
+  }
+  async function press() {
     setRefused(null);
     setLost(null);
     setBusy(true);
@@ -365,10 +375,10 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
       {lost?.read === "failed" && (
         <div className="flex flex-col items-start gap-2 text-[12.5px] leading-[1.7] text-t2">
           <span>{fill("The card could not be read again either. Until it is read, nothing more can be sent from here.")}</span>
-          <Button type="button" variant="secondary" size="compact" onClick={() => void findOut(lost.before)}>{fill("Read again")}</Button>
+          <Button type="button" variant="secondary" size="compact" onClick={() => void once(() => findOut(lost.before))}>{fill("Read again")}</Button>
         </div>
       )}
-      {code === "never_read" && <Button type="button" variant="secondary" size="compact" className="self-start" disabled={reading} onClick={() => void readFirst()}>{fill(reading ? "Reading…" : "Read again")}</Button>}
+      {code === "never_read" && <Button type="button" variant="secondary" size="compact" className="self-start" disabled={reading} onClick={() => void once(readFirst)}>{fill(reading ? "Reading…" : "Read again")}</Button>}
     </>
   );
 
@@ -425,7 +435,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, start, only, clo
   const secondError = (line: Line) => (line.field.money && fields[`confirm_payment.${line.field.money}`] ? fill("It is not the same as the new value above. Check both.") : undefined);
   if (shown === "confirm") {
     return frame(
-      <form onSubmit={(event) => void confirm(event)} noValidate className="flex min-h-0 flex-1 flex-col">
+      <form onSubmit={confirm} noValidate className="flex min-h-0 flex-1 flex-col">
         <SheetBody>
           {readingLine}
           {finishes && moved && !reading && (
