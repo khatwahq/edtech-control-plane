@@ -366,6 +366,7 @@ def backup(deploy, tmp_path):
     for stub in stubs.iterdir():
         stub.chmod(0o755)
     env = dict(os.environ, PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}", BACKUP_DIR=str(tmp_path / "backups"))
+    env["BACKUP_MARK_TIMEOUT"] = "3"
 
     def go(text: str) -> tuple[subprocess.CompletedProcess[str], str]:
         write_env(deploy, text)
@@ -375,10 +376,15 @@ def backup(deploy, tmp_path):
     return go
 
 
-@pytest.mark.parametrize("panel", ["up", "stopped"])
+@pytest.mark.parametrize("panel", ["up", "stopped", "hangs"])
 def test_a_verified_backup_is_marked_in_the_panel_and_is_good_without_the_mark(backup, tmp_path, panel):
     calls, listing = tmp_path / "docker-calls", "TABLE DATA public audit_auditevent"
-    answer = "exit 0" if panel in ("up",) else "exit 1"
+    answer = {"up": "exit 0", "stopped": "exit 1", "hangs": "trap '' TERM; while :; do sleep 1; done"}[panel]
+    if not shutil.which("timeout"):  # macOS has none; CI and the servers do
+        if panel in ("hangs",):
+            pytest.skip("needs coreutils timeout")
+        (tmp_path / "bin" / "timeout").write_text('#!/bin/sh\nshift 3\nexec "$@"\n')
+        (tmp_path / "bin" / "timeout").chmod(0o755)
     (tmp_path / "bin" / "docker").write_text(
         f'#!/bin/sh\necho "$*" >> "{calls}"\n'
         f'case "$*" in *panel_backup_done*) {answer} ;; *pg_dump*) echo dump ;; *--list*) echo "{listing}" ;; esac\n'

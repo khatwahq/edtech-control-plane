@@ -41,16 +41,20 @@ def check(now=None) -> None:
     now = now or timezone.now()
     with transaction.atomic():
         row = _row(watched_since=now)
+        if row.newest_at and row.newest_at > now:  # the clock was ahead then: such a mark would silence the alert
+            row.watched_since, row.newest_at = now, None
+            row.save()
     age = now - (row.newest_at or row.watched_since)
     if age <= LATE:
         alerts.resolve_alert(ALERT)
         return
     last = (
-        f"The newest backup of the panel's database is from {timezone.localtime(row.newest_at):%Y-%m-%d %H:%M}"
+        f"The newest backup of the panel's database is from {timezone.localtime(row.newest_at):%Y-%m-%d %H:%M %Z}"
         if row.newest_at
         else "The panel's database has no backup that the panel knows of"
     )
-    alerts.say_alert(
+    # open_alert: after three days the same alert gets critical, and nobody is told that it was resolved.
+    alerts.open_alert(
         ALERT,
         Severity.CRITICAL if age > LONG else Severity.WARNING,
         dedupe=ALERT,

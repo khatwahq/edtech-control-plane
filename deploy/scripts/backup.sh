@@ -94,8 +94,10 @@ trap - EXIT
 size="$(du -h "$final" | cut -f1)"
 
 # The panel warns when this time is more than a day old (backend/envbackup/panel_backup.py). The backup is good without
-# the mark, so a panel that is stopped, or too old to know the command, only costs a line in the log.
-compose exec -T backend python manage.py panel_backup_done >/dev/null 2>&1 </dev/null \
+# the mark, so a panel that is stopped, too old to know the command, or does not answer only costs a line in the log.
+# Never without a time limit, and without the lock (9>&-): a mark that hangs must not hold up this backup or the next.
+timeout -k 5 "${BACKUP_MARK_TIMEOUT:-60}" docker compose "${compose_files[@]}" exec -T backend \
+    python manage.py panel_backup_done >/dev/null 2>&1 </dev/null 9>&- \
     || echo "note: the panel could not be told about this backup; it will warn if none is marked for 26 hours" >&2
 
 # Retention only after a verified backup, only our own files, never the one just written.

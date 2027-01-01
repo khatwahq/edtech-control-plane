@@ -30,9 +30,10 @@ def test_a_late_backup_is_said_once_gets_critical_and_ends_with_the_next_one():
         panel_backup.check(now + late * HOUR)
     alert = alerts().get()
     assert (alert.severity, alert.subject_type) == ("warning", "panel")
-    assert f"{timezone.localtime(now):%Y-%m-%d %H:%M}" in alert.text and "backup.sh" in alert.text
+    assert f"{timezone.localtime(now):%Y-%m-%d %H:%M %Z}" in alert.text and "backup.sh" in alert.text
     panel_backup.check(now + 73 * HOUR)
-    assert alerts(resolved_at=None).get().severity == "critical"
+    grown = alerts().get()  # the same alert: nobody was told that it is resolved
+    assert (grown.pk, grown.severity, grown.resolved_at) == (alert.pk, "critical", None)
     panel_backup.done(now + 74 * HOUR)
     panel_backup.check(now + 75 * HOUR)
     assert not alerts(resolved_at=None).exists() and PanelBackup.objects.count() == 1
@@ -45,6 +46,14 @@ def test_a_new_panel_gets_its_first_night_and_then_hears_that_it_has_none():
     assert not alerts().exists()
     panel_backup.check(now + 27 * HOUR)
     assert "no backup that the panel knows of" in alerts().get().text
+
+
+def test_a_mark_from_the_future_does_not_silence_the_alert():
+    now = timezone.now()
+    panel_backup.done(now + timedelta(days=90))
+    panel_backup.check(now)
+    panel_backup.check(now + 27 * HOUR)
+    assert alerts(resolved_at=None).exists()
 
 
 def test_the_script_s_command_and_the_hourly_task(capsys):
