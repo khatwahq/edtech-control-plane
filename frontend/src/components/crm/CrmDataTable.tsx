@@ -60,7 +60,7 @@ function HeaderContent<T>({ header }: { header: Header<T, unknown> }) {
   return header.column.getCanSort() ? (
     <Button type="button" variant="ghost" onClick={header.column.getToggleSortingHandler()}
       // at the column's start edge, where its values are
-      className="w-full justify-start px-0" aria-label={tx("Sort by {name}").replace("{name}", tx(name))}>
+      className="w-full justify-start px-0 text-[12px] font-medium text-t3 ar:text-[12.5px]" aria-label={tx("Sort by {name}").replace("{name}", tx(name))}>
       {flexRender(header.column.columnDef.header, header.getContext())}
       {sorted === "asc" ? <ArrowUp className="ml-2 h-4 w-4" />
         : sorted === "desc" ? <ArrowDown className="ml-2 h-4 w-4" />
@@ -205,6 +205,7 @@ export function CrmDataTable<T>({
     getSortedRowModel: getSortedRowModel(),
   });
 
+  const hideable = table.getAllColumns().filter((column) => column.columnDef.meta?.hideable);
   const pageSize = 50;
   const busy = loading || fetching;
   const grabScroll = useGrabScroll<HTMLDivElement>();
@@ -233,7 +234,7 @@ export function CrmDataTable<T>({
 
   return (
     <div className="relative h-full flex flex-col">
-      <div className="rounded-[8px] border bg-white shadow-md flex-1 flex flex-col relative min-w-0">
+      <div className="rounded-[8px] border bg-white flex-1 flex flex-col relative min-w-0">
         {error ? <div className="p-4">{error}</div> : loading ? (
           <div role="status" aria-label={tx("Loading {name}").replace("{name}", tx(noun))} className="space-y-4">
             <Skeleton className="h-12 w-full bg-gray-100" />
@@ -245,7 +246,7 @@ export function CrmDataTable<T>({
           <div className="scroll-x-frame flex-1 flex flex-col min-h-0" {...edgeAttributes(edges)}>
             <div ref={scroller} className="scroll-x-visible flex-1 overflow-auto max-h-[70vh]">
               <Table aria-label={label} className="relative" overflow={false}>
-                <TableHeader className="sticky top-0 bg-gray-50 z-20 shadow-sm border-b border-border">
+                <TableHeader className="sticky top-0 bg-surface z-20 border-b border-line">
                   <DndContext accessibility={{ container: document.body }} sensors={sensors} collisionDetection={closestCenter}
                     onDragStart={({ active }) => setDragging(String(active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
                     <SortableContext items={movable} strategy={horizontalListSortingStrategy}>
@@ -255,8 +256,8 @@ export function CrmDataTable<T>({
                             || header.column.columnDef.meta?.stickyEnd ? (
                             <TableHead key={header.id} scope="col" aria-sort={ariaSort(header as Header<unknown, unknown>)}
                               className={header.column.columnDef.meta?.stickyEnd ? cn(STICKY_END, STICKY_HEAD)
-                                : header.column.id === "select" ? "sticky left-0 z-20 bg-gray-50 shadow-sticky"
-                                : "sticky left-[41px] z-10 bg-gray-50 shadow-sticky"}>
+                                : header.column.id === "select" ? "sticky left-0 z-20 bg-surface shadow-sticky"
+                                : "sticky left-[41px] z-10 bg-surface shadow-sticky"}>
                               <HeaderContent header={header} />
                             </TableHead>
                           ) : <SortableHeader key={header.id} header={header} dragging={dragging === header.column.id} />)}
@@ -290,7 +291,7 @@ export function CrmDataTable<T>({
           </div>
         )}
       </div>
-      <div className={cn("bg-white py-4 border-t px-5 shadow-xl rounded-b-[8px]", stickyFooter && "sticky bottom-1 z-20")}>
+      <div className={cn("bg-white py-4 border-t px-5 rounded-b-[8px]", stickyFooter && "sticky bottom-1 z-20")}>
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center space-x-2">
             {busy ? <Skeleton className="h-8 w-40 bg-gray-100" /> : count !== undefined &&
@@ -298,21 +299,21 @@ export function CrmDataTable<T>({
                 {tx("Showing {from} to {to} of {count} {noun}").replace("{from}", String(data.length ? (page - 1) * pageSize + 1 : 0))
                   .replace("{to}", String(data.length ? Math.min(page * pageSize, count) : 0)).replace("{count} {noun}", (language === "ar" && countedAr(noun, count)) || `${count} ${tx(noun)}`)}
               </div>}
-            <DropdownMenu>
+            {hideable.length > 0 && <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="flex items-center justify-between space-x-2 shadow-none bg-transparent" size="sm">
                   <span>{tx("Columns")}</span><ChevronUp className="w-5 h-5" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {table.getAllColumns().filter((column) => column.columnDef.meta?.hideable).map((column) => (
+                {hideable.map((column) => (
                   <DropdownMenuCheckboxItem key={column.id} className="capitalize" checked={column.getIsVisible()}
                     onSelect={(event) => event.preventDefault()} onCheckedChange={(value) => column.toggleVisibility(!!value)}>
                     {tx(column.columnDef.meta?.label ?? column.id)}
                   </DropdownMenuCheckboxItem>
                 ))}
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu>}
           </div>
           <NumberedPagination page={page} totalPages={Math.ceil((count ?? 0) / pageSize)} setPage={onPage}
             hasPrevious={hasPrevious} hasNext={hasNext} busy={busy} />

@@ -286,10 +286,10 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
             {latest?.state === "failed" && <PurgeFailure purge={latest} overall={state.currentData.demo_data_removed} fresh={state.fresh} />}
             <ul aria-label={tx("Checks")} className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
               {checks.map((check, index) => (
-                <li key={check.code} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
+                <li key={check.code} className={`flex min-h-[38px] items-center gap-2.5 py-[9px] text-[13px] ${index ? "border-t border-line" : ""}`}>
                   {check.ok
-                    ? <Check aria-label={tx("Passed")} strokeWidth={1.75} className="size-3.5 text-ok-text" />
-                    : <X aria-label={tx("Failed")} strokeWidth={1.75} className="size-3.5 text-bad" />}
+                    ? <Check aria-label={tx("Passed")} strokeWidth={1.75} className="size-3.5 shrink-0 text-ok-text" />
+                    : <X aria-label={tx("Failed")} strokeWidth={1.75} className="size-3.5 shrink-0 text-bad" />}
                   <span className={check.ok ? "text-t2" : "text-t1"}>{tx(CHECKS[check.code] ?? check.code)}</span>
                 </li>
               ))}

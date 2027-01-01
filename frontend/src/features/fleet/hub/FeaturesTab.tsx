@@ -353,12 +353,12 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <div role="status" aria-busy="true" aria-label={tx("Loading")} className="flex flex-col gap-3.5">
                 {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-7 rounded-md" />)}
               </div>
-            ) : !notKnown && <div className="flex flex-col gap-3.5">
+            ) : !notKnown && <div className="flex flex-col">
               {modules.map((feature, index) => {
                 const on = features.includes(feature.key);
                 const extra = on && anchor !== undefined && !anchor.includes(feature.key);
                 return (
-                  <div key={feature.key} className={cn("flex items-center gap-3", index > 0 ? "min-h-[45px] border-t border-line" : "min-h-[44px]")}>
+                  <div key={feature.key} className={cn("flex min-h-[58px] items-center gap-3 py-2.5", index > 0 && "border-t border-line")}>
                     <Switch checked={on} disabled={!canEdit} onCheckedChange={(next) => toggle(feature.key, next)} aria-label={tx(feature.label)} />
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx(feature.label)}</span>

@@ -6,7 +6,6 @@
  "components/crm/CrmDataTable.tsx": {
   "bg-gray-100": 3,
   "bg-gray-300": 1,
-  "bg-gray-50": 3,
   "bg-white": 7,
   "border-gray-300": 1,
   "left-0": 2,

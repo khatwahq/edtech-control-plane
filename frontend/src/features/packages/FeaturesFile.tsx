@@ -234,33 +234,35 @@ export function HeldBanner({ row, catalog, noServer }: { row: SigningRequest; ca
         </div>
       </div>
       {owner && (
-        <ConfirmAction
-          trigger="Cancel"
-          danger
-          title="Cancel this held features file?"
-          confirmLabel="Cancel the request"
-          success="Cancelled. Nothing will be signed for this request."
-          description={
-            <>
-              <p>{tx("The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.")}</p>
-              <p>{tx("You will be asked for a fresh code from your authenticator app.")}</p>
-            </>
-          }
-          version={0}
-          run={async () => {
-            const result = await cancel(row.id);
-            const code = (result.error as { code?: string } | undefined)?.code;
-            // owner_required is shared with maintenance: say what it means here
-            if (code === "owner_required") return { error: { ...result.error, code: undefined, message: tx("Only an Owner can cancel a held features file.") } };
-            if (code === "not_cancellable") {
-              // the reloaded list takes this banner away, with its dialog: a toast stays
-              const message = tx("The signer has already decided this request. The list has been reloaded.");
-              toast.error(message);
-              return { error: { ...result.error, code: undefined, message } };
+        <div className="ps-6">
+          <ConfirmAction
+            trigger="Cancel"
+            danger
+            title="Cancel this held features file?"
+            confirmLabel="Cancel the request"
+            success="Cancelled. Nothing will be signed for this request."
+            description={
+              <>
+                <p>{tx("The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.")}</p>
+                <p>{tx("You will be asked for a fresh code from your authenticator app.")}</p>
+              </>
             }
-            return result;
-          }}
-        />
+            version={0}
+            run={async () => {
+              const result = await cancel(row.id);
+              const code = (result.error as { code?: string } | undefined)?.code;
+              // owner_required is shared with maintenance: say what it means here
+              if (code === "owner_required") return { error: { ...result.error, code: undefined, message: tx("Only an Owner can cancel a held features file.") } };
+              if (code === "not_cancellable") {
+                // the reloaded list takes this banner away, with its dialog: a toast stays
+                const message = tx("The signer has already decided this request. The list has been reloaded.");
+                toast.error(message);
+                return { error: { ...result.error, code: undefined, message } };
+              }
+              return result;
+            }}
+          />
+        </div>
       )}
     </section>
   );
