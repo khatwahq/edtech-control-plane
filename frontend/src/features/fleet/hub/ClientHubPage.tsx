@@ -14,6 +14,8 @@ import { useMe } from "@/features/auth/useMe";
 import { useGetInvoicesQuery } from "@/features/finance/financeApi";
 import { openInvoiceCount } from "@/features/finance/moneyTotals";
 import { BrandEditNote } from "@/features/onboarding/BrandEditPage";
+import { siteEditors } from "@/features/siteSettings/siteSettingsApi";
+import { SiteSettingsCard } from "@/features/siteSettings/SiteSettingsCard";
 import { VIDEO_VIEW, useGetVideoLibraryQuery } from "@/features/video/videoApi";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { useT } from "@/i18n";
@@ -70,7 +72,7 @@ export function ClientHubPage() {
   const canManage = hasPermission(me, "clients.manage"); // edit, archive and the pinned release
   const editsBrand = hasPermission(me, "clients.brand.edit");
   const canSuspend = hasPermission(me, "clients.suspend"); // suspend and un-suspend (the server checks again)
-  const readsBrand = [...onboardReaders, ...brandEditors].some((key) => hasPermission(me, key)); // the data needs clients.onboard, the edit link clients.brand.edit
+  const readsBrand = [...onboardReaders, ...brandEditors, ...siteEditors].some((key) => hasPermission(me, key)); // the data needs clients.onboard, the edit link clients.brand.edit; or for the contact and payment card alone
   const readsActivity = useActivityAccess().any;
   const readsFinance = clientFinanceReaders.some((key) => hasPermission(me, key));
 
@@ -148,7 +150,7 @@ export function ClientHubPage() {
         {tab === "platform" ? (
           <div className={BOARD_LEADING}><PlatformTab client={client} readsServers={readsServers} readsRelease={readsRelease} /></div>
         ) : tab === "features" ? <div className={BOARD_LEADING}><FeaturesTab client={client} /></div>
-          : tab === "brand" ? <div className={BOARD_LEADING}><BrandTab client={client} /></div>
+          : tab === "brand" ? <div className={`${BOARD_LEADING} flex flex-col gap-6`}><div><BrandTab client={client} /></div><SiteSettingsCard client={client} seesState={readsServers} /></div>
           : tab === "money" ? <MoneyTab client={client} />
           : tab === "people" ? <PeopleTab client={client} />
           : tab === "activity" ? <ActivityTab key={client.id} client={client} />
