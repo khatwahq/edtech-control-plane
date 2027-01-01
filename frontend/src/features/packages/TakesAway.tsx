@@ -16,13 +16,15 @@ export function TakesAway({ now, features, catalog }: { now: RunsNow; features: 
   const fill = useFilledBoardText();
   const { language } = useT();
   if (now.checking) return <p role="status" className="m-0 text-[12.5px] text-t3">{fill("Checking what runs on the servers now…")}</p>;
+  // "none" is the panel's own knowledge: a server may still run a file installed by hand, so only no server means nothing to lose
+  if (now.running.state === "none" && now.noServer) return null;
   const names = (keys: string[]) => keys.map((key) => fill(featureLabel(catalog, key))).join(language === "ar" ? "، " : ", ");
   const lost = (keys: string[]) => keys.filter((key) => features && !features.includes(key));
   const running = now.running.state === "known" ? lost(now.running.modules) : [];
   const coming = lost(now.coming);
   return (
     <>
-      {(now.running.state === "unknown" || (now.running.state === "known" && !features)) && (
+      {(now.running.state !== "known" || !features) && (
         <p className={NOTE}>{fill("What runs on the servers now is not known, so this cannot say which modules it takes away.")}</p>
       )}
       {running.length > 0 && <p className={`${NOTE} font-medium`}>{fill("This takes away: {modules}", { modules: names(running) })}</p>}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { hasNoServer } from "./deliveryRules";
 import { comingOf, type Running, runningOf } from "./runningModules";
 import { useGetDeliveriesQuery, useGetFeatureFilesQuery } from "./signerApi";
 
-export interface RunsNow { checking: boolean; running: Running; coming: string[]; recheck: () => void }
+export interface RunsNow { checking: boolean; running: Running; coming: string[]; /** The client is known to have no server in service. */ noServer: boolean; recheck: () => void }
 
 /**
  * What runs on the client's servers, read again when the window opens and whenever `recheck` is called (a refused try:
@@ -25,5 +26,5 @@ export function useRunsNow(clientId: string): RunsNow {
   // a reading that failed is not known, never what was read before it
   const read = !deliveries.isError && !files.isError;
   const list = read ? files.currentData?.results : undefined;
-  return { checking: done !== asked, running: runningOf(read ? deliveries.currentData : undefined, list), coming: comingOf(deliveries.currentData, list), recheck };
+  return { checking: done !== asked, running: runningOf(read ? deliveries.currentData : undefined, list), coming: comingOf(deliveries.currentData, list), noServer: read && hasNoServer(deliveries.currentData), recheck };
 }
