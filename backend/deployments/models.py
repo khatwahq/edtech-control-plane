@@ -25,7 +25,7 @@ from django.db.models import Q
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
-from fleet.models import Client, Server
+from fleet.models import AccessKey, Client, Server
 from releases.models import Release
 
 # deploy.approve reads too: an approver sees what they approve
@@ -869,6 +869,76 @@ class SiteSettingsJob(BaseModel):
                 fields=["server", "action"],
                 condition=Q(state__in=["queued", "running"]),
                 name="deployments_one_active_site_settings_job",
+            ),
+        ]
+
+
+class ServerLogins(BaseModel):
+    """Whose SSH key a server said may log in as ``deploy`` (``deployments.server_logins``): the newest answer that was
+    understood. Public keys' fingerprints and labels only. It is the server's file, whichever client it belongs to;
+    ``client`` is the one whose name it answered to."""
+
+    server = models.OneToOneField(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, related_name="+")
+    found = models.JSONField(
+        default=list
+    )  # the lines of the file: fingerprint, type, label, added_by, added_on, managed
+    more = models.PositiveIntegerField(default=0)  # further lines without a fingerprint, counted only
+    read_at = models.DateTimeField(null=True)
+    last_read = models.CharField(max_length=16, blank=True)  # "" or why the newest read failed
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+
+class ServerLoginJob(BaseModel):
+    """One read, or one key put on or taken off one server, run by the ssh-worker (``deployments.server_logins``).
+
+    ``approved_by``: who let an added key through; the ssh-worker sends none without it. Today that is the Owner who
+    asked, with a fresh code. Should a second Owner be needed one day, the job starts in ``waiting``, the approval fills
+    the two fields and sends it; nothing else changes."""
+
+    class Action(models.TextChoices):
+        SHOW = "show"
+        ADD = "add"
+        REMOVE = "remove"
+
+    class State(models.TextChoices):
+        WAITING = "waiting"  # for a second Owner: not used yet
+        QUEUED = "queued"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+        UNCLEAR = "unclear"  # a change that was sent, and no clear answer: the next read decides
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    # The name the server is asked by. For a read or a removal it may be a former client; None: no name is known.
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, related_name="+")
+    action = models.CharField(max_length=6, choices=Action.choices)
+    entry = models.ForeignKey(AccessKey, on_delete=models.PROTECT, null=True, related_name="+")  # None: not on the list
+    fingerprint = models.CharField(max_length=64, blank=True)  # a change only
+    label = models.CharField(max_length=40, blank=True)  # an added key only: as it stands on the server
+    asked_by = models.CharField(max_length=40, blank=True)  # the same
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    state = models.CharField(max_length=8, choices=State.choices, default=State.QUEUED, db_index=True)
+    reason = models.CharField(max_length=24, blank=True)  # a fixed code
+    deadline = models.DateTimeField(null=True)  # the tick ends a job still active after it
+    finished_at = models.DateTimeField(null=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    approved_at = models.DateTimeField(null=True)
+    told_at = models.DateTimeField(null=True)  # the end of a change is in the audit log
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        indexes = [models.Index(fields=["server", "fingerprint"], name="deployments_login_job_server")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server"],
+                condition=Q(state__in=["queued", "running"], action="show"),
+                name="deployments_one_active_login_read",
             ),
         ]
 

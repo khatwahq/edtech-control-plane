@@ -252,6 +252,14 @@ _register(
 _register("server_access.added", "SSH key added to the server access list", "fingerprint", "servers")
 _register("server_access.removed", "SSH key removed from the server access list", "fingerprint", "servers")
 _register(
+    "server_access.change_requested", "SSH key to be put on or taken off servers (step-up)", "change", "fingerprint",
+    "job_ids", "server_ids",
+)  # fmt: skip
+_register(
+    "server_access.change_finished", "SSH key put on or taken off a server: how it ended", "change", "fingerprint",
+    "job_id", "state", "failure",
+)  # fmt: skip
+_register(
     "server.host_key_mismatch",
     "SSH refused: the server's host key is unknown or not the pinned one (critical alert)",
     "expected_fingerprint",

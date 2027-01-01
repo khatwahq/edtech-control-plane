@@ -70,6 +70,8 @@ export const AUDIT_ACTION_AR: Record<string, string> = {
   'servers.host_key_changed': 'عنوان السيرفر أو بصمة SSH host-key اتغيّروا',
   'server.host_key_set': 'عنوان السيرفر أو SSH host key اتغيّروا (مع انتظار ساعة)، أو Owner رجّعهم',
   'server_access.added': 'مفتاح SSH اتضاف لقايمة دخول السيرفرات',
+  'server_access.change_requested': 'طلب إضافة أو شيل مفتاح SSH على سيرفرات (بتأكيد إضافي)',
+  'server_access.change_finished': 'إضافة أو شيل مفتاح SSH على السيرفر خلصت (النتيجة في التفاصيل)',
   'server_access.removed': 'مفتاح SSH اتشال من قايمة دخول السيرفرات',
   'server.host_key_mismatch': 'SSH اترفض: الـ host key بتاع السيرفر مش معروف أو مش هو المثبّت (تنبيه حرج)',
   'server.ssh_key_generated': 'مفتاح SSH للسيرفر اتولّد',

@@ -495,6 +495,17 @@ def acknowledge(actor, alert: Alert, *, version: int | None, request=None) -> Al
     return alert
 
 
+def resolve_seen(kind: str, *, ending: str = "") -> list[str]:
+    """Closes the alerts of ``kind`` that somebody has marked seen: for a kind that only asks to be looked at.
+    ``ending``: only those whose dedupe key ends with it. Answers with their keys."""
+    # guard: unscoped-ok: a system sweep by the code that raises the kind
+    seen = Alert.objects.filter(kind=kind, resolved_at__isnull=True, acknowledged_at__isnull=False)
+    keys = list(seen.filter(dedupe__endswith=ending).values_list("dedupe", flat=True))
+    for dedupe in keys:
+        resolve_alert(dedupe)
+    return keys
+
+
 # --- delivery -------------------------------------------------------------------------------------------------------
 
 

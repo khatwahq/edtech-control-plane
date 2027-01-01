@@ -4,7 +4,18 @@ alerts). Arguments are ids only; no results. The ssh-worker's tasks are ``remote
 
 from celery import shared_task
 
-from . import delivery, endpoints, env_copies, golive, provisioning, purge, services, site_changes, site_settings
+from . import (
+    delivery,
+    endpoints,
+    env_copies,
+    golive,
+    provisioning,
+    purge,
+    server_logins,
+    services,
+    site_changes,
+    site_settings,
+)
 
 
 @shared_task(ignore_result=True)
@@ -72,6 +83,13 @@ def site_settings_tick() -> None:
     whose last change is unclear is read again."""
     site_settings.tick()
     site_changes.tick()
+
+
+@shared_task(ignore_result=True)
+def server_logins_tick() -> None:
+    """Beat, every minute: a read or a change of whose SSH key may log in past its deadline ends; a server whose last
+    change is unclear is read again; the ends go into the audit log, and a removal that failed is an alert."""
+    server_logins.tick()
 
 
 @shared_task(ignore_result=True)

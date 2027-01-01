@@ -521,8 +521,8 @@ class AccessKey(BaseModel):
 
 
 class AccessKeyPlacement(BaseModel):
-    """A key that "Prepare server" sent to a server. Written before it is sent, so it can also name a server that
-    never took it; never the other way round."""
+    """A key that the panel sent to a server ("Prepare server", ``deployments.server_logins``). Written before it is
+    sent, so it can also name a server that never took it; what the server says later puts it right."""
 
     entry = models.ForeignKey(AccessKey, on_delete=models.PROTECT, related_name="+")
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")

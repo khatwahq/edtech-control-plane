@@ -3,9 +3,8 @@ their PUBLIC keys. "Prepare server" installs every listed key for the ``deploy``
 server that would get none: hardening then closes every other way in.
 
 The list is for emergencies; daily work goes through the panel. Only public keys are kept: a pasted private key is
-refused and never stored or logged. A row is never deleted: a removed key stays, with the servers it was put on, because
-**the panel cannot take a key off a running server yet** (the platform has no command for it); the answer says where it
-still stands."""
+refused and never stored or logged. A row is never deleted: a removed key stays, with the servers it was put on.
+``deployments.server_logins`` puts a listed key on a running server and takes one off; this module keeps the list."""
 
 from __future__ import annotations
 
@@ -14,6 +13,7 @@ import binascii
 import hashlib
 import struct
 from dataclasses import dataclass
+from datetime import datetime
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -119,55 +119,74 @@ def _tell_owners(subject: str, body: str) -> None:
     transaction.on_commit(lambda: accounts.notify_owners(subject, body))
 
 
+def check(public_key: str) -> Parsed:
+    """A key that may join the list: a person's, and not on it yet."""
+    parsed = parse(public_key)
+    # guard: unscoped-ok: whether this is one of the panel's own keys, which must not become a person's login
+    if ServerCredential.objects.filter(fingerprint=parsed.fingerprint).exists():
+        raise Invalid("This is one of the panel's own keys, not a person's.", "panel_key")
+    if parsed.line.split()[1] in str(getattr(settings, "ENV_BACKUP_RECIPIENT", "") or ""):
+        raise Invalid("This is the company recovery key. It must not be a login key.", "recovery_key")
+    # guard: unscoped-ok: servers.access.manage (scope all) checked under the account lock
+    if AccessKey.objects.filter(fingerprint=parsed.fingerprint, removed_at__isnull=True).exists():
+        raise Conflict("This key is already on the list.", "already_listed")
+    return parsed
+
+
+def put_on_list(actor, name: str, parsed: Parsed, request) -> AccessKey:
+    """Inside the caller's transaction, after its checks and its step-up."""
+    try:
+        with transaction.atomic():
+            row = AccessKey.objects.create(  # guard: unscoped-ok: system write under the actor's lock
+                name=name, public_line=parsed.line, fingerprint=parsed.fingerprint, added_by=actor
+            )
+    except IntegrityError:  # the same key added at the same moment
+        raise Conflict("This key is already on the list.", "already_listed") from None
+    _record("server_access.added", actor, row, request)
+    _tell_owners(
+        f"Server access: a key was added for {name}",
+        f"{actor.email} added an SSH key for {name} ({row.fingerprint}). New servers will accept it for the deploy "
+        "login. If you did not expect this, remove it in the panel now.",
+    )
+    return row
+
+
 @audit.refusals("server_access.added", target_type="server_access")
 def add(actor, *, name: str, public_key: str, request=None) -> AccessKey:
     with transaction.atomic():
         actor = _authorize(actor, request)
-        parsed = parse(public_key)
-        # guard: unscoped-ok: whether this is one of the panel's own keys, which must not become a person's login
-        if ServerCredential.objects.filter(fingerprint=parsed.fingerprint).exists():
-            raise Invalid("This is one of the panel's own keys, not a person's.", "panel_key")
-        if parsed.line.split()[1] in str(getattr(settings, "ENV_BACKUP_RECIPIENT", "") or ""):
-            raise Invalid("This is the company recovery key. It must not be a login key.", "recovery_key")
-        # guard: unscoped-ok: servers.access.manage (scope all) checked under the account lock
-        if AccessKey.objects.filter(fingerprint=parsed.fingerprint, removed_at__isnull=True).exists():
-            raise Conflict("This key is already on the list.", "already_listed")
+        parsed = check(public_key)
         _spend_step_up(actor, request)
-        try:
-            with transaction.atomic():
-                row = AccessKey.objects.create(  # guard: unscoped-ok: system write under the actor's lock
-                    name=name, public_line=parsed.line, fingerprint=parsed.fingerprint, added_by=actor
-                )
-        except IntegrityError:  # the same key added at the same moment
-            raise Conflict("This key is already on the list.", "already_listed") from None
-        _record("server_access.added", actor, row, request)
-        _tell_owners(
-            f"Server access: a key was added for {name}",
-            f"{actor.email} added an SSH key for {name} ({row.fingerprint}). New servers will accept it for the deploy "
-            "login. If you did not expect this, remove it in the panel now.",
-        )
-    return row
+        return put_on_list(actor, name, parsed, request)
+
+
+def take_off_list(actor, row: AccessKey, request, *, leaving: int | None = None) -> None:
+    """Inside the caller's transaction, after its checks and its step-up. ``leaving``: the servers that the caller takes
+    the key off now (``deployments.server_logins``); None: it stays on them."""
+    row.removed_at, row.removed_by = timezone.now(), actor
+    row.save(update_fields=["removed_at", "removed_by", "updated_at"])
+    count = _record("server_access.removed", actor, row, request)
+    left = f" It is still on {count} server(s): take it off there in the panel too." if count else ""
+    if leaving is not None:
+        left = f" The panel now takes it off {leaving} server(s) as well." if leaving else ""
+    _tell_owners(
+        f"Server access: the key of {row.name} was removed",
+        f"{actor.email} removed the SSH key of {row.name} ({row.fingerprint}) from the list.{left}",
+    )
 
 
 @audit.refusals("server_access.removed", target_type="server_access", target_arg="pk")
 def remove(actor, pk, *, request=None) -> AccessKey:
-    """Takes the key off the list: no new server gets it. The servers it was put on keep it until a person removes it
-    there (see the module's note)."""
+    """Takes the key off the list: no new server gets it. The servers it was put on keep it until it is taken off there
+    (``deployments.server_logins``)."""
     with transaction.atomic():
         actor = _authorize(actor, request)
         # guard: unscoped-ok: servers.access.manage (scope all) checked under the account lock
-        row = AccessKey.objects.select_for_update().filter(pk=pk, removed_at__isnull=True).first()
+        row = AccessKey.objects.select_for_update(no_key=True).filter(pk=pk, removed_at__isnull=True).first()
         if row is None:
             raise NotFound("This key is not on the list.", "not_found")
         _spend_step_up(actor, request)
-        row.removed_at, row.removed_by = timezone.now(), actor
-        row.save(update_fields=["removed_at", "removed_by", "updated_at"])
-        count = _record("server_access.removed", actor, row, request)
-        left = f" It is still on {count} server(s): remove it there by hand." if count else ""
-        _tell_owners(
-            f"Server access: the key of {row.name} was removed",
-            f"{actor.email} removed the SSH key of {row.name} ({row.fingerprint}) from the list.{left}",
-        )
+        take_off_list(actor, row, request)
     return row
 
 
@@ -184,12 +203,20 @@ def any_listed() -> bool:
     return AccessKey.objects.filter(removed_at__isnull=True).exists()  # guard: unscoped-ok: existence only
 
 
-def listed_lines() -> list[tuple[object, str]]:
+def listed_lines(taken_off: dict[str, datetime] | None = None, *, lock: bool = False) -> list[tuple[object, str]]:
     """Every listed key as ``(id, line)``, for the ssh-worker's app step. The comment on the server is the row's id, so
-    a person's name never reaches a server."""
+    a person's name never reaches a server. ``taken_off``: fingerprints to leave out, unless listed after that time.
+    ``lock``: nobody leaves the list before the caller's transaction ends."""
     # guard: unscoped-ok: a system read: the keys a new server gets
     rows = AccessKey.objects.filter(removed_at__isnull=True).order_by("created_at", "id")
-    return [(row.pk, f"{row.public_line} panel-access-{row.pk}") for row in rows]
+    if lock:
+        rows = rows.select_for_update(no_key=True)
+    off = taken_off or {}
+    return [
+        (row.pk, f"{row.public_line} panel-access-{row.pk}")
+        for row in rows
+        if row.fingerprint not in off or row.created_at > off[row.fingerprint]
+    ]
 
 
 def record_placements(server_id, key_ids) -> None:
@@ -197,3 +224,13 @@ def record_placements(server_id, key_ids) -> None:
     AccessKeyPlacement.objects.bulk_create(  # guard: unscoped-ok: system write by the ssh-worker
         [AccessKeyPlacement(entry_id=pk, server_id=server_id) for pk in key_ids], ignore_conflicts=True
     )
+
+
+def sync_placements(server_id, fingerprints: set[str]) -> None:
+    """A server said which keys it has now: what the panel believed gives way to it."""
+    # guard: unscoped-ok: system read: the people behind those keys; a listed row counts before a removed one
+    rows = AccessKey.objects.filter(fingerprint__in=fingerprints).order_by("created_at")
+    there = {row.fingerprint: row.pk for row in sorted(rows, key=lambda row: row.removed_at is None)}
+    here = AccessKeyPlacement.objects.filter(server=server_id)  # guard: unscoped-ok: system write by the ssh-worker
+    here.exclude(entry__in=there.values()).delete()
+    record_placements(server_id, there.values())

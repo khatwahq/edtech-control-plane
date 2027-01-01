@@ -2433,6 +2433,29 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
 | --- | --- | --- |
 | read the list (`GET /api/server-access/`) | `servers.access.manage` | the servers each key was sent to; a removed key stays visible while a server still has it |
 | add a key (`POST /api/server-access/`) | `servers.access.manage` + step-up `servers.access` | one public key line of a type the platform accepts; a private key, a panel key and the recovery key are refused and never stored |
-| remove a key (`POST /api/server-access/<id>/remove/`) | `servers.access.manage` + step-up `servers.access` | the row is kept; servers that have the key keep it until a person removes it there |
+| remove a key (`POST /api/server-access/<id>/remove/`) | `servers.access.manage` + step-up `servers.access` | the row is kept; servers that have the key keep it until it is taken off there |
+| see who may log in to one server, and read it again (`GET /api/servers/<id>/access/`, `POST .../refresh/`) | `servers.access.manage` | what the server itself said last, with its time |
+| put a key on a server (`POST .../access/add/`) | `servers.access.manage` + step-up `servers.access` | a listed person or a new one; `deploy` only, never root; no RSA; not for an archived client |
+| take a key off a server (`POST .../access/remove/`) | the same | by its fingerprint, so also one the panel has no record of; the server refuses the last key and any key the panel did not put there |
+| somebody leaves (`POST /api/server-access/<id>/remove-everywhere/`) | the same | off the list and off every server that has the key or may have it, one code for all |
 
 Every change is audited (the fingerprint, no name) and told to every Owner. Design: `docs/design/prepare-server.md` §9.
+
+**A removal lasts and is never silent.** It goes to every server that has the key or may have it, also one without a
+client or with another client now. An archived or decommissioned server is out of the panel's reach: it stays in the
+lists, marked `archived`, and the removal ends as the critical alert. "Prepare server" leaves out a key that somebody took
+off that very server, until it is added there again or the person is listed anew.
+
+**On a running server** (`deployments.server_logins`) the keys are read and changed with `access show|add|remove` over the
+edtech-ops forced command, one job at a time. A lost answer is `unclear`, never taken for done: the panel reads the server
+again and that decides. A removal that failed, or is still unclear after an hour, raises the critical alert
+`server.access_not_removed` (Owners only). Every Owner is emailed when a change is asked for, and each
+added key raises `server.access_added`, seen by Owners only, until one of them marks it seen. One Owner is enough
+(owner decision, 1 Jan); the job has room for a second one's approval, which is not used. Audit events:
+`server_access.change_requested` and `server_access.change_finished`. The line on the server holds a short ASCII name and
+the day, no email address. Removing a key does not end a session that is open.
+
+**What this widens:** before it, whoever took over the panel could run the fixed commands only. Now they can also get a
+shell as `deploy` on the clients' servers. `deploy` is not root and its sudo asks for a password the panel does not have:
+it must never get a `NOPASSWD` rule or the `docker` group. The mail is no defence against a panel that is itself taken
+over, because the panel sends it.

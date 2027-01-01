@@ -55,10 +55,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
+from deployments import services as deployments
 from deployments.models import (
     DemoPurgeServer,
     EndpointsJob,
     EnvCopyFetch,
+    ServerLoginJob,
     ServerPrepare,
     ServerPrepareFile,
     SiteSettingsJob,
@@ -76,6 +78,9 @@ from . import actions, transport
 from .actions import BootstrapMode, RemoteAction
 
 __all__ = [
+    "access_add",
+    "access_remove",
+    "access_show",
     "bootstrap",
     "client_config_change",
     "client_config_show",
@@ -128,6 +133,9 @@ TIMEOUTS = {
     RemoteAction.CLIENT_CONFIG_SHOW: 90,  # the running app reads its own file: a container command
     # waits for the lock, restarts the backend and waits for it; when it is not healthy, the same once more to go back
     RemoteAction.CLIENT_CONFIG_CHANGE: 15 * 60,
+    RemoteAction.ACCESS_SHOW: 60,  # one small file
+    RemoteAction.ACCESS_ADD: 90,
+    RemoteAction.ACCESS_REMOVE: 90,
     RemoteAction.SERVER_ENV_SEAL: 3 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
@@ -711,12 +719,11 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             raise RemoteRefused("no_key")
         try:
             extra: dict[str, bytes] = {}
-            people: list = []
             if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
                 command = actions.prepare_baseline_command()
             elif step == RemoteAction.PREPARE_APP:
                 command = actions.prepare_app_command(target.slug)
-                people = fleet.access_keys.listed_lines()
+                people = deployments.server_logins.lines_for(server_id, sending=True)
                 extra = {actions.PREPARE_OWNER_KEYS: actions.owner_key_lines([line for _pk, line in people])}
             elif step == RemoteAction.PREPARE_ENV:
                 command, extra = _env_command(target)
@@ -735,8 +742,6 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             stdin = actions.check_prepare_stdin(_tar(scripts, ops_key.public_key, files, extra))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
-        if people:
-            fleet.access_keys.record_placements(server_id, [pk for pk, _line in people])
         result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=stdin)
     except RemoteRefused as exc:
         _prepare_event(server_id, prepare_id, step, refusal=exc.code, root=True)
@@ -1024,6 +1029,52 @@ def client_config_change(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.O
 
 
 # --- a server's sealed env files (deployments.env_copies) --------------------------------------------------------
+
+
+def _access(server_id, job_id, action: str, remote_action: str) -> transport.Outcome:
+    try:
+        _require_ssh_worker()
+        # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
+        rows = ServerLoginJob.objects.select_related("entry", "client")
+        row = rows.filter(pk=job_id, server_id=server_id, action=action).first()
+        if row is None or row.state != ServerLoginJob.State.RUNNING or row.client is None:
+            raise RemoteRefused("job_not_found")
+        target = _target(server_id, remote_action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        slug = row.client.slug  # for a read or a removal it may be a former client (``server_logins._names``)
+        try:
+            if action == "add":
+                stdin = actions.access_add_stdin(str(row.pk), slug, row.entry.public_line, row.label, row.asked_by)
+            elif action == "remove":
+                stdin = actions.access_remove_stdin(str(row.pk), slug, row.fingerprint)
+            else:
+                stdin = actions.access_show_stdin(str(row.pk), slug)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(
+            target, action=remote_action, username=actions.EDTECH_OPS_USER, command=actions.access_command(action),
+            stdin=stdin, max_line=actions.ACCESS_LINE_MAX,
+        )  # fmt: skip
+    except RemoteRefused as exc:
+        _record_command(server_id, remote_action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, remote_action, "", result=result)
+    return result
+
+
+def access_show(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> access show``: whose SSH key may log in as ``deploy``; nothing changes. ``job_id``
+    names the panel's record of it (``deployments.server_logins``), as in the two below."""
+    return _access(server_id, job_id, "show", RemoteAction.ACCESS_SHOW)
+
+
+def access_add(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``access add``: the public key of the job's person, never root's and never with options."""
+    return _access(server_id, job_id, "add", RemoteAction.ACCESS_ADD)
+
+
+def access_remove(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.Outcome:
+    """``access remove``: the line with the job's fingerprint, when the panel put it there."""
+    return _access(server_id, job_id, "remove", RemoteAction.ACCESS_REMOVE)
 
 
 def server_env_seal(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
