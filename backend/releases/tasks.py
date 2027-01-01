@@ -7,7 +7,7 @@ from celery import shared_task
 
 from onboarding import services as onboarding
 
-from . import github, mirror, mirroring, services
+from . import github, mirror, mirroring, services, token_expiry
 from .exceptions import CoolingDown, NotFound, PollFailed
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,12 @@ def mirror_sweep() -> None:
     """Beat, every 5 minutes: a mirror run killed by the hard time limit becomes ``failed`` with the warning alert,
     and the run directories such runs left on the worker's tmpfs are removed (releases.mirroring.sweep)."""
     mirroring.sweep()
+
+
+@shared_task(ignore_result=True)
+def check_token_expiry() -> None:
+    """Beat, daily: the alert before the GHCR read token ends (releases.token_expiry)."""
+    token_expiry.check()
 
 
 @shared_task(ignore_result=True, soft_time_limit=240, time_limit=270)
