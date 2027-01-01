@@ -62,7 +62,7 @@ def _copy(copy: SealedCopy) -> dict:
         "sha256": copy.sha256,
         "size": copy.size,
         "uploaded_at": copy.created_at,
-        "uploaded_by": str(copy.uploaded_by_id),
+        "uploaded_by": str(copy.uploaded_by_id) if copy.uploaded_by_id else None,  # None: fetched by the panel
     }
 
 

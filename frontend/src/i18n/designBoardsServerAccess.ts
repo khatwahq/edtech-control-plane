@@ -28,5 +28,5 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "This is the company recovery key. It must not be a login key.": "ده مفتاح طوارئ الشركة. مينفعش يبقى مفتاح دخول.",
   "This key is already on the list.": "المفتاح ده موجود في القايمة فعلاً.",
   "Someone removed this key already.": "حد شال المفتاح ده خلاص.", "Your role may not change this list.": "دورك مش مسموح له يغيّر القايمة دي.",
-  "It needs your code. Try again.": "محتاج الكود بتاعك. جرّب تاني.", "That did not work. Try again.": "منفعش. جرّب تاني.",
+  "It needs your code. Try again.": "محتاج الكود بتاعك. حاول تاني.", "That did not work. Try again.": "منفعش. حاول تاني.",
 };

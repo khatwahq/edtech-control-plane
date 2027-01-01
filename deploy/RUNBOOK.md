@@ -569,6 +569,8 @@ ciphertext only. **Never put the private key on this server or in the panel.**
 **It is not a safe copy until the database leaves this server.** The files live in the panel's database: without the
 off-site copy above (or the weekly copy by hand), losing this server loses them all. Keep another copy elsewhere until
 then. Losing the recovery private key makes every copy useless: more than one person must be able to reach it.
+**A new recovery key does not open the old copies.** Keep the earlier private key for as long as one copy, in the panel or
+on a server, is locked with it.
 
 1. In `deploy/.env` set `ENV_BACKUP_RECIPIENT="ssh-ed25519 AAAA..."` (the PUBLIC key, quoted), then
    `docker compose -f deploy/compose.prod.yml up -d`.
@@ -635,6 +637,20 @@ opens the Inbox alert `video.reading_missing`, which closes by itself within a m
   it is billed (`days_lowered`).
 - `settings not read: <n> (unauthorized)`: this key may not read a library's DRM setting. The use is stored all the same.
 - `is not set here, nothing read` or `is off here, nothing read`: step 2 is not done.
+
+## 16d. How the video service gives one library's key (once, by an Owner)
+
+It proves whether the panel can get a key of one library by itself. Run it in the ssh-worker, on the **test** library:
+
+```sh
+docker compose -f deploy/compose.prod.yml exec ssh-worker python manage.py vstream_key_probe \
+  --library <uuid of the test library> --other <uuid of any other library> --site https://<a site of the test library>
+```
+
+This makes nothing: it shows the fields of the signing credentials, by name and length. Then the same line with
+`--make-one-key` at its end. **You should see:** `this library: reached`, `the other library: not reached, right` and
+`the library's settings: unchanged`. No secret is printed, so the whole output can be sent on. The last line gives the
+last 4 characters of the key it made: **delete that key in the service's dashboard**, because the service has no call for it.
 
 ## 17. After one week of working HTTPS: raise HSTS
 
@@ -796,11 +812,12 @@ chat or a ticket:
 ```
 GHCR_USERNAME=<the GitHub account>
 GHCR_TOKEN=<the token>
+GHCR_TOKEN_EXPIRES=<its last day, like 2027-03-31>
 ```
 
-Then `deploy/scripts/check-env.sh` (`OK`) and `docker compose -f deploy/compose.prod.yml up -d worker`. Write the expiry
-date in your calendar: rotate it every 90 days the same way (a new token, the line replaced, `up -d worker`, the old
-token deleted on GitHub).
+Then `deploy/scripts/check-env.sh` (`OK`) and `docker compose -f deploy/compose.prod.yml up -d worker`. The panel
+opens an alert 14 days and again 3 days before that day. Then the same way again: a new token, both lines replaced,
+`up -d worker`, the old token deleted on GitHub.
 
 **The first mirror.** Poll first, so the panel knows the tag, then mirror it:
 

@@ -23,7 +23,7 @@ from features.models import (
 )
 from fleet.models import Server
 from monitoring.models import ServerHealth
-from tests.features.test_screens import AI, EXAMS, ON, REPORTS, STAFF_OFF, WITH_AI, refused, released, took  # noqa: F401
+from tests.features.test_screens import AI, EXAMS, ON, REPORTS, STAFF_OFF, WITH_AI, refused, took
 from tests.features.test_signer import ask, choose_for, confirmed_file, kek, key, later, make_request  # noqa: F401
 from tests.features.test_signer_rotation import rotation_request
 from tests.features.test_suspension import act
@@ -113,7 +113,7 @@ def suspension(boss, clock, client, action, monkeypatch, version) -> FeatureFile
 @pytest.mark.parametrize("then", ["ask", "suspend"])
 @pytest.mark.parametrize("how", ["refused", "expired"])
 def test_a_file_no_server_took_does_not_turn_it_on_later(
-    released, place, boss, clock, fake, key, monkeypatch, how, then  # noqa: F811
+    place, boss, clock, fake, key, monkeypatch, how, then  # noqa: F811
 ):  # fmt: skip
     client, server = place
     flags(server, ON)
@@ -138,7 +138,7 @@ def test_a_file_no_server_took_does_not_turn_it_on_later(
 
 @pytest.mark.parametrize("first", ["confirmed", "lost"])
 def test_a_file_that_expired_after_one_of_two_servers_took_it_is_still_held(
-    released, place, boss, clock, fake, key, monkeypatch, first  # noqa: F811
+    place, boss, clock, fake, key, monkeypatch, first  # noqa: F811
 ):  # fmt: skip
     client, one, two = _two_servers(place)
     flags(one, ON)
@@ -164,7 +164,7 @@ def test_a_file_that_expired_after_one_of_two_servers_took_it_is_still_held(
      ("refused", "installer_refused", False), ("refused", "server_cannot_receive_features", False),
      ("refused", "host_hold", False), ("failed", "never_started", False)],
 )  # fmt: skip
-def test_what_a_server_answered_decides_for_a_failed_file(released, place, key, state, result, held):  # noqa: F811
+def test_what_a_server_answered_decides_for_a_failed_file(place, key, state, result, held):  # noqa: F811
     client, server = place
     old = took(confirmed_file(client, [EXAMS], version=10), server)
     file = confirmed_file(client, WITH_AI, version=11)
@@ -177,7 +177,7 @@ def test_what_a_server_answered_decides_for_a_failed_file(released, place, key, 
     assert held_file(client.pk) is None
 
 
-def test_an_older_file_that_can_no_longer_be_delivered_is_not_held(released, place, key):  # noqa: F811
+def test_an_older_file_that_can_no_longer_be_delivered_is_not_held(place, key):  # noqa: F811
     client, _ = place
     never_sent = confirmed_file(client, WITH_AI, version=10)
     FeatureFile.objects.filter(pk=never_sent.pk).update(state="signed")  # guard: unscoped-ok: test
@@ -188,7 +188,7 @@ def test_an_older_file_that_can_no_longer_be_delivered_is_not_held(released, pla
 
 
 def test_a_suspension_keeps_the_other_features_of_a_failed_file(
-    released, place, boss, clock, key, monkeypatch  # noqa: F811
+    place, boss, clock, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client, server = place
     confirmed_file(client, [EXAMS], version=10)
@@ -200,7 +200,7 @@ def test_a_suspension_keeps_the_other_features_of_a_failed_file(
     assert set(suspension(boss, clock, client, "unsuspend", monkeypatch, 2).enabled) == {EXAMS, REPORTS}
 
 
-def test_a_renewal_is_signed_with_no_report_above_a_failed_file(released, place, key):  # noqa: F811
+def test_a_renewal_is_signed_with_no_report_above_a_failed_file(place, key):  # noqa: F811
     client, _ = place
     confirmed_file(client, WITH_AI, version=10, expires_in=timedelta(days=5))
     file = confirmed_file(client, [*WITH_AI, REPORTS], version=11)
@@ -211,7 +211,7 @@ def test_a_renewal_is_signed_with_no_report_above_a_failed_file(released, place,
 
 
 def test_a_file_that_fails_during_the_hold_neither_restarts_it_nor_turns_it_on(
-    released, place, boss, clock, key, monkeypatch  # noqa: F811
+    place, boss, clock, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client, server = place
     flags(server, ON)
@@ -232,7 +232,7 @@ def test_a_file_that_fails_during_the_hold_neither_restarts_it_nor_turns_it_on(
 
 
 def test_what_the_hold_showed_as_left_out_stays_out_when_the_server_comes_back(
-    released, place, boss, clock, key, monkeypatch  # noqa: F811
+    place, boss, clock, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client, server = place
     expired_on(client, server)
@@ -253,7 +253,7 @@ def test_what_the_hold_showed_as_left_out_stays_out_when_the_server_comes_back(
 
 
 def test_a_server_gone_only_while_the_hold_starts_is_shown_and_stays_out(
-    released, place, boss, clock, key, monkeypatch  # noqa: F811
+    place, boss, clock, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     """Asked with the feature, held without it: the request takes the set the hold shows, and the Owners are told."""
     client, server = place
@@ -274,7 +274,7 @@ def test_a_server_gone_only_while_the_hold_starts_is_shown_and_stays_out(
 
 
 def test_a_server_that_leaves_during_the_hold_and_an_un_suspend_at_once(
-    released, place, boss, clock, key, monkeypatch  # noqa: F811
+    place, boss, clock, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client, server = place
     expired_on(client, server)
@@ -299,7 +299,7 @@ def test_a_server_that_leaves_during_the_hold_and_an_un_suspend_at_once(
 
 @pytest.mark.parametrize("ui", [STAFF_OFF, ON], ids=["off", "on"])
 def test_a_replacement_server_does_not_inherit_what_the_old_one_held(
-    released, place, boss, clock, key, ui  # noqa: F811
+    place, boss, clock, key, ui  # noqa: F811
 ):  # fmt: skip
     client, old = place
     took(confirmed_file(client, WITH_AI), old)
@@ -316,7 +316,7 @@ def test_a_replacement_server_does_not_inherit_what_the_old_one_held(
 
 @pytest.mark.parametrize("kind", ["renewal", "rotation"])
 def test_a_renewal_and_a_rotation_of_a_client_with_a_replaced_server_never_ask(
-    released, place, key, monkeypatch, kind  # noqa: F811
+    place, key, monkeypatch, kind  # noqa: F811
 ):  # fmt: skip
     if kind == "rotation":
         signer.generate_key(next_key=True)
@@ -350,7 +350,7 @@ def gone(server, how: str) -> None:
 @pytest.mark.parametrize("how", ["archived", "unassigned"])
 @pytest.mark.parametrize("before", ["cancelled", "signed", "delivered", "confirmed"])
 def test_an_un_suspend_gives_back_all_the_client_had_while_its_server_is_away(
-    released, place, boss, clock, fake, key, monkeypatch, before, how  # noqa: F811
+    place, boss, clock, fake, key, monkeypatch, before, how  # noqa: F811
 ):  # fmt: skip
     client, server = place
     took(confirmed_file(client, EVERYTHING), server)
@@ -387,7 +387,7 @@ def test_an_un_suspend_gives_back_all_the_client_had_while_its_server_is_away(
 
 
 def test_a_suspend_asked_while_the_server_is_away_keeps_what_the_confirmed_file_has(
-    released, place, boss, clock, key, monkeypatch  # noqa: F811
+    place, boss, clock, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client, server = place
     took(confirmed_file(client, EVERYTHING), server)
@@ -400,7 +400,7 @@ def test_a_suspend_asked_while_the_server_is_away_keeps_what_the_confirmed_file_
 
 
 def test_what_the_request_left_out_is_not_brought_back_by_the_confirmed_file(
-    released, place, key, clock  # noqa: F811
+    place, key, clock  # noqa: F811
 ):  # fmt: skip
     """The request says what the Owners were told: the confirmed file adds nothing to it."""
     client, server = place
@@ -412,7 +412,7 @@ def test_what_the_request_left_out_is_not_brought_back_by_the_confirmed_file(
 
 
 def test_the_normal_request_still_does_not_count_a_confirmed_file_on_no_server(
-    released, place, boss, clock, key  # noqa: F811
+    place, boss, clock, key  # noqa: F811
 ):  # fmt: skip
     client, server = place
     took(confirmed_file(client, EVERYTHING), server)

@@ -93,6 +93,7 @@ from .models import (
     FeatureDelivery,
     ServerPrepare,
     ServerPrepareStage,
+    SiteSettingsJob,
 )
 
 UAT, LIVE = "deploy.uat", "deploy.live"
@@ -399,7 +400,7 @@ def first_gated_offer(client: Client, servers: list[Server], release: Release, *
     }
 
 
-def _check_busy(client: Client, server: Server, *, job=None, deployment=None) -> None:
+def _check_busy(client: Client, server: Server, *, job=None, deployment=None, settings_job=None) -> None:
     # guard: unscoped-ok: system reads of the active job and deployments, for the serialization rule
     jobs = DeployJob.objects.filter(client=client, state=DeployJob.State.ACTIVE)
     if (jobs.exclude(pk=job.pk) if job is not None else jobs).exists():
@@ -420,18 +421,27 @@ def _check_busy(client: Client, server: Server, *, job=None, deployment=None) ->
     # guard: unscoped-ok: a prepare of the server under way (GAP 4; key_left too: root still accepts the panel key)
     if ServerPrepare.objects.filter(server=server, state__in=ServerPrepare.ACTIVE).exists():
         refuse("server_busy")
-    if endpoints_busy(server):
+    if endpoints_busy(server, settings_job=settings_job):
         refuse("server_busy")
 
 
-def endpoints_busy(server: Server) -> bool:
-    """A panel-endpoints job (GAP 15) or a go-live demo purge of the server is queued or running (one job per server,
-    both ways)."""
+def check_free(client: Client, server: Server, *, settings_job=None) -> None:
+    """No other job of the client or the server is under way, before the values of its site change."""
+    _check_busy(client, server, settings_job=settings_job)
+
+
+def endpoints_busy(server: Server, *, settings_job=None) -> bool:
+    """A panel-endpoints job (GAP 15), a go-live demo purge or a change of the site's contact and payment values of the
+    server is queued or running (one job per server, both ways). ``settings_job``: the change that is asking."""
     # guard: unscoped-ok: a system read for the one-job-per-server rule
     jobs = EndpointsJob.objects.filter(server=server, state__in=EndpointsJob.ACTIVE)
     # guard: unscoped-ok: the same rule
     purges = DemoPurgeServer.objects.filter(server=server, state__in=DemoPurgeServer.ACTIVE)
-    return jobs.exists() or purges.exists()
+    # guard: unscoped-ok: the same rule
+    changes = SiteSettingsJob.objects.filter(
+        server=server, action=SiteSettingsJob.Action.SET, state__in=SiteSettingsJob.ACTIVE
+    ).exclude(pk=settings_job)
+    return jobs.exists() or purges.exists() or changes.exists()
 
 
 def check(

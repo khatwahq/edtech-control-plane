@@ -48,7 +48,7 @@ export const FORMS_AR: Record<string, string> = {
   "Maintenance starts and ends only through its own actions, not through Edit.": "الصيانة بتبدأ وتخلص من الأزرار بتاعتها، مش من التعديل.",
   "A server can be assigned only to a client that is not archived.": "السيرفر بيتربط بعميل مش في الأرشيف بس.",
   "That client does not exist or you can't see it.": "العميل ده مش موجود، أو مالكش صلاحية تشوفه.",
-  "This client is live: suspend or archive the client before taking its server away, decommissioning or archiving it.": "العميل ده شغّال فعلًا. وقّفه أو أرشفه الأول، وبعدها شيل السيرفر أو أخرجه من الخدمة أو أرشفه.",
+  "This client is live: suspend or archive the client before taking its server away, decommissioning or archiving it.": "العميل ده لايف. وقّفه أو أرشفه الأول، وبعدها شيل السيرفر أو أخرجه من الخدمة أو أرشفه.",
   "A decommissioned server cannot be assigned.": "السيرفر ده خرج من الخدمة، فمش بيتربط بعميل.",
   "It is already archived.": "ده في الأرشيف بالفعل.",
   "It is not archived.": "ده مش في الأرشيف.",

@@ -38,6 +38,8 @@ export const PERMISSION_GROUPS: { title: string; texts: Record<string, string> }
       "activity.export": "Export clients' daily numbers as a file",
       "clients.export": "Export clients as a file, contacts hidden",
       "clients.go_live": "Move a client to Live",
+      "clients.contact_edit": "Change the contact details on a client's site",
+      "clients.payment_edit": "See and change the payment numbers on a client's site",
       "clients.suspend": "Suspend a client or end its suspension",
       "features.manage": "Edit the packages and choose a client's package",
       "features.sign": "Ask to sign a client's modules and send them",

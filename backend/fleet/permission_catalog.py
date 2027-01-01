@@ -12,6 +12,9 @@ Admin role is created by code: an Owner who builds one decides.
 ``clients.go_live`` (SECURITY_AND_PERMISSIONS.md §4.4): the one ``uat -> live`` transition (``deployments.golive``).
 Dangerous, scope ``all``; every use needs a fresh step-up (purpose ``clients.go_live``) and the client's slug typed.
 
+``clients.contact_edit`` and ``clients.payment_edit`` (``deployments.site_settings``): the contact details and the
+payment numbers on a client's own site. Dangerous, scope ``all``: a wrong number takes the students' money elsewhere.
+
 ``servers.access.manage`` (owner decision O4, 17 Dec; ``fleet.access_keys``): the list of people whose public SSH keys
 go on new servers. Dangerous, scope ``all``; every change needs a fresh step-up and tells every Owner."""
 
@@ -44,6 +47,16 @@ PERMISSIONS = [
     {
         "key": "clients.go_live",
         "label": "Move a client from UAT to Live (the go-live transition)",
+        "dangerous": True,
+    },
+    {
+        "key": "clients.contact_edit",
+        "label": "Change the contact details on a client's site",
+        "dangerous": True,
+    },
+    {
+        "key": "clients.payment_edit",
+        "label": "See and change the payment numbers (InstaPay, wallet) on a client's site",
         "dangerous": True,
     },
     {

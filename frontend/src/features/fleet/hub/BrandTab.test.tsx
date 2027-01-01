@@ -198,6 +198,6 @@ describe("Brand tab error text", () => {
     }
   });
   it("an unknown code is a plain Arabic line in Arabic", () => {
-    expect(failureText({ code: "weird", status: 500, message: "x", fields: {} } as never, ar, "ar")).toBe("الألوان ما اتحفظتش. جرّب تاني.");
+    expect(failureText({ code: "weird", status: 500, message: "x", fields: {} } as never, ar, "ar")).toBe("الألوان ما اتحفظتش. حاول تاني.");
   });
 });

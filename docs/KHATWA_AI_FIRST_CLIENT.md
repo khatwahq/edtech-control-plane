@@ -49,7 +49,7 @@ Do this after the AI service is running on its own server.
    ```
 
    **You should see:** `OK` from the check, then `backend` healthy. The panel is away for a few seconds.
-5. Open **Khatwa AI**. If it still says «البانل مش متوصّل بخدمة الـ AI.» (The panel is not connected to the AI service.),
+5. Open **Khatwa AI**. If it still says «اللوحة مش متوصّلة بخدمة الـ AI.» (The panel is not connected to the AI service.),
    one of the two lines is empty or the backend was not started again.
 6. Open **المزودين** (Providers) and press **«اختبر الاتصال»** (Test connection) on Azure Speech and on Claude. Each press is
    a real call that costs a fraction of a cent.

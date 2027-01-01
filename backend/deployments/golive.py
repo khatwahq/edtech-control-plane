@@ -1,6 +1,6 @@
 """The ``uat -> live`` transition (PHASES.md, "Gate: first live client"; SECURITY_AND_PERMISSIONS.md §4.4; DATA_MODEL.md
-§2.1). ``go_live`` is the only caller of ``fleet.services.mark_live``, the only writer of ``stage = live`` and
-``went_live_at``: it needs ``clients.go_live``, a fresh step-up, the client's slug typed, the UAT sign-off and:
+§2.1). This module is the only caller of ``fleet.services.mark_live``, the only writer of ``stage = live`` and
+``went_live_at``. ``go_live`` needs ``clients.go_live``, a fresh step-up, the client's slug typed, the UAT sign-off and:
 
 | code | check |
 | --- | --- |
@@ -22,15 +22,20 @@ which every server in service removes its demo data and is then marked Live on t
 default worker) then checks the gates again and only then, with every server confirmed, writes the record. Any server
 that did not answer as expected leaves the client in UAT (``demo_purge_failed``, with the server's reason); go-live can
 be asked again (``deployments.purge`` has the retry rule).
+
+**A go-live done by hand** on the servers, without the panel, is written down by ``record_by_hand``: an Owner only, and
+only when every server itself says that it is Live (``golive_server_not_live``).
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, time
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from django.utils.text import Truncator
 from rest_framework.exceptions import ValidationError
 
 from accounts import services as accounts
@@ -62,6 +67,8 @@ _MESSAGES = {
     "release.json that the server itself checked: deploy a signed release to it in UAT first.",
     "golive_scripts_too_old": "A server has not confirmed in the last 24 hours that it can be marked Live. Check the "
     "servers and read each one's answer: an unfinished deploy ends by itself, old server scripts need an update.",
+    "golive_server_not_live": "A server has not said in the last 24 hours that it is Live. Check the servers first: a "
+    "go-live by hand is recorded only when every server itself says Live.",
     "offsite_backup_missing": "A server has no ok off-site backup in the last 26 hours. An Owner may go live anyway "
     "with a written reason.",
 }
@@ -219,6 +226,92 @@ def go_live(
     return run
 
 
+def can_record_by_hand(client: Client) -> bool:
+    """For the screen: every server in service says it is Live while the client is not. Read only."""
+    if client.went_live_at is not None or client.status != Client.Status.ACTIVE:
+        return False
+    servers = servers_of(client)
+    return bool(servers) and len(purge.said_live(client, servers)) == len(servers) and not _running(client)
+
+
+@_audited("client.golive_recorded")
+def record_by_hand(
+    actor, client: Client, *, confirm_slug: str, went_live_on, signed_off_on, signoff_note: str, reason: str,
+    demo_data_removed: bool, request=None,
+) -> None:  # fmt: skip
+    """Write down a go-live that was done on the client's servers by hand, without the panel. Nothing runs on any
+    server. An Owner only, with a written ``reason``: the gate that ``go_live`` has (a verified deployment of a signed
+    release) cannot be asked for here. What stands in its place is each server's own answer of the last 24 hours that
+    it IS Live (``check_servers`` asks them); the panel cannot see that the demo data is gone, so the Owner says so.
+
+    ``went_live_on``: the real day. The client counts in the company's numbers from that day."""
+    signoff_note, reason = (signoff_note or "").strip(), (reason or "").strip()
+    today, errors = timezone.localdate(), {}
+    if not signoff_note:
+        errors["signoff_note"] = ["Say who signed off the UAT, and how."]
+    if not reason:
+        errors["reason"] = ["Say why it was done by hand, and by whom."]
+    if not demo_data_removed:
+        errors["demo_data_removed"] = ["Confirm that the demo data was removed from the servers."]
+    if went_live_on > today:
+        errors["went_live_on"] = ["Cannot be in the future."]
+    elif went_live_on < timezone.localdate(client.created_at):
+        errors["went_live_on"] = ["Cannot be before the client was added to the panel."]
+    if signed_off_on > went_live_on:
+        errors["signed_off_on"] = ["Cannot be after the go-live."]
+    if errors:
+        raise ValidationError(errors)
+    with transaction.atomic():
+        actor, permissions = rbac.lock_actor(actor)
+        if PERMISSION not in permissions:
+            raise Forbidden(f"You need the {PERMISSION} permission.", "permission_denied")
+        _require_readers(permissions)
+        if not rbac.is_owner(actor):
+            raise Forbidden("Only an Owner may record a go-live that was done by hand.", "owner_required")
+        client = _lock_client(client.pk)
+        if (confirm_slug or "").strip() not in (client.slug,):
+            raise Invalid("Type the client's slug exactly to confirm.", "confirmation_mismatch")
+        if _running(client):
+            _refuse("golive_running")
+        if client.went_live_at is not None:
+            _refuse("already_live")
+        if client.status != Client.Status.ACTIVE:
+            _refuse("golive_client_not_active")
+        if _busy(client):  # what was asked for in UAT never runs on a live client
+            _refuse("client_busy")
+        servers = servers_of(client, lock=True)
+        if not servers:
+            _refuse("golive_no_server")
+        said = purge.said_live(client, servers)
+        if any(server.pk not in said for server in servers):
+            _refuse("golive_server_not_live")
+        rbac.require_session(actor, request)
+        accounts.require_step_up(_session(request), PURPOSE)
+        waived = not all(_offsite_ok(server) for server in servers)
+        offsite = GoLive.OffsiteBackup.WAIVED if waived else GoLive.OffsiteBackup.OK
+        GoLive.objects.create(  # guard: unscoped-ok: system write under the locks
+            client=client, actor=actor, signed_off_on=signed_off_on, signoff_note=signoff_note, by_hand=True,
+            offsite_backup=offsite, override_reason=reason,
+            proof=[{"server": str(server.pk), "check": str(said[server.pk].pk),
+                    "tag": prechecks.known_version(server)} for server in servers],
+        )  # fmt: skip
+        # midday of an earlier day: the same day in every zone that reads it
+        at = None if went_live_on == today else timezone.make_aware(datetime.combine(went_live_on, time(12)))
+        fleet.mark_live(client, offsite_backup_waived=waived, at=at)
+        alerts.resolve_alert(f"{PARTIAL_ALERT}:client:{client.pk}")
+        audit.record(
+            "client.golive_recorded", actor=actor, target_type="client", target_id=client.pk, request=request,
+            details={"went_live_on": went_live_on.isoformat(), "signed_off_on": signed_off_on.isoformat(),
+                     "offsite_backup": str(offsite), "server_ids": [str(server.pk) for server in servers]},
+        )  # fmt: skip
+        subject = f"{client.name} is now live"
+        body = (f"{actor.email} recorded that the client {client.name} went live on {went_live_on}, done by hand on "
+                f"its servers. Every server says it is Live. The Owner's written reason is in the panel.")  # fmt: skip
+        if waived:
+            body += " WARNING: no recent off-site backup."
+        transaction.on_commit(lambda: accounts.notify_owners(subject, body))
+
+
 @_audited("client.golive_servers_checked")
 def check_servers(actor, client: Client, *, request=None) -> None:
     """Ask every server in service whether it can be marked Live. Read only on the servers; the answers come later."""
@@ -282,6 +375,18 @@ def _audit_servers(run: DemoPurge, rows: list[DemoPurgeServer]) -> None:
 PARTIAL_ALERT = "clients.golive_partial"
 
 
+def _partial_text(name: str, servers: list[str]) -> str:
+    """In both languages: whoever reads it has to act. It claims no earlier go-live, because a check alone can find such
+    a server. Long names are cut, so that both sentences fit an alert whole."""
+    client, labels = Truncator(name).chars(45), Truncator(", ".join(servers)).chars(80)
+    return (
+        f"العميل {client} لسه في UAT، بس السيرفرات دي متعلّمة Live أو ممكن تكون: {labels}. "
+        "اطلب الانتقال لـ Live، أو سجّله لو اتعمل بالإيد. | "
+        f"Client {client} is still in UAT, but these servers are or may be marked Live: {labels}. "
+        "Ask for go-live, or record it if it was done by hand."
+    )
+
+
 def _partial(client: Client) -> list[str]:
     """The servers in service that are, or may be, marked Live while the client is not. The alert says the same: it is
     opened, closed, or replaced when it names others. The caller holds the client's lock."""
@@ -298,8 +403,7 @@ def _partial(client: Client) -> list[str]:
         Severity.CRITICAL,
         subject_type=Subject.CLIENT,
         subject_id=client.pk,
-        text=f"Go-live of client {client.name} stopped half way: {', '.join(found)} may be marked Live already, and "
-        "the client is still in UAT. Ask for go-live again to finish it.",
+        text=_partial_text(client.name, found),
         dedupe=dedupe,
         link=f"/clients/{client.pk}",
     )

@@ -158,7 +158,7 @@ function History({ clientId }: { clientId: string }) {
   const rows = (data.currentData?.results ?? []).flatMap((job) => job.deployments);
   return (
     <section aria-labelledby="releases-history" className="space-y-3">
-      <h3 id="releases-history" className="text-base font-semibold">{tx("Deploy history")}</h3>
+      <h3 id="releases-history" className="text-base font-semibold">{tx("Deployment history")}</h3>
       <DeploymentsTable
         rows={rows}
         loading={!data.currentData && !data.isError}

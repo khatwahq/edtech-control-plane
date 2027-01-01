@@ -1,5 +1,5 @@
-import { Info, Lock, type LucideIcon, TriangleAlert } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { Info, Lock, TriangleAlert } from "lucide-react";
+import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
@@ -25,24 +25,14 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { describeCodeIn, warningIn } from "./codes";
 import { type EligibleRelease, useRequestDeploymentMutation } from "./deploymentsApi";
 import { FirstGatedDialog, FirstGatedOption } from "./FirstGatedDialog";
+import { LiveSiteNote } from "./LiveApproval";
 import { useDeployErrorText } from "./logic";
+import { Note } from "./parts";
 
 const IN_SERVICE = new Set(["provisioned", "ready", "maintenance"]);
 
-const NOTE = { warn: "bg-warn-tint text-warn-text", plain: "bg-soft text-t2" };
-
-/** A line that needs attention, with its icon. */
-export function Note({ id, icon: Icon, tone = "warn", children }: { id?: string; icon: LucideIcon; tone?: keyof typeof NOTE; children: ReactNode }) {
-  return (
-    <div id={id} role="note" className={cn("flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-[13px] leading-[1.65]", NOTE[tone])}>
-      <Icon aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 flex-none" />
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
-}
-
-/** The live gate, in one sentence everywhere it shows (PHASES.md, "Gate: first live client"). */
-export function LiveGateNote() {
+/** A client marked live without the go-live record (`went_live_at`): the API refuses it live_gate_closed. */
+function LiveGateNote() {
   const fill = useFilledBoardText();
   const { language } = useT();
   return <Note icon={Lock}><strong className="font-semibold">{fill("The live gate is closed.")}</strong> {describeCodeIn("live_gate_closed", language)}</Note>;
@@ -89,7 +79,10 @@ function DeployForm({ client, release: first, releases, warnings, onDone }: {
 
   if (!releases.length) {
     return (
-      <Note icon={Info} tone="plain">{fill("No release can go to this client now: none is ready, built for it, and at or below the version it is held at.")}</Note>
+      <Note icon={Info} tone="plain">
+        {fill("No release can go to this client now: none is ready, built for it, and at or below the version it is held at.")}
+        {client.stage === "live" && <> {fill("A live client also needs a release whose signature the panel checked.")}</>}
+      </Note>
     );
   }
   return (
@@ -178,7 +171,7 @@ function DeployForm({ client, release: first, releases, warnings, onDone }: {
 /** What a deployment goes through, before anything is chosen. */
 export function DeploySteps() {
   const fill = useFilledBoardText();
-  return <DialogDescription>{fill("The pre-checks run first, then a trial run that changes nothing. You then confirm and start it yourself within 30 minutes. Asking for it and confirming it each need a new code from your authenticator app.")}</DialogDescription>;
+  return <DialogDescription>{fill("The pre-checks run first, then a dry-run that changes nothing. You then confirm and start it yourself within 30 minutes. Asking for it and confirming it each need a new code from your authenticator app.")}</DialogDescription>;
 }
 
 /** The form for this client, or why there is none. `onDone` closes the dialog; one deployment then opens its page. */
@@ -192,25 +185,31 @@ export function DeployChoice({ client, release, releases, warnings, onDone }: {
 }) {
   const navigate = useNavigate();
   const fill = useFilledBoardText();
-  if (client.stage === "live") return <LiveGateNote />;
+  const live = client.stage === "live";
+  if (live && !client.went_live_at) return <LiveGateNote />;
   if (!client.update_eligibility.allowed) {
     return <Note icon={Info} tone="plain">{fill(ELIGIBILITY_TEXT[client.update_eligibility.reason] ?? "This client may not receive updates now.")}</Note>;
   }
-  if (!releases) return <Spinner />;
   return (
-    <DeployForm client={client} release={release} releases={releases} warnings={warnings ?? {}}
-      onDone={(deploymentId) => {
-        onDone();
-        if (deploymentId) void navigate(`/deployments/${encodeURIComponent(deploymentId)}`);
-      }} />
+    <>
+      {live && <LiveSiteNote>{fill("After the dry-run a second person approves it, or an Owner writes why they deploy alone. Only then can the run start.")}</LiveSiteNote>}
+      {!releases ? <Spinner /> : (
+        <DeployForm client={client} release={release} releases={releases} warnings={warnings ?? {}}
+          onDone={(deploymentId) => {
+            onDone();
+            if (deploymentId) void navigate(`/deployments/${encodeURIComponent(deploymentId)}`);
+          }} />
+      )}
+    </>
   );
 }
 
 /**
  * "Deploy" on a client (design/phase-3.md §5.1 step 1): pick one of the releases the client may receive, its servers
  * and a reason; the server runs the pre-checks and asks for a fresh code (step-up `deploy.request`). A server with a
- * pre-check warning (no monitoring agent yet) shows it under its name: its deployment may go ahead. A live client shows
- * the closed live gate instead, and a client that may not receive updates says why.
+ * pre-check warning (no monitoring agent yet) shows it under its name: its deployment may go ahead. For a live client
+ * the form says so and what follows; one with no go-live record shows the closed gate instead, and a client that may not
+ * receive updates says why.
  */
 export function DeployDialog({ client, releases, warnings }: {
   client: ClientDetail;

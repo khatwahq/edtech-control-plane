@@ -477,6 +477,12 @@ def can_be_marked_live(client: Client, servers: list[Server]) -> bool:
     return bool(servers) and all(_fresh(newest.get(server.pk)) for server in servers)
 
 
+def said_live(client: Client, servers: list[Server]) -> dict:
+    """server id -> the check of the last 24 hours in which that server said it is Live; the others are left out."""
+    newest = _newest_checks(client, servers)
+    return {pk: row for pk, row in newest.items() if _fresh(row) and row.stage in ("live",)}
+
+
 def ask_servers(actor, client: Client, servers: list[Server]) -> None:
     """One question per server, in the caller's transaction, the client locked. One still waiting is not repeated."""
     newest = _newest_checks(client, servers)
@@ -536,6 +542,8 @@ def checks_data(client: Client, servers: list[Server]) -> list[dict]:
                 "state": "none" if old else row.state,
                 "failure_code": "" if old else row.failure_code,
                 "checked_at": row.checked_at if row is not None else None,
+                # the server's own word, "uat" or "live"; "" when it is not known now
+                "stage": row.stage if _fresh(row) else "",
             }
         )
     return found

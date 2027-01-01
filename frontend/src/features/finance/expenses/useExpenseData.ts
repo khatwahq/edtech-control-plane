@@ -21,7 +21,7 @@ export function useExpenseAccess() {
 export function useClientOptions() {
   const { readsClients } = useExpenseAccess();
   const query = useGetClientsQuery({ search: "", stage: "", status: "", support_policy: "", kind: "", page: 1, page_size: 200 }, { skip: !readsClients });
-  return { clients: query.currentData?.results ?? [], allowed: readsClients };
+  return { clients: query.currentData?.results ?? [], allowed: readsClients, loaded: query.currentData !== undefined };
 }
 
 /** The report's total in pounds. `rated`: at least one amount has a rate, or nothing is left out; else only the totals per currency say anything. */

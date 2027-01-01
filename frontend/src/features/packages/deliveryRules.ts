@@ -7,6 +7,9 @@ export function deliveriesOf(deliveries: Deliveries | undefined, fileId: string,
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+/** The client is known to have no server in service: a signed file has nowhere to go. Not read yet is not "none". */
+export const hasNoServer = (deliveries: Deliveries | undefined) => deliveries !== undefined && deliveries.servers.length === 0;
+
 /**
  * The newest file the Deliver button may send: signed or delivered, not a rotation's, not yet confirmed everywhere. A
  * Mac rotation's file (GAP 7) goes with its rotation, and only an Owner sends it by hand.

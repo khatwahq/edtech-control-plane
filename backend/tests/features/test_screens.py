@@ -1,12 +1,9 @@
 """A feature that needs the platform's screens (features.screens): turning AI speaking on for a client is refused unless
 the newest report of every server of it in service says both screens are on, at every place where a set becomes a
-client's and again just before the signer signs. A client that already has it is never refused by this rule.
-
-``ai_speaking`` is not released yet (refused earlier, ``unreleased_feature``), so the catalog is patched here."""
+client's and again just before the signer signs. A client that already has it is never refused by this rule."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -44,13 +41,6 @@ WITH_AI = [AI, EXAMS]
 ON = {"student_v2": True, "staff_v2": True}
 STUDENT_OFF, STAFF_OFF = {**ON, "student_v2": False}, {**ON, "staff_v2": False}
 UNKNOWN = object()  # a report before /3: no ``ui`` key at all
-
-
-@pytest.fixture
-def released(monkeypatch):
-    """The panel's list on the day AI speaking is marked released."""
-    features = tuple(replace(f, released=True) if f.key == AI else f for f in catalog.FEATURES)
-    monkeypatch.setattr(catalog, "FEATURES", features)
 
 
 @pytest.fixture
@@ -95,13 +85,6 @@ def test_the_table_names_catalog_features_and_known_screens():
     assert {flag for flags in NEEDS_SCREENS.values() for flag in flags} <= set(SCREEN_NAMES)
 
 
-def test_until_it_is_released_it_is_refused_earlier_as_before(manager, clock):
-    client = make_client()
-    reporting(client)
-    response = choose(manager, clock, client, features=WITH_AI)
-    assert response.status_code == 400 and response.json()["code"] == "unreleased_feature"
-
-
 @pytest.mark.parametrize(
     ("servers", "off", "unknown"),
     [
@@ -115,7 +98,7 @@ def test_until_it_is_released_it_is_refused_earlier_as_before(manager, clock):
     ],
 )
 def test_a_custom_set_is_refused_and_the_message_names_the_screens_never_a_server(
-    released, manager, clock, servers, off, unknown
+    manager, clock, servers, off, unknown
 ):
     client = make_client()
     labels = [reporting(client, ui).label for ui in servers]
@@ -129,7 +112,7 @@ def test_a_custom_set_is_refused_and_the_message_names_the_screens_never_a_serve
     assert manager.get(client_path(client)).json()["chosen_package"] is None
 
 
-def test_with_both_on_everywhere_it_is_chosen(released, manager, clock):
+def test_with_both_on_everywhere_it_is_chosen(manager, clock):
     client = make_client()
     reporting(client)
     reporting(client, status="maintenance")
@@ -138,13 +121,13 @@ def test_with_both_on_everywhere_it_is_chosen(released, manager, clock):
     assert choose(manager, clock, client, features=WITH_AI).status_code == 200
 
 
-def test_a_client_without_a_server_in_service_is_refused(released, manager, clock):
+def test_a_client_without_a_server_in_service_is_refused(manager, clock):
     client = make_client()
     reporting(client, status="provisioned")
     assert "no server in service" in refused(choose(manager, clock, client, features=WITH_AI))
 
 
-def test_a_report_counts_until_the_server_is_shown_as_silent(released, manager, clock):
+def test_a_report_counts_until_the_server_is_shown_as_silent(manager, clock):
     old, fresh, never = make_client(), make_client(), make_client()
     reporting(old, ago=timedelta(minutes=5))
     reporting(fresh, ago=timedelta(minutes=4))
@@ -162,7 +145,7 @@ def test_with_no_reader_registered_nothing_is_known(monkeypatch):
 # --- where a set becomes a client's -----------------------------------------------------------------------------------
 
 
-def test_choosing_and_re_applying_a_package_are_refused_and_editing_one_is_not(released, manager, clock):
+def test_choosing_and_re_applying_a_package_are_refused_and_editing_one_is_not(manager, clock):
     client = make_client()
     package = create(manager, clock, name="Exams", features=[EXAMS])  # about no client
     assert choose(manager, clock, client, package=package["id"]).status_code == 200
@@ -180,7 +163,7 @@ def test_choosing_and_re_applying_a_package_are_refused_and_editing_one_is_not(r
     assert manager.send("post", again, {"reason": "Bigger plan", "version": 1}).status_code == 200
 
 
-def test_asking_for_a_file_is_refused_when_the_choice_is_old(released, requester, clock):  # noqa: F811
+def test_asking_for_a_file_is_refused_when_the_choice_is_old(requester, clock):  # noqa: F811
     client = make_client()
     choose_for(client, WITH_AI)
     server = reporting(client, STAFF_OFF)
@@ -194,26 +177,25 @@ def test_asking_for_a_file_is_refused_when_the_choice_is_old(released, requester
     assert response.status_code in (201, 202), response.content
 
 
-def test_the_move_from_the_mac_key_is_refused_when_it_would_turn_it_on(
-    released, commit_per_request, clock, mac, active  # noqa: F811
+@pytest.mark.parametrize("ui", [STUDENT_OFF, ON, None])
+def test_the_move_from_the_mac_key_never_turns_it_on_whatever_the_screens(
+    commit_per_request, clock, mac, active, ui  # noqa: F811
 ):  # fmt: skip
     client = make_client(slug="client-a")
-    server = reporting(client, STUDENT_OFF)
+    reporting(client, ui)
     boss = sign_in(clock, "owner@example.test", owner=True)
     raw = rotation(mac)
-    refused(check(boss, client, raw))
+    shown = check(boss, client, raw).json()["features"]
+    assert AI not in shown and EXAMS in shown
     response, _ = ask_move(boss, clock, client, raw)
-    refused(response)
-    ServerHealth.objects.filter(server=server).update(  # guard: unscoped-ok: test
-        current={"detail": {"release": {"ui": ON}}}
-    )
-    assert AI in check(boss, client, raw).json()["features"]
+    assert response.status_code == 202, response.content
+    assert AI not in SigningRequest.objects.get(client=client).features  # guard: unscoped-ok: test
 
 
 # --- the signer -------------------------------------------------------------------------------------------------------
 
 
-def test_the_signer_asks_again_just_before_it_signs(released, requester, key):  # noqa: F811
+def test_the_signer_asks_again_just_before_it_signs(requester, key):  # noqa: F811
     client = make_client()
     server = reporting(client, STAFF_OFF)
     req = make_request(requester, client, WITH_AI)
@@ -227,7 +209,7 @@ def test_the_signer_asks_again_just_before_it_signs(released, requester, key):  
 
 
 def test_after_a_hold_the_signer_asks_with_the_reports_of_that_moment(
-    released, requester, key, monkeypatch  # noqa: F811
+    requester, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client = make_client()
     confirmed_file(client, [EXAMS, REPORTS])
@@ -247,7 +229,7 @@ def test_after_a_hold_the_signer_asks_with_the_reports_of_that_moment(
 @pytest.mark.parametrize("before", ["no_report", STAFF_OFF, ON], ids=["no_report", "off", "on"])
 @pytest.mark.parametrize("first", ["suspend", "unsuspend"])
 def test_a_first_file_through_a_suspension_goes_through_without_it(
-    released, suspender, clock, key, monkeypatch, first, before  # noqa: F811
+    suspender, clock, key, monkeypatch, first, before  # noqa: F811
 ):  # fmt: skip
     client = make_client(status=Client.Status.ACTIVE if first == "suspend" else Client.Status.SUSPENDED)
     choice = choose_for(client, [*WITH_AI, REPORTS], suspender.user)
@@ -283,7 +265,7 @@ def test_a_first_file_through_a_suspension_goes_through_without_it(
 
 @pytest.mark.parametrize("when", ["before", "during"])
 def test_a_first_file_waits_for_a_suspension_so_its_record_and_its_file_match(
-    released, requester, suspender, clock, key, monkeypatch, when  # noqa: F811
+    requester, suspender, clock, key, monkeypatch, when  # noqa: F811
 ):  # fmt: skip
     client = make_client()
     reporting(client)
@@ -306,7 +288,7 @@ def test_a_first_file_waits_for_a_suspension_so_its_record_and_its_file_match(
     assert suspend.features == [EXAMS] and file_of(suspend).enabled == ["suspended_mode", EXAMS]
 
 
-def test_after_it_the_feature_needs_the_normal_request(released, suspender, requester, clock, key):  # noqa: F811
+def test_after_it_the_feature_needs_the_normal_request(suspender, requester, clock, key):  # noqa: F811
     client = make_client(status=Client.Status.SUSPENDED)
     choose_for(client, WITH_AI, suspender.user)
     server = reporting(client, None)
@@ -322,7 +304,7 @@ def test_after_it_the_feature_needs_the_normal_request(released, suspender, requ
 
 @pytest.mark.parametrize("kind", ["suspend", "unsuspend"])
 def test_the_signer_leaves_it_out_by_itself_whatever_the_request_says(
-    released, requester, key, monkeypatch, kind  # noqa: F811
+    requester, key, monkeypatch, kind  # noqa: F811
 ):  # fmt: skip
     client = make_client(status=Client.Status.SUSPENDED if kind == "suspend" else Client.Status.ACTIVE)
     reporting(client)
@@ -357,7 +339,7 @@ def test_a_valid_set_never_ends_empty_or_without_a_core_feature():
 @pytest.mark.parametrize("action", ["suspend", "unsuspend"])
 @pytest.mark.parametrize("has_file", [True, False])
 def test_web_refuses_a_normal_request_while_a_suspension_is_undecided(
-    released, requester, suspender, clock, key, action, has_file  # noqa: F811
+    requester, suspender, clock, key, action, has_file  # noqa: F811
 ):  # fmt: skip
     suspended = action == "unsuspend"
     client = make_client(status=Client.Status.SUSPENDED if suspended else Client.Status.ACTIVE)
@@ -401,7 +383,7 @@ def test_choosing_a_package_for_a_suspended_client_signs_nothing(manager, clock)
 # --- a client that already has it: never refused, with no report at all -----------------------------------------------
 
 
-def test_a_renewal_is_signed_with_no_report(released, key):  # noqa: F811
+def test_a_renewal_is_signed_with_no_report(key):  # noqa: F811
     client = make_client()
     make_server(client=client, status="ready")
     confirmed_file(client, WITH_AI, expires_in=timedelta(days=5))
@@ -411,7 +393,7 @@ def test_a_renewal_is_signed_with_no_report(released, key):  # noqa: F811
 
 
 def test_a_suspension_and_an_un_suspension_are_signed_with_no_report(
-    released, requester, key, monkeypatch  # noqa: F811
+    requester, key, monkeypatch  # noqa: F811
 ):  # fmt: skip
     client = make_client(status=Client.Status.SUSPENDED)
     server = make_server(client=client, status="ready")
@@ -429,7 +411,7 @@ def test_a_suspension_and_an_un_suspension_are_signed_with_no_report(
 
 
 @pytest.mark.parametrize("action", ["suspend", "unsuspend"])
-def test_web_accepts_both_with_no_report(released, suspender, clock, action):
+def test_web_accepts_both_with_no_report(suspender, clock, action):
     suspended = action == "unsuspend"
     client = make_client(status=Client.Status.SUSPENDED if suspended else Client.Status.ACTIVE)
     make_server(client=client, status="ready")
@@ -437,7 +419,7 @@ def test_web_accepts_both_with_no_report(released, suspender, clock, action):
     assert act(suspender, clock, client, action).status_code == 202
 
 
-def test_a_key_rotation_is_signed_with_no_report(released, key, monkeypatch):  # noqa: F811
+def test_a_key_rotation_is_signed_with_no_report(key, monkeypatch):  # noqa: F811
     signer.generate_key(next_key=True)
     client = make_client()
     make_server(client=client, status="ready")
@@ -448,7 +430,7 @@ def test_a_key_rotation_is_signed_with_no_report(released, key, monkeypatch):  #
     assert signer.sign(req.pk) == "signed" and AI in file_of(req).enabled
 
 
-def test_a_change_of_its_other_features_is_not_turning_it_on(released, manager, requester, clock, key):  # noqa: F811
+def test_a_change_of_its_other_features_is_not_turning_it_on(manager, requester, clock, key):  # noqa: F811
     client = make_client()
     server = make_server(client=client, status="ready")
     took(confirmed_file(client, WITH_AI), server)
@@ -459,7 +441,7 @@ def test_a_change_of_its_other_features_is_not_turning_it_on(released, manager, 
     assert signer.sign(req.pk) == "signed"
 
 
-def test_a_client_whose_newest_file_dropped_it_is_turning_it_on_again(released, manager, clock):
+def test_a_client_whose_newest_file_dropped_it_is_turning_it_on_again(manager, clock):
     client = make_client()
     server = make_server(client=client, status="ready")
     took(confirmed(client, WITH_AI, version=100), server)

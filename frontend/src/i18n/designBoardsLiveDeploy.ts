@@ -1,0 +1,66 @@
+/** Arabic of a live client's deployment: its confirmation, the second person and the refusals (features/deployments). */
+export const LIVE_DEPLOY_AR: Record<string, string> = {
+  "This is a live site.": "ده موقع لايف.",
+  "The run changes what {client}'s users see.": "النشر هيغيّر اللي مستخدمين {client} شايفينه.",
+  "After the dry-run a second person approves it, or an Owner writes why they deploy alone. Only then can the run start.":
+    "بعد التجربة، شخص تاني بيوافق، أو المالك بيكتب ليه بينشر لوحده. بعدها بس النشر يقدر يبدأ.",
+  "A live client also needs a release whose signature the panel checked.": "والعميل اللايف محتاج كمان إصدار اللوحة اتأكدت من توقيعه.",
+
+  // the confirmation
+  "Who approves it?": "مين هيوافق عليه؟",
+  "Wait for a second person": "استنى موافقة شخص تاني",
+  "Another person who may approve live deployments checks it first. Then you start the run.":
+    "شخص تاني معاه صلاحية الموافقة على النشر اللايف بيراجعه الأول، وبعدها إنت تبدأ النشر.",
+  "Deploy alone, as an Owner": "انشر لوحدك كمالك",
+  "Nobody else checks it. You write why, and a critical alert is raised.": "محدش تاني هيراجعه. هتكتب السبب، وهيطلع تنبيه حرج.",
+  "Another person must approve it after you confirm. Only an Owner may deploy to a live client alone.":
+    "بعد ما تأكد، لازم شخص تاني يوافق. المالك بس هو اللي يقدر ينشر لعميل لايف لوحده.",
+  "Nobody else can approve this now, so it can only go without a second person. Write why.":
+    "مفيش حد تاني يقدر يوافق دلوقتي، فمش هينفع غير من غير شخص تاني. اكتب السبب.",
+  "Why without a second person": "ليه من غير شخص تاني",
+  "Kept with the deployment. A critical alert says that an Owner deployed alone.": "بيتحفظ مع النشر. وتنبيه حرج هيقول إن المالك نشر لوحده.",
+  "Confirm without a second person": "أكّد من غير شخص تاني",
+  "Confirm and wait for approval": "أكّد واستنى الموافقة",
+  "Confirmed. Another person must approve it before you can start the run.": "اتأكد. لازم شخص تاني يوافق قبل ما تقدر تبدأ النشر.",
+
+  // the second person
+  "Waiting for approval": "مستني الموافقة",
+  "Confirmed. It waits for a second person.": "اتأكد، ومستني موافقة شخص تاني.",
+  "Anybody else who may approve live deployments can do it, unless one of you invited the other, or you gave them that permission, in the last 30 days.":
+    "أي حد تاني معاه صلاحية الموافقة على النشر اللايف يقدر يوافق، إلا لو حد فيكم دعا التاني، أو إنت اديته الصلاحية دي، في آخر 30 يوم.",
+  "The panel does not tell them: send them the link of this page. After the approval, you start the run here.":
+    "اللوحة مش بتبلّغهم: ابعتلهم لينك الصفحة دي. بعد الموافقة، إنت اللي بتبدأ النشر من هنا.",
+  "To deploy alone instead, cancel this one and request it again.": "لو عايز تنشر لوحدك، الغي ده واطلبه تاني.",
+  "You do not hold the permission to approve live deployments. After the approval, {name} starts the run.":
+    "معندكش صلاحية الموافقة على النشر اللايف. بعد الموافقة، {name} هو اللي بيبدأ النشر.",
+  "What you approve": "اللي هتوافق عليه",
+  "Asked by · section": "اللي طلبه",
+  "Live client · section": "العميل اللايف",
+  "Read the dry-run under Technical details first: you approve that plan and this version only.": "اقرا التجربة في «تفاصيل تقنية» الأول: موافقتك على الخطة دي والإصدار ده بس.",
+  "Type {slug} to approve": "اكتب {slug} للموافقة",
+  "Approve this deployment": "وافق على النشر ده",
+  "Approved. The person who asked can start the run now.": "تمت الموافقة. اللي طلبه يقدر يبدأ النشر دلوقتي.",
+  "Approved by {name}.": "وافق عليه {name}.",
+  "The person who approves must stay signed in too, until the run starts. Keep the panel open until then.":
+    "اللي بيوافق لازم يفضل مسجّل دخوله هو كمان لحد ما النشر يبدأ. خليك فاتح اللوحة لحد ما يبدأ.",
+
+  // an approval that stopped counting
+  "The approval stopped counting before the run started, so nothing ran. Request it again.": "الموافقة مبقتش محسوبة قبل ما النشر يبدأ، فمفيش حاجة اشتغلت. اطلبه تاني.",
+  "Open {client}'s deployments": "افتح النشر بتاع {client}",
+
+  // the refusals of a step (features/deployments/logic.ts LIVE_ERRORS); the shared codes are in deployCodes.ts
+  "Nobody else can approve this now, and only an Owner may deploy to a live client alone. Ask an Owner to request it.":
+    "مفيش حد تاني يقدر يوافق دلوقتي، والمالك بس هو اللي ينشر لعميل لايف لوحده. اطلب من المالك إنه يطلبه.",
+  "Only an Owner may deploy to a live client without a second person.": "المالك بس هو اللي ينشر لعميل لايف من غير شخص تاني.",
+  "You do not hold the permission to approve live deployments, or the requester lost the permission to deploy.":
+    "معندكش صلاحية الموافقة على النشر اللايف، أو اللي طلبه مبقاش معاه صلاحية النشر.",
+  "You cannot approve this person's deployment: one of you invited the other, or they gave you the approval permission, in the last 30 days.":
+    "مينفعش توافق على النشر بتاع الشخص ده: حد فيكم دعا التاني، أو هو اداك صلاحية الموافقة، في آخر 30 يوم.",
+  "Nobody has approved this deployment yet.": "لسه محدش وافق على النشر ده.",
+  "You are no longer an Owner, so you cannot deploy alone. Cancel this one and request it again.":
+    "إنت مبقتش مالك، فمش هينفع تنشر لوحدك. الغي ده واطلبه تاني.",
+  "The approval no longer counts: the approver signed out or may no longer approve. Cancel this one and request it again.":
+    "الموافقة مبقتش محسوبة: اللي وافق خرج من حسابه أو مبقاش يقدر يوافق. الغي ده واطلبه تاني.",
+  "Somebody else can approve now, or you are no longer an Owner, so it cannot go alone. Cancel this one and request it again.":
+    "بقى فيه حد تاني يقدر يوافق، أو إنت مبقتش مالك، فمش هينفع من غير شخص تاني. الغي ده واطلبه تاني.",
+};

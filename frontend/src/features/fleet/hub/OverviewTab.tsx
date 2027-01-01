@@ -95,8 +95,9 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
                   </div>
                 );
               })}
-              {/* the board's empty slot: no second server yet, with the Create server button in place */}
-              {rows.length < 2 && (
+              {/* the board's empty slot: no second server yet, with the Create server button in place. A client
+                  that went live has its production on the server it has, so nothing is missing there */}
+              {rows.length < 2 && !(client.stage === "live" && rows.length > 0) && (
                 <div className="flex min-h-[51px] items-center gap-3 border-t border-line">
                   <span className="box-border size-[7px] flex-none rounded-full border-[1.5px] border-t3" />
                   <span className="text-[13px] text-t3">{tx("Production · not created")}</span>

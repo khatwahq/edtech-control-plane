@@ -151,7 +151,7 @@ def _create(actor, data, attempt: dict, request) -> ExportFile:
         accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
         _audit(actor, request, attempt, row_count=len(rows), sha256=digest)
     form = attempt["format"]
-    name = f"{dataset.key}-{timezone.localdate():%Y-%m-%d}.{form}"
+    name = f"{dataset.key}-{timezone.localtime():%Y-%m-%d-%H%M}.{form}"
     return ExportFile(name=name, content=content, sha256=digest, format=form)
 
 

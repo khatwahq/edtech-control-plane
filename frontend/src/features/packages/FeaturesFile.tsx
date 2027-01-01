@@ -24,7 +24,7 @@ import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardTe
 import { FeatureBadges } from "./FeaturePicker";
 import { type CatalogFeature, type ChosenPackage, useGetCatalogQuery } from "./packagesApi";
 import { deliveryText, INSTALLER_TEXT, refusalText } from "./refusals";
-import { deliverable, deliveriesOf } from "./deliveryRules";
+import { deliverable, deliveriesOf, hasNoServer } from "./deliveryRules";
 import { fileStateLabel } from "./fileStateLabel";
 import { MacRotationDialog, MacRotationStatus } from "./MacRotation";
 import { chosenSetLabel, KIND_LABELS, shortFingerprint } from "./signerLabels";
@@ -34,6 +34,7 @@ import {
   type DeliveryServer,
   type FeatureFile,
   type RequestState,
+  sentByItself,
   type SigningRequest,
   useCancelSigningRequestMutation,
   useDeliverFileMutation,
@@ -44,6 +45,8 @@ import {
   useGetSigningRequestsQuery,
   useSignFeaturesMutation,
 } from "./signerApi";
+import { TakesAway } from "./TakesAway";
+import { useRunsNow } from "./useRunsNow";
 import { daysLeftText, deliverErrorText, fileVersionText, modulesText, signErrorText } from "./words";
 
 const STATE_LABELS: Record<RequestState, string> = {
@@ -107,6 +110,7 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
   // the version this person saw: a refusal for a newer one shows the error, and the next send is a new decision
   const [version, setVersion] = useState<number | null>(null);
   const [sign, sending] = useSignFeaturesMutation();
+  const now = useRunsNow(clientId);
   const fill = useFilledBoardText();
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrors(error);
@@ -117,11 +121,12 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending.isLoading || !reason.trim()) return;
+    if (sending.isLoading || now.checking || !reason.trim()) return;
     setError(null);
     const result = await sign({ clientId, version: seen, reason });
     if (result.error) {
       setError(result.error);
+      now.recheck();
       const latest = staleVersion(result.error);
       if (latest !== undefined) setVersion(latest);
       return;
@@ -143,13 +148,14 @@ export function SignForm({ clientId, catalog, onDone }: { clientId: string; cata
           <dd className="m-0 min-w-0"><FeatureBadges catalog={catalog} features={chosen.features} /></dd>
         </div>
       </dl>
+      <TakesAway now={now} catalog={catalog} features={chosen.features} />
       <Field label={fill("Reason")} hint={fill("Why this client's file is signed now. Every Owner sees it if the file is held.")}>
         <Textarea required aria-required="true" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
       <FormError message={error && !fields.reason ? fill(signErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" loading={sending.isLoading} disabled={!reason.trim()}>{fill("Ask the signer to sign")}</Button>
+        <Button type="submit" loading={sending.isLoading} disabled={now.checking || !reason.trim()}>{fill("Ask the signer to sign")}</Button>
       </DialogFooter>
     </form>
   );
@@ -190,7 +196,7 @@ function holdChange(row: SigningRequest, catalog: CatalogFeature[] | undefined, 
  * Cairo time. Every reader sees it; only an Owner gets "Cancel" (a confirm dialog, then a fresh code for
  * features.hold_cancel). The server checks again.
  */
-export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: CatalogFeature[] | undefined }) {
+export function HeldBanner({ row, catalog, noServer }: { row: SigningRequest; catalog: CatalogFeature[] | undefined; noServer: boolean }) {
   const tx = useFilledBoardText();
   const { language } = useT();
   const me = useMe();
@@ -218,36 +224,45 @@ export function HeldBanner({ row, catalog }: { row: SigningRequest; catalog: Cat
                 ? tx("Approved by {name}: the signer checks everything again and signs it now.", { name: row.approved_by })
                 : tx("When the hold ends, the signer checks everything again and signs. Any Owner may cancel it; another Owner (not the one who asked) may approve it now, on the client's details.")}
           </p>
+          {sentByItself(row) && (
+            <p className="font-medium">
+              {tx(noServer
+                ? "If nobody cancels it, it is then signed. Cancel it before that if it is not wanted."
+                : "If nobody cancels it, it is then signed and sent to the client's server by itself. Cancel it before that if it is not wanted.")}
+            </p>
+          )}
         </div>
       </div>
       {owner && (
-        <ConfirmAction
-          trigger="Cancel"
-          danger
-          title="Cancel this held features file?"
-          confirmLabel="Cancel the request"
-          success="Cancelled. Nothing will be signed for this request."
-          description={
-            <>
-              <p>{tx("The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.")}</p>
-              <p>{tx("You will be asked for a fresh code from your authenticator app.")}</p>
-            </>
-          }
-          version={0}
-          run={async () => {
-            const result = await cancel(row.id);
-            const code = (result.error as { code?: string } | undefined)?.code;
-            // owner_required is shared with maintenance: say what it means here
-            if (code === "owner_required") return { error: { ...result.error, code: undefined, message: tx("Only an Owner can cancel a held features file.") } };
-            if (code === "not_cancellable") {
-              // the reloaded list takes this banner away, with its dialog: a toast stays
-              const message = tx("The signer has already decided this request. The list has been reloaded.");
-              toast.error(message);
-              return { error: { ...result.error, code: undefined, message } };
+        <div className="ps-6">
+          <ConfirmAction
+            trigger="Cancel"
+            danger
+            title="Cancel this held features file?"
+            confirmLabel="Cancel the request"
+            success="Cancelled. Nothing will be signed for this request."
+            description={
+              <>
+                <p>{tx("The request is cancelled and the signer never signs it. Every Owner can see it was cancelled, and it is recorded in the audit log.")}</p>
+                <p>{tx("You will be asked for a fresh code from your authenticator app.")}</p>
+              </>
             }
-            return result;
-          }}
-        />
+            version={0}
+            run={async () => {
+              const result = await cancel(row.id);
+              const code = (result.error as { code?: string } | undefined)?.code;
+              // owner_required is shared with maintenance: say what it means here
+              if (code === "owner_required") return { error: { ...result.error, code: undefined, message: tx("Only an Owner can cancel a held features file.") } };
+              if (code === "not_cancellable") {
+                // the reloaded list takes this banner away, with its dialog: a toast stays
+                const message = tx("The signer has already decided this request. The list has been reloaded.");
+                toast.error(message);
+                return { error: { ...result.error, code: undefined, message } };
+              }
+              return result;
+            }}
+          />
+        </div>
       )}
     </section>
   );
@@ -602,7 +617,7 @@ export function FeaturesFileSection({ clientId, clientName, archived, lifted = f
               </div>
             ) : <p className="m-0 text-t2">{fill("No features file has been asked for this client yet.")}</p>}
           </div>
-          {!lifted && held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
+          {!lifted && held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} noServer={hasNoServer(deliveries.currentData)} />)}
           <div className="space-y-2" role="group" aria-labelledby="signing-requests-heading">
             <ListHeading id="signing-requests-heading">{fill("Signing requests")}</ListHeading>
             <RowsTable label={fill("Signing requests")} columns={requestCols} rows={rows} />

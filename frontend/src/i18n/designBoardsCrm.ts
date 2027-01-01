@@ -2,8 +2,8 @@
 export const CRM_AR: Record<string, string> = {
   // the board
   "Show as a list": "اعرضهم كجدول", "The lead": "العميل", "{name} moved to {stage}.": "{name} اتنقل لمرحلة {stage}.",
-  "Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، و Escape بيلغي.",
-  "Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name} من {stage}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، و Escape بيلغي.",
+  "Picked up {name}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وزرار Escape بيلغي.",
+  "Picked up {name}, in {stage}. Left and Right choose a stage, Space drops it there, Escape cancels.": "شيلت {name} من {stage}. السهم يمين وشمال بيختار المرحلة، والمسافة بتنزّله فيها، وزرار Escape بيلغي.",
   "{name} is not over a stage.": "{name} مش فوق أي مرحلة.", "{name} is over {stage}.": "{name} فوق مرحلة {stage}.",
   "{name} was dropped on {stage}: choose the lost reason.": "{name} اتحط في {stage}: اختار سبب الخسارة.", "{name} was dropped on {stage}.": "{name} اتحط في {stage}.",
   "Moving {name} was cancelled. It stays where it was.": "نقل {name} اتلغى. فضل مكانه.",
@@ -43,7 +43,7 @@ export const CRM_AR: Record<string, string> = {
   "Not interested": "مش مهتم", "Price": "السعر", "Chose another provider": "اختار حد تاني", "No response": "مردّش علينا", "Not a fit": "مش مناسب لينا", "Timing": "التوقيت",
   // what was done, and its result
   "Meeting": "مقابلة", "Demo": "ديمو", "Answered": "ردّ", "No answer": "مردّش", "Busy": "مشغول", "Wrong number": "رقم غلط", "Replied": "ردّ على الرسالة", "No reply": "مردّش على الرسالة", "Sent": "اتبعت",
-  "Held · control": "تمّت", "No show": "محضرش", "Rescheduled": "اتأجّلت", "Cancelled · state": "اتلغت", "Call back later": "نكلّمه بعدين", "Interested": "مهتم",
+  "Held": "تمّت", "Held · control": "تمّت", "No show": "محضرش", "Rescheduled": "اتأجّلت", "Cancelled · state": "اتلغت", "Call back later": "نكلّمه بعدين", "Interested": "مهتم",
   // the log action sheet
   "Result": "النتيجة",
   "Call · control": "اتصل", "Call · state": "مكالمة", "Last time": "آخر مرة", "What did you do?": "عملت إيه؟", "What was said?": "اتقال إيه؟", "The note": "الملاحظة",
@@ -61,7 +61,7 @@ export const CRM_AR: Record<string, string> = {
   "Reopen": "افتحه تاني", "Reopen {name}?": "تفتح {name} تاني؟", "Lead reopened.": "العميل اتفتح تاني.", "It goes back to the first open stage, and its lost reason is cleared.": "هيرجع لأول مرحلة مفتوحة، وسبب الخسارة هيتمسح.",
   "Move to {stage}": "انقله لـ {stage}", "Moved to {stage}.": "اتنقل لـ {stage}.", "Lead assigned.": "العميل اتوزّع.", "Lead unassigned.": "العميل بقى من غير مسؤول.",
   "Follow-ups": "المتابعات", "Follow-up done.": "المتابعة خلصت.", "Done · control": "خلصت", "Done on time": "خلصت في ميعادها", "Done late": "خلصت متأخر", "Cancel “{title}”?": "تلغي «{title}»؟", "Cancel follow-up": "الغي المتابعة", "Follow-up cancelled.": "المتابعة اتلغت.", "It stays in the list as cancelled.": "هتفضل في القايمة مكتوب عليها إنها اتلغت.",
-  "Someone else changed this follow-up meanwhile. It has been reloaded: try again.": "حد تاني عدّل المتابعة في الوقت ده. اتحمّلت تاني، جرّب.", "Could not load the follow-ups": "معرفناش نحمّل المتابعات", "No follow-ups yet. Set the next one when you log an action.": "مفيش متابعات لسه. حدّد الجاية وإنت بتسجّل إجراء.", "Show the older ones": "اعرض الأقدم",
+  "Someone else changed this follow-up meanwhile. It has been reloaded: try again.": "حد تاني عدّل المتابعة في الوقت ده. حمّلناها من جديد، حاول تاني.", "Could not load the follow-ups": "معرفناش نحمّل المتابعات", "No follow-ups yet. Set the next one when you log an action.": "مفيش متابعات لسه. حدّد الجاية وإنت بتسجّل إجراء.", "Show the older ones": "اعرض الأقدم",
   "Snooze": "أجّل", "Snooze “{title}”": "أجّل «{title}»", "Now due {day}.": "ميعادها دلوقتي {day}.", "Due day · control": "يوم المتابعة", "Due time": "الساعة", "Optional, Cairo time.": "اختياري، بتوقيت القاهرة.", "Follow-up moved.": "ميعاد المتابعة اتغيّر.",
   "Contact · section": "بيانات التواصل", "Lead details": "تفاصيل العميل", "Added by": "ضافه", "Estimate": "التقدير", "Summary": "ملخص", "Showing a number or an email is recorded.": "إظهار الرقم أو الإيميل بيتسجّل.",
   "Timeline · section": "كل اللي حصل", "Show in the timeline": "اعرض من اللي حصل", "Calls": "مكالمات", "Meetings": "مقابلات", "The system": "النظام", "{n} min": "{n} دقيقة", "Contact shown": "بيان اتعرض", "Number shown": "الرقم اتعرض", "Email shown": "الإيميل اتعرض",
@@ -114,6 +114,6 @@ export const CRM_AR: Record<string, string> = {
   "The pipeline has no active open stage. Ask an Owner to set the pipeline up.": "مفيش مرحلة مفتوحة شغّالة. اطلب من المالك يظبط المراحل.", "This follow-up is already done or cancelled.": "المتابعة دي خلصت أو اتلغت فعلًا.",
   "This lead has no such contact any more. Reload the page.": "البيان ده مبقاش موجود عند العميل. حمّل الصفحة تاني.", "This lead no longer exists, or it is no longer assigned to you. Reload the page.": "العميل ده مبقاش موجود، أو مبقاش متوزّع عليك. حمّل الصفحة تاني.",
   "Someone else changed this lead meanwhile, so nothing was saved. Reload to see their change, then try again.": "حد تاني عدّل العميل في الوقت ده، فمفيش حاجة اتحفظت. حمّل الصفحة تاني وجرّب.",
-  "Too many contact requests. Try again later.": "طلبات كتير على بيانات التواصل. جرّب تاني بعد شوية.",
+  "Too many contact requests. Try again later.": "طلبات كتير على بيانات التواصل. حاول تاني بعد شوية.",
   "Too many contact requests for now. Showing a contact, looking up a number or an email, and the duplicate check all count. Wait a while and try again.": "طلبت أرقام كتير في وقت قصير. إظهار الأرقام والبحث برقم أو إيميل والتأكد من التكرار كلهم بيتحسبوا. استنى شوية وجرّب.",
 };

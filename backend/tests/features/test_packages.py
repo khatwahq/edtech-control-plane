@@ -72,7 +72,8 @@ def test_create_needs_a_fresh_step_up_and_is_audited(manager, clock):
     [
         (["exams", "no_such_key"], "unknown_feature"),
         (["exams", "suspended_mode"], "control_feature"),
-        (["exams", "ai_speaking"], "unreleased_feature"),
+        (["lecture_studio", "vstream_video"], "unreleased_feature"),
+        (["ai_speaking"], "missing_requirement"),
         (["online_sales", "payment_gateway"], "unreleased_feature"),
         ([], "no_features"),
         (["exams", "exams"], "duplicate_feature"),

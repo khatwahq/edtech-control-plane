@@ -106,11 +106,11 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   return <section aria-label={title} className="flex min-w-0 flex-col gap-2.5"><h3 className="m-0 text-[13px] font-semibold text-t1">{title}</h3>{children}</section>;
 }
 
-/** What only a technical person asks for (Screens 24 and 25): the checks, both runs' steps and the raw result. Closed until asked for. */
-export function DeploymentDetails({ row }: { row: Deployment }) {
+/** What only a technical person asks for (Screens 24 and 25): the checks, both runs' steps and the raw result. Closed until asked for, but `open` for the second person: they approve that plan. */
+export function DeploymentDetails({ row, open: first = false }: { row: Deployment; open?: boolean }) {
   const fill = useFilledBoardText();
   const { language } = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(first);
   const steps = row.steps ?? [];
   const passed = row.dry_run_result === "dry_run_ok";
   const when = (value: string | null) => (value ? <DateText>{formatExactIn(value, language)}</DateText> : "—");
@@ -135,11 +135,11 @@ export function DeploymentDetails({ row }: { row: Deployment }) {
           <div className="grid gap-6 min-[1000px]:grid-cols-2">
             <Checklist row={row} />
             <div className="flex min-w-0 flex-col gap-6">
-              <Part title={fill("Trial run")}>
+              <Part title={fill("Dry-run · section")}>
                 <p data-dry-run={row.dry_run_result ? (passed ? "passed" : "stopped") : undefined} className={cn("m-0 text-[12.5px] leading-[1.65]", !row.dry_run_result ? "text-t3" : passed ? "text-ok-text" : "text-bad")}>
-                  {row.dry_run_result ? describeCodeIn(row.dry_run_result, language) : fill(row.state === "dry_running" ? "It is running on the server now. It changes nothing." : "There was no trial run.")}
+                  {row.dry_run_result ? describeCodeIn(row.dry_run_result, language) : fill(row.state === "dry_running" ? "It is running on the server now. It changes nothing." : "There was no dry-run.")}
                 </p>
-                <StepList steps={steps.filter((step) => step.phase === "dry_run")} label={fill("Trial run steps")} />
+                <StepList steps={steps.filter((step) => step.phase === "dry_run")} label={fill("Dry-run steps")} />
               </Part>
               {steps.some((step) => step.phase === "run") && <Part title={fill("The run")}><StepList steps={steps.filter((step) => step.phase === "run")} label={fill("Run steps")} /></Part>}
             </div>

@@ -272,7 +272,7 @@ def _rotation_modules(client: Client) -> list[str]:
         modules = signer.rotation_modules(client)
     except signer.Refusal as refusal:  # the client's confirmed file does not verify: the signer alerts on it too
         raise _rotation_refused(refusal.code) from None
-    screens.check(client, modules)  # a first move turns on every released module
+    screens.check(client, modules)  # a later move pairs the set the other servers run (``rotation_modules``)
     return modules
 
 

@@ -56,12 +56,12 @@ describe("app shell (Design System v3)", () => {
     expect(nav.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 
-  it("lists exactly the board's nine entries, in the board's order, for someone who may open everything", async () => {
+  it("lists exactly the board's entries, in the board's order, for someone who may open everything", async () => {
     const every = [...new Set(NAV_ITEMS.flatMap((item) => [item.permission, ...(item.anyPermission ?? []), ...(item.allPermissions ?? [])]).filter((key): key is string => Boolean(key)))];
     renderApp("/account", meWith(...every));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(
-      ["/", "/inbox", "/clients", "/crm/leads", "/finance/contracts", "/servers", "/deployments", "/khatwa-ai", "/settings"],
+      ["/", "/inbox", "/clients", "/crm/leads", "/finance/contracts", "/reports", "/servers", "/deployments", "/khatwa-ai", "/settings"],
     );
     expect(nav.getAllByRole("region").map((region) => within(region).getByRole("heading").textContent)).toEqual(["Workspace", "Fleet"]);
   });
@@ -99,7 +99,7 @@ describe("app shell (Design System v3)", () => {
   it.each([
     // finance.view alone also opens Alerts (the Inbox): its finance alerts (#86)
     [["finance.view"], ["Workspace"], ["/finance/contracts"]],
-    [["finance.manage", "users.view", "clients.business_metrics"], ["Workspace"], ["/finance/contracts"]],
+    [["finance.manage", "users.view", "clients.business_metrics"], ["Workspace"], ["/finance/contracts", "/reports"]],
   ])("shows Finance to finance readers (%j)", async (keys, groups, links) => {
     renderApp("/account", meWith(...keys));
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from importlib import import_module
 
@@ -14,7 +15,7 @@ from django.utils import timezone
 from accounts import services as accounts
 from audit.models import AuditEvent
 from deployments import golive, prechecks, purge
-from deployments.models import DemoPurge, DemoPurgeServer, Deployment, GoLive, StageCheck
+from deployments.models import DemoPurge, DemoPurgeServer, DeployJob, Deployment, GoLive, StageCheck
 from fleet.models import Client, Server
 from monitoring.models import BackupRun
 from notifications.models import Alert
@@ -879,6 +880,7 @@ def test_a_go_live_that_stops_half_way_says_which_servers_are_live(
         f"/clients/{world.client.pk}",
     )
     assert first in alert.text and ("second" in alert.text) is (second == "maybe")
+    assert "لسه في UAT" in alert.text and "is still in UAT" in alert.text and alert.text.count(first) == 2
     assert "Marked Live already" in notices[-1][1]
     # a retry that ends before it asks the first server anything still knows that it is Live
     server.by_address[SECOND, "check"] = {"outcome": lost()}
@@ -1002,6 +1004,12 @@ def test_a_server_known_to_be_live_stays_so_when_the_next_answer_is_lost(
     assert promote(boss, clock, world, capture=capture).status_code == 202
     purged()
     assert half(boss, world)[first.label][1] == "yes"
+
+
+def test_the_alerts_text_claims_no_go_live_and_holds_both_languages_whole():
+    said = golive._partial_text("x" * 200, ["y" * 100] * 9)
+    assert len(said) <= 500 and said.endswith("or record it if it was done by hand.")
+    assert not re.search(r"again|finish|stopped|تاني|يكمل", said)
 
 
 def test_the_watch_says_nothing_of_a_go_live_that_runs(
@@ -1230,3 +1238,135 @@ def test_a_uat_reconcile_already_queued_does_not_run_once_the_client_is_live(clo
     ended = run(fake, again)
     assert (ended.state, ended.refusal) == ("failed_nothing_changed", "reconcile_needs_live_deploy")
     assert len(fake.calls) == calls
+
+
+# --- a go-live done by hand, recorded afterwards ----------------------------------------------------------------------
+
+
+def by_hand(actor, clock, world, *, step_up=True, **changes):
+    if step_up:
+        actor.step_up(clock, "clients.go_live")
+    today = timezone.localdate()
+    body = {
+        "confirm": "client-a", "went_live_on": str(today), "signed_off_on": str(today),
+        "signoff_note": "The teacher signed off by message.", "reason": "The panel was too old. Done by the owner.",
+        "demo_data_removed": True, **changes,
+    }  # fmt: skip
+    return actor.send("post", f"/api/clients/{world.client.pk}/go-live/record/", body)
+
+
+def in_uat(world, *, created=timedelta(days=30)):
+    """A client in UAT whose last deployment the panel never verified: its server sends no reports."""
+    Client.objects.filter(pk=world.client.pk).update(
+        stage="uat", kind=Client.Kind.CUSTOMER, created_at=timezone.now() - created
+    )
+
+
+def test_a_go_live_by_hand_is_recorded_with_its_real_day(
+    clock, world, notices, server, django_capture_on_commit_callbacks
+):
+    in_uat(world)
+    boss, url = owner_actor(clock), f"/api/clients/{world.client.pk}/go-live/"
+    assert boss.get(url).json()["can_record_by_hand"] is False
+    answered(world, boss, stage="live")
+    shown = boss.get(url).json()
+    assert shown["can_record_by_hand"] is True and shown["server_checks"][0]["stage"] == "live"
+    golive.watch()
+    assert Alert.objects.filter(kind=golive.PARTIAL_ALERT, resolved_at__isnull=True).count() == 1
+    day = timezone.localdate() - timedelta(days=3)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = by_hand(boss, clock, world, went_live_on=str(day), signed_off_on=str(day - timedelta(days=1)))
+    assert response.status_code == 200, response.content
+    client, record = client_of(world), GoLive.objects.get()
+    assert client.stage == "live" and timezone.localdate(client.went_live_at) == day and client.offsite_backup_waived
+    assert record.by_hand and record.offsite_backup == "waived"
+    assert record.proof == [
+        {"server": str(world.server.pk), "check": str(StageCheck.objects.get().pk), "tag": "v1.0.0"}
+    ]
+    body = response.json()
+    assert body["record"]["by_hand"] is True and body["can_record_by_hand"] is False
+    assert body["record"]["override_reason"] == "The panel was too old. Done by the owner."
+    [event] = events("client.golive_recorded")
+    assert event.details["went_live_on"] == str(day) and "too old" not in str(event.details)
+    assert not Alert.objects.filter(kind=golive.PARTIAL_ALERT, resolved_at__isnull=True).exists()
+    assert len(notices) == 1 and "done by hand" in notices[0][1]
+    assert server.sent == [] and server.tasks == []  # nothing ran on a server
+    assert not DemoPurge.objects.exists()
+    again = by_hand(boss, clock, world)
+    assert (again.status_code, again.json()["code"]) == (409, "already_live")
+
+
+@pytest.mark.parametrize("answers", ["none", "uat", "old", "failed", "waiting_after_live", "one_of_two"])
+def test_by_hand_needs_every_server_to_say_live(clock, world, answers):
+    in_uat(world)
+    boss = owner_actor(clock)
+    if answers == "uat":
+        answered(world, boss, stage="uat")
+    elif answers == "old":
+        answered(world, boss, stage="live", ago=timedelta(hours=25))
+    elif answers == "failed":
+        answered(world, boss, state="failed")
+    elif answers == "waiting_after_live":
+        answered(world, boss, stage="live")
+        answered(world, boss, state="queued")
+    elif answers == "one_of_two":
+        answered(world, boss, stage="live")
+        make_server(client=world.client, status="ready", label="second")
+    response = by_hand(boss, clock, world)
+    assert (response.status_code, response.json()["code"]) == (409, "golive_server_not_live")
+    assert boss.get(f"/api/clients/{world.client.pk}/go-live/").json()["can_record_by_hand"] is False
+    assert_still_uat(world)
+
+
+def test_by_hand_is_an_owners_with_a_code_the_slug_and_true_dates(clock, world):
+    in_uat(world, created=timedelta(days=5))
+    boss = owner_actor(clock)
+    answered(world, boss, stage="live")
+    person = sign_in(clock, "golive@example.test", GO_PERMS)
+    refused = by_hand(person, clock, world)
+    assert (refused.status_code, refused.json()["code"]) == (403, "owner_required")
+    assert by_hand(boss, clock, world, step_up=False).json()["code"] == "step_up_required"
+    assert by_hand(boss, clock, world, confirm="client-b").json()["code"] == "confirmation_mismatch"
+    today = timezone.localdate()
+    for field, changes in (
+        ("went_live_on", {"went_live_on": str(today + timedelta(days=1))}),
+        (
+            "went_live_on",
+            {"went_live_on": str(today - timedelta(days=6)), "signed_off_on": str(today - timedelta(days=7))},
+        ),
+        ("signed_off_on", {"went_live_on": str(today - timedelta(days=1))}),
+        ("signoff_note", {"signoff_note": " "}),
+        ("reason", {"reason": " "}),
+        ("demo_data_removed", {"demo_data_removed": False}),
+    ):
+        response = by_hand(boss, clock, world, **changes)
+        assert response.status_code == 400 and field in str(response.json()), (field, response.content)
+    assert_still_uat(world)
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [("busy", "client_busy"), ("suspended", "golive_client_not_active"), ("running", "golive_running"),
+     ("no_server", "golive_no_server")],
+)  # fmt: skip
+def test_by_hand_is_refused_while_something_is_open(clock, world, change, expected):
+    in_uat(world)
+    boss = owner_actor(clock)
+    answered(world, boss, stage="live")
+    if change == "busy":
+        job = DeployJob.objects.create(
+            client=world.client, release=world.release, requested_by=boss.user, reason="an update"
+        )
+        Deployment.objects.create(
+            job=job, client=world.client, server=world.server, release=world.release, kind="update",
+            stage="uat", state="awaiting_confirmation",
+        )  # fmt: skip
+    elif change == "suspended":
+        Client.objects.filter(pk=world.client.pk).update(status="suspended")
+    elif change == "running":
+        DemoPurge.objects.create(client=client_of(world), actor=boss.user, signed_off_on=timezone.localdate())
+    else:
+        Server.objects.filter(pk=world.server.pk).update(status="decommissioned")
+    response = by_hand(boss, clock, world)
+    assert (response.status_code, response.json()["code"]) == (409, expected)
+    assert client_of(world).went_live_at is None

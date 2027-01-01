@@ -38,6 +38,7 @@ the result is checked again against the form the server accepts, so a bug in one
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import re
@@ -77,6 +78,21 @@ SET_STAGE_LIVE = "set-stage live"
 SET_STAGE_CHECK = "set-stage check"
 SET_STAGE_FORM = re.compile(r"set-stage (live|check)")  # the second check: exactly a literal, nothing after it
 
+CLIENT_CONFIG_SHOW = "client-config show"
+CLIENT_CONFIG_SET = "client-config set"
+CLIENT_CONFIG_FORM = re.compile(r"client-config (show|set)")  # the second check: exactly a literal, nothing after it
+CLIENT_CONFIG_SHOW_MAX = 256  # bytes: the platform's limit for the request line of ``show``
+CLIENT_CONFIG_SET_MAX = 8192  # and of ``set``
+CLIENT_CONFIG_KEYS = (  # in the order of the platform's form
+    ("payment", ("instapay", "wallet", "instructions")),
+    ("contact", ("phone", "whatsapp", "email", "address", "address_en")),
+)
+# The answer is ONE ASCII line (``\uXXXX``) with every value: up to about 25,000 characters of Arabic text.
+CLIENT_CONFIG_LINE_MAX = 64 * 1024
+
+SERVER_ENV_SEAL = "server-env seal"  # one literal, nothing after it
+SERVER_ENV_SEAL_MAX = 512  # bytes: the platform's limit for its request line
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -104,6 +120,9 @@ class RemoteAction(models.TextChoices):
     PURGE_DEMO_APPLY = "purge_demo_apply"  # go-live: a database backup, then the demo rows deleted
     SET_STAGE_LIVE = "set_stage_live"  # go-live: the server is marked Live, after every server's purge
     SET_STAGE_CHECK = "set_stage_check"  # before any purge: can this server be marked Live; changes nothing
+    CLIENT_CONFIG_SHOW = "client_config_show"  # the site's contact and payment values, read only
+    CLIENT_CONFIG_CHANGE = "client_config_change"  # the same values changed; the site's backend restarts
+    SERVER_ENV_SEAL = "server_env_seal"  # the server's env files, sealed to the recovery key: ciphertext comes back
 
 
 class BootstrapMode(models.TextChoices):
@@ -617,4 +636,55 @@ def set_stage_stdin(request_id: str, client_slug: str) -> bytes:
     line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
     if len(line) > PURGE_DEMO_STDIN_MAX:
         raise InvalidArgument("stage request")
+    return line
+
+
+def client_config_command(*, change: bool = False) -> str:
+    command = CLIENT_CONFIG_SET if change else CLIENT_CONFIG_SHOW
+    if not CLIENT_CONFIG_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def client_config_show_stdin(request_id: str, client_slug: str) -> bytes:
+    """The one stdin line of ``client-config show``: the request and the client the panel believes the server is."""
+    data = {"schema": "edtech-client-config/1", "request_id": request_id, "client": check_slug(client_slug)}
+    line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > CLIENT_CONFIG_SHOW_MAX:
+        raise InvalidArgument("client config request")
+    return line
+
+
+def client_config_change_stdin(request_id: str, client_slug: str, expect_sha256: str, values: dict) -> bytes:
+    """The one stdin line of ``client-config set``: always the whole of both blocks, in UTF-8."""
+    if not isinstance(expect_sha256, str) or not PURGE_DEMO_SHA256.fullmatch(expect_sha256):
+        raise InvalidArgument("digest")
+    data = {"schema": "edtech-client-config/1", "request_id": request_id, "client": check_slug(client_slug),
+            "expect_sha256": expect_sha256}  # fmt: skip
+    for block, names in CLIENT_CONFIG_KEYS:
+        given = values.get(block) if isinstance(values, dict) else None
+        if not isinstance(given, dict) or set(given) != set(names):
+            raise InvalidArgument("client config values")
+        if any(value is not None and not isinstance(value, str) for value in given.values()):
+            raise InvalidArgument("client config values")
+        data[block] = {name: given[name] for name in names}
+    try:
+        line = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    except UnicodeEncodeError:  # half a character
+        raise InvalidArgument("client config values") from None
+    if len(line) > CLIENT_CONFIG_SET_MAX:
+        raise InvalidArgument("client config values")
+    return line
+
+
+def server_env_seal_stdin(request_id: str, client_slug: str, recipient_public_key: str) -> bytes:
+    """The one stdin line of ``server-env seal``: the request, the client the panel believes the server is, and the
+    digest of the recipient line that "Prepare server" sent. It can only make the server refuse, never choose a key."""
+    data = {
+        "schema": "edtech-env-seal/1", "request_id": request_id, "client": check_slug(client_slug),
+        "recipient_sha256": hashlib.sha256(recipient_line(recipient_public_key)).hexdigest(),
+    }  # fmt: skip
+    line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > SERVER_ENV_SEAL_MAX:
+        raise InvalidArgument("seal request")
     return line

@@ -60,8 +60,8 @@ describe("CRM codes in plain words", () => {
     expect([said(3600), said(59), said()]).toEqual(["Too many contact requests. Try again in 60 min.", "Too many contact requests. Try again in 1 min.", "Too many contact requests. Try again later."]);
     document.documentElement.lang = "ar";
     try {
-      expect([59, 120, 600, 660].map((seconds) => said(seconds).split("جرّب تاني ")[1])).toEqual(["بعد دقيقة.", "بعد دقيقتين.", "بعد 10 دقايق.", "بعد 11 دقيقة."]);
-      expect(said()).toMatch(/جرّب تاني بعد شوية/);
+      expect([59, 120, 600, 660].map((seconds) => said(seconds).split("حاول تاني ")[1])).toEqual(["بعد دقيقة.", "بعد دقيقتين.", "بعد 10 دقايق.", "بعد 11 دقيقة."]);
+      expect(said()).toMatch(/حاول تاني بعد شوية/);
     } finally {
       document.documentElement.lang = "en";
     }

@@ -82,6 +82,17 @@ describe("Clients table", () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
+  it("says in Arabic how to move a column by the keyboard, and where it went", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", { ...meWith("clients.view"), language: "ar" } as ReturnType<typeof meWith>, serve());
+    await user.click(await screen.findByRole("button", { name: "الأعمدة" }));
+    const grip = within(await screen.findByRole("dialog", { name: "الأعمدة" })).getAllByRole("button", { name: /^(?!رجّع|تم)/ })[0]!;
+    expect(document.getElementById(grip.getAttribute("aria-describedby")!)).toHaveTextContent(/^دوس مسافة عشان تشيل العمود/);
+    grip.focus();
+    await user.keyboard(" ");
+    await waitFor(() => expect([...document.querySelectorAll("[aria-live]")].map((one) => one.textContent).join(" ")).toMatch(/شلت|في المكان رقم/));
+  });
+
   it("clients.view: no selection and no bulk action", async () => {
     renderApp("/clients", meWith("clients.view"), serve());
     await screen.findByRole("link", { name: "Alpha" });

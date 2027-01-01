@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 
 import { hasPermission } from "@/features/auth/permissions";
-import { DeploymentsIcon, LeadsIcon, SparkleIcon } from "./boardIcons";
+import { DeploymentsIcon, LeadsIcon, ReportsIcon, SparkleIcon } from "./boardIcons";
 import type { MessageKey } from "@/i18n/core";
 import type { Me } from "@/lib/api/api";
 
@@ -49,7 +49,7 @@ export const onboardReaders = ["clients.onboard"];
 export const brandEditors = ["clients.brand.edit"];
 export const serverReaders = ["servers.view", "servers.manage", "servers.set_host_key"];
 export const releaseReaders = ["releases.view", "releases.manage"];
-export const deployReaders = ["deploy.uat", "deploy.live"]; // deployments DEPLOY_READERS
+export const deployReaders = ["deploy.uat", "deploy.live", "deploy.approve"]; // deployments DEPLOY_READERS
 export const alertReaders = ["alerts.view", "alerts.ack"]; // notifications ALERT_READERS
 // Who opens the Alerts page: the API's HoldsAny(*ALERT_READERS, *AUDIENCES). A holder of an audience permission only
 // (finance.view) sees just the alerts meant for that audience, such as a conflicting monthly report (FQ12).
@@ -84,6 +84,8 @@ export const FINANCE_SETTINGS_PATH = "/finance/settings";
 // the revenue dashboard (design/finance.md §6.2): finance.revenue AND clients.business_metrics, both (the API's rule);
 // its cost and margin columns also need servers.costs, which the API decides by leaving them out
 export const revenueReaders = ["finance.revenue", "clients.business_metrics"];
+/** The Reports section (docs/design/reports.md). It opens at the first report this person may read. */
+export const REPORTS_PATH = "/reports";
 // the monthly exchange rates (§6.3): read by finance readers, entered with finance.manage only
 export const FX_RATES_PATH = "/finance/rates";
 
@@ -137,6 +139,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "nav.expenses", to: EXPENSES_PATH, icon: Receipt, anyPermission: expenseReaders },
       { labelKey: "nav.vendors", to: VENDORS_PATH, icon: Store, anyPermission: expenseReaders },
       { labelKey: "nav.profitLoss", to: "/finance/profit-and-loss", icon: Scale, anyPermission: expenseReaders, allPermissions: revenueReaders },
+      // until the Overview is built (clients.business_metrics alone), the entry needs what Money or Client health needs
+      { labelKey: "nav.reports", to: REPORTS_PATH, icon: ReportsIcon, anyPermission: businessReaders },
       { labelKey: "nav.financeSettings", to: FINANCE_SETTINGS_PATH, icon: SlidersHorizontal, anyPermission: financeReaders },
       { labelKey: "nav.exchangeRates", to: FX_RATES_PATH, icon: ArrowLeftRight, anyPermission: financeReaders },
       { labelKey: "nav.expenseCategories", to: EXPENSE_CATEGORIES_PATH, icon: Tags, anyPermission: expenseReaders },
@@ -159,8 +163,8 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /**
- * The sidebar (Panel v2 shell, board "DS Shell"): exactly the board's nine entries: Today and the Inbox on top, Clients,
- * Leads and Finance under "Workspace", Servers, Deployments and Khatwa AI under "Fleet", and Settings at the bottom. Every other page
+ * The sidebar (Panel v2 shell, board "DS Shell"): the board's entries: Today and the Inbox on top, Clients,
+ * Leads, Finance and Reports under "Workspace", Servers, Deployments and Khatwa AI under "Fleet", and Settings at the bottom. Every other page
  * (Overview, My follow-ups, Onboard a client, Revenue, Business numbers, Fleet status, Releases, Feature packages, Contracts...)
  * is not listed: it stays reachable by the same permission through the command search (NAV_GROUPS), and the Admin, finance
  * Settings and Audit log pages through the Settings menu. An entry the person may not open is left out, and a group with none is not shown.
@@ -176,7 +180,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
   {
     id: "workspace",
     labelKey: "nav.group.workspace",
-    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon, alsoActive: ["/crm/today", "/crm/follow-ups", "/crm/activity"] }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }],
+    items: [{ to: "/clients" }, { to: "/crm/leads", icon: LeadsIcon, alsoActive: ["/crm/today", "/crm/follow-ups", "/crm/activity"] }, { to: "/finance/contracts", labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: EXPENSES_PATH, labelKey: "nav.finance", icon: Landmark, alsoActive: FINANCE_PAGES }, { to: REPORTS_PATH }],
   },
   { id: "fleet", labelKey: "nav.group.fleet", items: [{ to: "/servers" }, { to: "/deployments", icon: DeploymentsIcon, alsoActive: ["/releases"] }, { to: KHATWA_AI_PATH }] },
 ];

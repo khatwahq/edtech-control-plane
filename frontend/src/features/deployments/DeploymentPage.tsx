@@ -20,12 +20,12 @@ import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, STATE_INFO, describeCodeIn, stateIn, warningIn } from "./codes";
-import { LiveGateNote, Note } from "./DeployDialog";
 import { DeploymentDetails } from "./DeploymentDetails";
 import { type Deployment, useCancelDeploymentMutation, useConfirmDeploymentMutation, useGetDeploymentQuery, useReconcileDeploymentMutation, useRunDeploymentMutation } from "./deploymentsApi";
-import { POLL_MS, UNCLEAR_POLL_MS, permissionFor, raisedAlert, timeLeft, useDeployErrorText, useNow } from "./logic";
+import { ApproverSessionNote, AskAgain, LiveConfirmForm, LiveSiteNote, SecondPerson } from "./LiveApproval";
+import { ENDED_ASK_AGAIN, POLL_MS, UNCLEAR_POLL_MS, asksAgain, awaitsApproval, permissionFor, raisedAlert, timeLeft, useDeployErrorText, useLiveErrorText, useNow, useSendOnce } from "./logic";
 import { NewDeployment } from "./NewDeployment";
-import { DeploymentStateBadge } from "./parts";
+import { DeploymentStateBadge, Note } from "./parts";
 import { plainSteps, tookText } from "./progress";
 
 /** The waiting states in which the requester's session must stay live until the ssh-worker claims the run (#60). */
@@ -44,11 +44,17 @@ function Row({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
-/** What is about to happen, one line each (Screen 24). */
-function Summary({ row }: { row: Deployment }) {
+/** What is about to happen, one line each (Screen 24). The second person also reads who asked, and for which client. */
+function Summary({ row, approves }: { row: Deployment; approves: boolean }) {
   const fill = useFilledBoardText();
   return (
-    <dl className="m-0 rounded-xl border border-line-panel px-[18px] py-1">
+    <dl aria-label={approves ? fill("What you approve") : undefined} className="m-0 rounded-xl border border-line-panel px-[18px] py-1">
+      {approves && (
+        <>
+          <Row term={fill("Asked by · section")}><bdi className="min-w-0 break-words font-sans">{row.requested_by_name ? `${row.requested_by_name} (${row.requested_by})` : row.requested_by}</bdi></Row>
+          <Row term={fill("Live client · section")}><bdi className="min-w-0 break-words font-sans">{`${row.client_name} (${row.client_slug})`}</bdi></Row>
+        </>
+      )}
       <Row term={fill("Release")}>
         {row.kind === "update" && row.from_version && <><Mono className="text-[13px] font-normal text-t3">{row.from_version}</Mono><ArrowRight aria-label={fill("changes to")} strokeWidth={1.75} className="size-3 text-t3 rtl:-scale-x-100" /></>}
         <Mono className="text-[13px] font-semibold">{row.tag}</Mono>
@@ -72,7 +78,7 @@ function Summary({ row }: { row: Deployment }) {
 function Countdown({ until, now }: { until: string | null; now: Date }) {
   const fill = useFilledBoardText();
   const left = timeLeft(until, now);
-  if (!left) return <p role="alert" className="m-0 text-[13px] leading-[1.65] text-bad">{fill("The 30 minutes after the trial run have passed. Ask for the deployment again.")}</p>;
+  if (!left) return <p role="alert" className="m-0 text-[13px] leading-[1.65] text-bad">{fill("The 30 minutes after the dry-run have passed. Ask for the deployment again.")}</p>;
   return (
     <p className="m-0 flex items-center gap-2 text-[13px] text-t2">
       <Clock aria-hidden="true" strokeWidth={1.75} className="size-3.5 flex-none text-t3" />
@@ -110,23 +116,28 @@ function CancelButton({ row }: { row: Deployment }) {
   );
 }
 
-/** The two steps a person takes: confirm with the client's short name and a fresh code, then start the run. */
+/** The two steps a person takes (a live client is confirmed in LiveConfirmForm): confirm with the client's short name and a fresh code, then start the run. */
 function Act({ row, now, cancel }: { row: Deployment; now: Date; cancel: ReactNode }) {
   const fill = useFilledBoardText();
   const errorText = useDeployErrorText();
+  const liveErrorText = useLiveErrorText(row.approval_rule === "single_holder" ? "run_alone" : "run");
   const [typed, setTyped] = useState("");
-  const [confirm, confirming] = useConfirmDeploymentMutation();
-  const [run, starting] = useRunDeploymentMutation();
+  const [confirm] = useConfirmDeploymentMutation();
+  const [run] = useRunDeploymentMutation();
+  const [busy, send] = useSendOnce();
   const [error, setError] = useState<unknown>(null);
   const expired = !timeLeft(row.confirm_until, now);
   const confirmed = row.state === "approved";
-  const ready = !expired && !confirming.isLoading && !starting.isLoading && (confirmed || typed.trim() === row.client_slug);
+  const liveRun = confirmed && row.stage === "live";
+  const again = liveRun && asksAgain((error as { code?: string } | null)?.code);
+  const ready = !expired && !again && (confirmed || typed.trim() === row.client_slug);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready) return;
+    if (!ready || busy) return;
     setError(null);
-    const result = confirmed ? await run(row.id) : await confirm({ id: row.id, confirm: typed.trim() });
+    const result = await send(() => (confirmed ? run(row.id) : confirm({ id: row.id, confirm: typed.trim() })));
+    if (!result) return;
     if (result.error) setError(result.error);
     else toast.success(fill(confirmed ? "The run is queued." : "Confirmed. Start the run when you are ready."));
   }
@@ -138,16 +149,21 @@ function Act({ row, now, cancel }: { row: Deployment; now: Date; cancel: ReactNo
           <Input dir="ltr" className="font-mono rtl:text-end" value={typed} autoComplete="off" spellCheck={false} disabled={expired} onChange={(event) => setTyped(event.target.value)} />
         </Field>
       )}
-      {confirmed && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Confirmed. Nothing runs until you start it.")}</p>}
-      <Countdown until={row.confirm_until} now={now} />
-      <FormError message={error ? errorText(error) : null} />
-      <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}<Button type="submit" variant="dangerConfirm" disabled={!ready}>{fill(confirmed ? "Start the run" : "Confirm deployment")}</Button></div>
+      {row.approved_by && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Approved by {name}.", { name: row.approved_by })}</p>}
+      {confirmed && !again && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("Confirmed. Nothing runs until you start it.")}</p>}
+      {!again && <Countdown until={row.confirm_until} now={now} />}
+      {again ? <AskAgain row={row} text={liveErrorText(error)} /> : <FormError message={!error ? null : liveRun ? liveErrorText(error) : errorText(error)} />}
+      <div className="flex flex-wrap items-center justify-end gap-2.5">{cancel}{!again && <Button type="submit" variant="dangerConfirm" loading={busy} disabled={!ready}>{fill(confirmed ? "Start the run" : "Confirm deployment")}</Button>}</div>
     </form>
   );
 }
 
-/** Before the run (Screen 24): what will happen, then the confirmation of whoever asked for it. */
-function Asking({ row, mayAct }: { row: Deployment; mayAct: boolean }) {
+/**
+ * Before the run (Screen 24): what will happen, then the confirmation of whoever asked for it. A live client also needs
+ * a second person, or an Owner's written reason (rule 11); its reconcile needs no new approval (backend
+ * approval.needs_approval).
+ */
+function Asking({ row, mayAct, approves }: { row: Deployment; mayAct: boolean; approves: boolean }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const me = useMe();
@@ -156,18 +172,25 @@ function Asking({ row, mayAct }: { row: Deployment; mayAct: boolean }) {
   const live = row.stage === "live";
   const mine = Boolean(me && me.email === row.requested_by);
   const who = row.requested_by_name || row.requested_by;
-  const acts = !live && mine && row.state !== "dry_running";
+  const unchecked = live && row.state === "awaiting_confirmation" && row.server_verified === false;
+  const waits = awaitsApproval(row);
+  const countdown = <Countdown until={row.confirm_until} now={now} />;
   return (
     <>
       <h2 className="m-0 text-[20px] font-semibold leading-[1.5] text-t1 en:tracking-[-0.02em]">{fill("Deploy {tag} to {client}?", { tag: row.tag, client: row.client_name })}</h2>
-      <Summary row={row} />
+      <Summary row={row} approves={approves} />
       {row.backup_unverified_no_agent && <Note icon={TriangleAlert}>{warningIn("backup_unverified_no_agent", language, row.kind === "first")}</Note>}
-      {live && <LiveGateNote />}
-      {row.state === "dry_running" && <Note icon={Info} tone="plain">{fill("A trial run is on the server now. It changes nothing. When it passes, you confirm here.")}</Note>}
-      {!live && SESSION_MATTERS.has(row.state) && <SessionNote />}
-      {acts ? <Act key={row.state} row={row} now={now} cancel={cancel} /> : (
+      {live && SESSION_MATTERS.has(row.state) && <LiveSiteNote>{fill("The run changes what {client}'s users see.", { client: row.client_name })}</LiveSiteNote>}
+      {row.state === "dry_running" && <Note icon={Info} tone="plain">{fill("A dry-run is on the server now. It changes nothing. When it passes, you confirm here.")}</Note>}
+      {SESSION_MATTERS.has(row.state) && <SessionNote />}
+      {SESSION_MATTERS.has(row.state) && row.approval_rule === "second_person" && <ApproverSessionNote />}
+      {waits ? <SecondPerson row={row} now={now} approves={approves} countdown={countdown} cancel={cancel} />
+        : mine && row.state !== "dry_running" && !unchecked ? (
+          live && row.kind !== "reconcile" && row.state === "awaiting_confirmation" ? <LiveConfirmForm row={row} now={now} countdown={countdown} cancel={cancel} />
+            : <Act key={row.state} row={row} now={now} cancel={cancel} />
+        ) : (
         <>
-          {!live && row.state !== "dry_running" && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill(row.state === "approved" ? "Confirmed. Only {who}, who asked for it, can start the run." : "Only {who}, who asked for it, can confirm it.", { who })}</p>}
+          {unchecked ? <FormError message={describeCodeIn("server_release_unverified", language)} /> : row.state !== "dry_running" && <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill(row.state === "approved" ? "Confirmed. Only {who}, who asked for it, can start the run." : "Only {who}, who asked for it, can confirm it.", { who })}</p>}
           {cancel && <div className="flex justify-end">{cancel}</div>}
         </>
       )}
@@ -195,7 +218,7 @@ function Running({ row, cancel }: { row: Deployment; cancel: ReactNode }) {
     <>
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="m-0 text-[15px] font-semibold text-t1">{fill("Deploying {tag} to {client}", { tag: row.tag, client: row.client_name })}</h2>
-        <DeploymentStateBadge state={row.state} />
+        <DeploymentStateBadge row={row} />
       </div>
       <ol aria-label={fill("Steps of the deployment")} className="m-0 flex list-none flex-col gap-3.5 p-0">
         {plainSteps(row).map((step) => (
@@ -206,6 +229,8 @@ function Running({ row, cancel }: { row: Deployment; cancel: ReactNode }) {
           </li>
         ))}
       </ol>
+      {row.state === "queued" && row.stage === "live" && <LiveSiteNote>{fill("The run changes what {client}'s users see.", { client: row.client_name })}</LiveSiteNote>}
+      {row.state === "queued" && row.approval_rule === "second_person" && <ApproverSessionNote />}
       {row.state === "queued" ? <SessionNote /> : <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{fill(row.state === "verifying" ? "The panel waits up to 10 minutes for the server to say it runs the new version." : "You can leave this page: the run goes on by itself.")}</p>}
       {cancel && <div className="flex justify-end">{cancel}</div>}
     </>
@@ -252,6 +277,7 @@ function Ended({ row, mayAct }: { row: Deployment; mayAct: boolean }) {
         {good ? <Button asChild size="compact" variant="secondary"><Link to={`/clients/${encodeURIComponent(row.client)}`}>{fill("Open client")}<ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-3 rtl:-scale-x-100" /></Link></Button>
           : mayAct && row.kind !== "reconcile" && AGAIN.has(row.state) && <NewDeployment paused={false} again={{ client: row.client, release: row.release }} />}
       </div>
+      {row.stage === "live" && asksAgain(row.refusal) && <AskAgain row={row} text={fill(ENDED_ASK_AGAIN)} />}
       {row.reconciles && <Link className="w-fit text-[13px] font-medium text-primary-text hover:underline" to={`/deployments/${encodeURIComponent(row.reconciles)}`}>{fill("The deployment this one checks")}</Link>}
       {mayAct && RECONCILABLE_STATES.has(row.state) && row.kind !== "reconcile" && <Reconcile row={row} />}
       {(back || row.state === "failed_after_migrate") && <RestoreApart />}
@@ -281,14 +307,14 @@ function Reconcile({ row }: { row: Deployment }) {
   const navigate = useNavigate();
   return (
     <div className="grid justify-items-start gap-3">
-      <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("The panel can ask the server again: a trial run of {tag} first, and a real one only to finish what was left half done. It asks for a new code.", { tag: row.tag })}</p>
+      <p className="m-0 text-[13px] leading-[1.65] text-t2">{fill("The panel can ask the server again: a dry-run of {tag} first, and a real one only to finish what was left half done. It asks for a new code.", { tag: row.tag })}</p>
       <FormError message={error ? errorText(error) : null} />
       <Button type="button" disabled={reconciling.isLoading} onClick={async () => {
         setError(null);
         const result = await reconcile(row.id);
         if (result.error) setError(result.error);
         else {
-          toast.success(fill("Asked. The trial run is starting."));
+          toast.success(fill("Asked. The dry-run is starting."));
           navigate(`/deployments/${encodeURIComponent(result.data.id)}`);
         }
       }}>{fill("Ask the server again")}</Button>
@@ -299,14 +325,16 @@ function Reconcile({ row }: { row: Deployment }) {
 function Body({ row }: { row: Deployment }) {
   const me = useMe();
   const mayAct = hasPermission(me, permissionFor(row.stage));
+  const approves = awaitsApproval(row) && row.requested_by !== me?.email && hasPermission(me, "deploy.approve");
   return (
     <>
       <div className={cn("flex min-w-0 flex-col gap-5 rounded-xl border border-line p-[26px] max-[760px]:p-4", ASKING.has(row.state) ? "max-w-[814px]" : "max-w-[914px]")}>
-        {ASKING.has(row.state) ? <Asking row={row} mayAct={mayAct} />
+        {ASKING.has(row.state) ? <Asking row={row} mayAct={mayAct} approves={approves} />
           : RUNNING.has(row.state) ? <Running row={row} cancel={mayAct && CANCELLABLE_STATES.has(row.state) && <CancelButton row={row} />} />
             : <Ended row={row} mayAct={mayAct} />}
       </div>
-      <DeploymentDetails row={row} />
+      {/* keyed: the second person's plan is open for them, the rest stays closed until asked for */}
+      <DeploymentDetails key={approves ? "plan" : "closed"} row={row} open={approves} />
     </>
   );
 }

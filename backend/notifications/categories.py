@@ -27,10 +27,12 @@ KINDS: dict[str, str] = {
     "backup.stale": NEEDS_ACTION,
     "backup.offsite": NEEDS_ACTION,
     "env_backup.drill_overdue": NEEDS_ACTION,
+    "env_backup.copy_missing": NEEDS_ACTION,
     "server.host_key_mismatch": NEEDS_ACTION,
     "server.prepare_failed": NEEDS_ACTION,
     "server.prepare_root_key_left": NEEDS_ACTION,
     "server.endpoints_failed": NEEDS_ACTION,
+    "server.site_settings_unsure": NEEDS_ACTION,  # students may see a payment number nobody is sure of
     "maintenance.excess": NEEDS_ACTION,
     "video.library_unsure": NEEDS_ACTION,  # a library may be at the video service and with no client
     "video.settings_not_applied": NEEDS_ACTION,  # a client's lectures may be less protected than they must be
@@ -54,6 +56,7 @@ KINDS: dict[str, str] = {
     "clients.golive_partial": NEEDS_ACTION,  # some servers of a client are Live and the client is not
     "release.client_rebuild_pending": NEEDS_ACTION,  # an Owner accepts the rebuild
     # the panel itself
+    "releases.github_token_ending": NEEDS_ACTION,  # without it no new release reaches the panel
     "panel.update_failed": NEEDS_ACTION,
     "panel.update_without_second_person": NEEDS_ACTION,
     "notifications.channel_failing": NEEDS_ACTION,

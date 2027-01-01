@@ -688,7 +688,7 @@ describe("Today: the fleet (the Servers block)", () => {
     expect(within(kpi("السيرفرات")).getByText("كلها بخير")).toBeVisible();
     const card = within(rail().getByRole("region", { name: "السيرفرات" }));
     expect(card.getByText(`${total} / ${total}`).tagName).toBe("BDI");
-    expect(card.getByText(`${total} / ${total}`).parentElement).toHaveTextContent(`${total} / ${total} شغالين`);
+    expect(card.getByText(`${total} / ${total}`).parentElement).toHaveTextContent(`${total} / ${total} شغّالين`);
     if (unmonitored === 0) expect(card.queryByText(/متراقب/)).toBeNull();
     else expect(card.getByText(exact(text))).toBeVisible();
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);

@@ -79,9 +79,9 @@ function arabicMinutes(n: number): string {
 /** What a spent contact budget says: when to try again, in the screen's language (PreferencesProvider sets it on <html>). */
 function contactWaitText(seconds: number | undefined): string {
   const arabic = document.documentElement.lang === "ar";
-  if (!seconds) return arabic ? "طلبات كتير على بيانات التواصل. جرّب تاني بعد شوية." : CRM_REFUSAL_TEXT.throttled!;
+  if (!seconds) return arabic ? "طلبات كتير على بيانات التواصل. حاول تاني بعد شوية." : CRM_REFUSAL_TEXT.throttled!;
   const n = Math.ceil(seconds / 60);
-  return arabic ? `طلبات كتير على بيانات التواصل. جرّب تاني بعد ${arabicMinutes(n)}.` : `Too many contact requests. Try again in ${n} min.`;
+  return arabic ? `طلبات كتير على بيانات التواصل. حاول تاني بعد ${arabicMinutes(n)}.` : `Too many contact requests. Try again in ${n} min.`;
 }
 
 /** The sentence for a refusal of a CRM request: the CRM's own words first, then the panel's usual ones. */

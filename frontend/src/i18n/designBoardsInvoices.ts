@@ -111,7 +111,7 @@ export const INVOICES_AR: Record<string, string> = {
   "Choose what already put it right. This only links the two: it makes no document and moves no money.": "اختار الحاجة اللي ظبطت الفرق. ده بيربطهم ببعض بس: مش بيعمل مستند ولا بيحرّك فلوس.",
   "There is nothing to choose yet. Write a credit note on this invoice, or take the amount off the client's next draft with an adjustment, then come back.": "مفيش حاجة تختارها لسه. اعمل إشعار دائن على الفاتورة دي، أو اخصم المبلغ بتسوية من مسودة العميل الجاية، وبعدها ارجع هنا.",
   "There is nothing to choose yet. Add the amount to the client's next draft with an adjustment, then come back.": "مفيش حاجة تختارها لسه. زوّد المبلغ بتسوية على مسودة العميل الجاية، وبعدها ارجع هنا.",
-  "The client's documents could not be loaded. Close this and try again.": "مستندات العميل ما اتحمّلتش. اقفل دي وجرّب تاني.",
+  "The client's documents could not be loaded. Close this and try again.": "مستندات العميل ما اتحمّلتش. اقفل دي وحاول تاني.",
   "Choose the credit note or the adjustment that settles it.": "اختار الإشعار الدائن أو التسوية اللي سوّت الفرق.",
   "Difference settled.": "الفرق اتسوّى.",
   "Settled by": "اتسوّى بإيه",

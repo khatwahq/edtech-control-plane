@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from datetime import date
 from decimal import Decimal
@@ -123,7 +124,7 @@ def test_a_rate_keeps_its_decimals_and_an_amount_shows_two():
     rows = [{"amount": Decimal("1234.50"), "fx_rate": Decimal("48.1235")}]
     with zipfile.ZipFile(io.BytesIO(xlsxfile.render(columns, columns, rows, sheet="x", right_to_left=False))) as made:
         text = made.read("xl/worksheets/sheet1.xml").decode()
-    assert '<c r="A2" s="3"><v>1234.50</v></c><c r="B2" s="0"><v>48.1235</v></c>' in text
+    assert '<c r="A2" s="5"><v>1234.50</v></c><c r="B2" s="7"><v>48.1235</v></c>' in text
 
 
 # --- each says what its tab says --------------------------------------------------------------------------------------
@@ -205,3 +206,34 @@ def test_amounts_hidden_on_the_invoice_pages_are_hidden_here(owner, clock):  # n
     staff = sign_in(clock, "exporter@example.test", FINANCE)
     rows = table(ask(staff, clock, "invoices", form="csv", language="en"))
     assert sorted((row["Amount"], row["Amount hidden"]) for row in rows) == [("", "yes"), ("1234.05", "no")]
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [("500", "#,##0"), ("1.5", "#,##0.0"), ("1500.00", "#,##0.00"), ("1.500", "#,##0.000"),
+     ("0.012300", "#,##0.00######"), ("50.123456", "#,##0.00######")],
+)  # fmt: skip
+def test_a_number_shows_the_decimals_it_was_given(value, shown):
+    """1.500 KWD is no 1.5, and 500 JPY no 500.00."""
+    made = xlsxfile.render(["a"], ["a"], [{"a": Decimal(value)}], sheet="x", right_to_left=False)
+    with zipfile.ZipFile(io.BytesIO(made)) as archive:
+        sheet, styles = (archive.read(f"xl/{name}.xml").decode() for name in ("worksheets/sheet1", "styles"))
+    place = int(re.search(r'<c r="A2" s="(\d)"><v>([\d.]+)</v>', sheet)[1])
+    chosen = re.findall(r'<xf (?:numFmtId="(\d+)")?', styles.split("<cellXfs")[1])[place - 8]
+    formats = {"3": "#,##0", "4": "#,##0.00", **dict(re.findall(r'numFmtId="(\d+)" formatCode="([^"]+)"', styles))}
+    assert formats[chosen] == shown
+
+
+def test_a_column_is_wide_enough_for_its_texts():
+    rows = [{"a": "x" * 45, "b": 1}, {"a": None, "b": 2}]
+    with zipfile.ZipFile(
+        io.BytesIO(xlsxfile.render(["a", "b"], ["a", "b"], rows, sheet="x", right_to_left=False))
+    ) as made:
+        sheet = made.read("xl/worksheets/sheet1.xml").decode()
+    assert 'min="1" max="1" width="47"' in sheet and 'min="2" max="2" width="12"' in sheet
+
+
+def test_a_column_is_wide_enough_for_its_numbers():
+    made = xlsxfile.render(["a"], ["a"], [{"a": Decimal("-1500000.000")}, {"a": 5}], sheet="x", right_to_left=False)
+    with zipfile.ZipFile(io.BytesIO(made)) as archive:
+        assert 'width="16"' in archive.read("xl/worksheets/sheet1.xml").decode()  # -1,500,000.000 and 2 more

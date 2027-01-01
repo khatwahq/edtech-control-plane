@@ -37,7 +37,7 @@ describe("the Arabic of the server's own status words", () => {
     ["12 of 100 · active 3 · idle 8 · idle in transaction 1", "12 من 100 · نشطة 3 · ساكنة 8 · واقفة جوه عملية 1"],
     ["recorded 25 Dec 2026, 17:19 Cairo time", "اتسجّل 25 ديسمبر 2026، 17:19 بتوقيت القاهرة"],
     ["10 Feb 2027 · Contabo", "10 فبراير 2027 · Contabo"],
-    ["version 3 · expires 1 Jun 2027 (176 days left) · 12 features enabled", "نسخة 3 · بينتهي 1 يونيو 2027 (باقي 176 يوم) · 12 ميزة شغالة"],
+    ["version 3 · expires 1 Jun 2027 (176 days left) · 12 features enabled", "نسخة 3 · بينتهي 1 يونيو 2027 (باقي 176 يوم) · 12 ميزة شغّالة"],
     ["last live report 7 Dec 2026, 11:58 Cairo time · the agent reports every 60 s", "آخر تقرير مباشر 7 ديسمبر 2026، 11:58 بتوقيت القاهرة · الإيجنت بيبعت تقرير كل 60 ثانية"],
     ["celery: 200 MB of 512 MB", "celery: 200 MB من 512 MB"],
     ["12 s behind", "متأخرة بـ 12 ثانية"],

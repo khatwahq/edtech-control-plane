@@ -8,6 +8,7 @@ import { AlertTriangle, Lock, RefreshCw, Search, Server, Users } from "lucide-re
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { countedAr } from "@/components/crm/countedNoun";
+import { spokenColumnDrag } from "@/components/crm/spokenDrag";
 import { Num } from "@/components/ds/Num";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,7 +25,7 @@ import { useT } from "@/i18n";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { SUSPENSION_STATE_TEXT } from "./suspensionCodes";
 import { useGetSuspensionQuery } from "./suspensionApi";
@@ -238,6 +239,7 @@ export function ColumnsMenu({ order, shown, onOrder, onShown }: {
   order: ColumnId[]; shown: ColumnId[]; onOrder: (next: ColumnId[]) => void; onShown: (next: ColumnId[]) => void;
 }) {
   const tx = useBoardText();
+  const fill = useFilledBoardText();
   const [open, setOpen] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   function dragEnd({ active, over }: DragEndEvent) {
@@ -254,7 +256,7 @@ export function ColumnsMenu({ order, shown, onOrder, onShown }: {
           <span className="text-[14px] font-semibold text-t1">{tx("Columns")}</span>
           <span className="ms-auto text-[12px] text-t3">{shown.length} {tx("of · rule")} {ALL_IDS.length} {tx("shown")}</span>
         </div>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
+        <DndContext accessibility={spokenColumnDrag(fill, (id) => fill(byId(id as ColumnId).menu), order)} sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
           <SortableContext items={order} strategy={verticalListSortingStrategy}>
             {order.map((id) => (
               <ColumnItem key={id} id={id} shown={shown.includes(id)}

@@ -15,10 +15,10 @@ import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
 import { ManageListLink } from "@/features/lists/ManageListLink";
 import { CUSTOM, ChooseForm, ReapplyForm } from "@/features/packages/ClientPackage";
-import { deliverable, deliveriesOf } from "@/features/packages/deliveryRules";
+import { deliverable, deliveriesOf, hasNoServer } from "@/features/packages/deliveryRules";
 import { DeliverDialog, FeaturesFileSection, HeldBanner, SignForm } from "@/features/packages/FeaturesFile";
 import { MacRotationStatus } from "@/features/packages/MacRotation";
-import { missingRequirements } from "@/features/packages/featureRules";
+import { featureLabel, missingRequirements } from "@/features/packages/featureRules";
 import {
   type CatalogFeature,
   type Package,
@@ -27,6 +27,7 @@ import {
   useGetPackagesQuery,
 } from "@/features/packages/packagesApi";
 import { deliveryText } from "@/features/packages/refusals";
+import { choosableOf, runningOf } from "@/features/packages/runningModules";
 import {
   type Deliveries,
   type FeatureFile,
@@ -35,8 +36,10 @@ import {
   useGetFeatureFilesQuery,
   useGetMacRotationsQuery,
   useGetSignableQuery,
+  sentByItself,
   useGetSigningRequestsQuery,
 } from "@/features/packages/signerApi";
+import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
 import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
@@ -49,6 +52,20 @@ const POLL_MS = 10_000;
 
 /** Where the newest file stands: what the card "What you see after Apply" and the Status row say. */
 type Phase = "none" | "waiting" | "held" | "ready" | "applying" | "live" | "failed" | "unknown";
+
+/**
+ * What comes next for a request the signer has not picked up yet. The panel does not know then whether a normal file
+ * takes a module away, so it says both. The lengths are the shortest that production allows (backend settings/prod.py).
+ */
+const HELD_FIRST = "It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.";
+const WAITING: Record<SigningRequest["kind"], string> = {
+  sign: "The signer picks this up in a moment. If it takes a module away, it is held for at least 60 minutes first.",
+  mac_rotation: HELD_FIRST,
+  rotation: HELD_FIRST,
+  suspend: "It is held for at least 15 minutes before it is signed, unless another Owner approves it sooner. Any Owner can cancel it in that time.",
+  unsuspend: "The signer will sign this in a moment.",
+  renewal: "The signer will sign this in a moment.",
+};
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((key) => b.includes(key));
 
@@ -114,6 +131,7 @@ function ApplyDialog({ open, onOpenChange, clientId, needsChoose, dirty, draft, 
 export function FeaturesTab({ client }: { client: ClientDetail }) {
   const tx = useBoardText();
   const fill = useFilledBoardText();
+  const { language } = useT();
   const me = useMe();
   const canManage = hasPermission(me, "features.manage");
   const canSign = hasPermission(me, "features.sign");
@@ -156,22 +174,47 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const packageOf = (id: string) => packages?.find((item) => item.id === id);
   // a picked package is recorded as it is now, so that is what the switches show; a set the person changed stays theirs
   const picked = draft && draft.choice !== CUSTOM ? packageOf(draft.choice) : undefined;
-  const features = picked?.features ?? draft?.features ?? chosen?.features ?? [];
-  const dirty = draft !== null && (draft.choice !== chosenChoice || !sameSet(features, chosen?.features ?? []));
+  const live = deliveries?.confirmed ? files.find((file) => file.id === deliveries.confirmed?.file) : undefined;
+  // with no package chosen the switches start from what the servers run, never from "nothing": a set built on an empty
+  // list would take every module away from people who use them
+  const running = runningOf(deliveries, filesQuery.currentData?.results);
+  const start = chosen ? chosen.features : running.state === "known" ? choosableOf(running.modules, catalog) : [];
+  const features = picked?.features ?? draft?.features ?? start;
+  // what runs now, unchanged, is not a change; a custom set equal to it has nothing to apply
+  const sameChoice = draft?.choice === chosenChoice || (!chosen && running.state === "known" && draft?.choice === CUSTOM);
+  const dirty = draft !== null && (!sameChoice || !sameSet(features, start));
   const gone = draft !== null && draft.choice !== CUSTOM && packages !== undefined && !picked;
   const startedFrom = draft?.choice === CUSTOM && draft.from ? packageOf(draft.from.id) : undefined;
   const changedSince = startedFrom && !sameSet(startedFrom.features, draft!.from!.features) ? startedFrom : undefined;
+  const runningQueries = [deliveriesQuery, filesQuery];
+  const runningFailed = runningQueries.filter((query) => query.isError && !query.currentData);
+  const reading = !chosen && runningFailed.length === 0 && runningQueries.some((query) => !query.currentData);
+  const notKnown = !chosen && !draft && !reading && running.state === "unknown"; // a package picked here is a set of its own
 
   useEffect(() => { if (draft && !dirty && !applying) setDraft(null); }, [draft, dirty, applying]);
 
   // the package a module is "in plan" against: the chosen one, or the one a custom set started from
-  const anchor = packageOf(choice === CUSTOM ? chosen?.package?.id ?? "" : choice)?.features;
+  const plan = choice === CUSTOM ? chosen?.package?.id ?? "" : choice; // "" is no plan: nothing is in it or out of it
+  const anchor = packageOf(plan)?.features;
   const modules: CatalogFeature[] = catalog
     ? catalog.filter((feature) => feature.choosable)
     : features.map((key) => ({ key, label: key, description: "" }) as CatalogFeature);
   const offModules = modules.filter((feature) => !features.includes(feature.key));
   const missing = catalog ? missingRequirements(catalog, features) : [];
-  const canEdit = canManage && !archived && catalog !== undefined;
+  const canEdit = canManage && !archived && catalog !== undefined && !reading && !notKnown;
+
+  // recorded, with no request on its way, and short of modules that run now (a cancelled request leaves it so): the
+  // switches show that choice, so the tab says what it would take away before anybody applies it
+  const runningNow = running.state === "known" ? running.modules : [];
+  const lost = chosen && requestsQuery.currentData && !undecided ? runningNow.filter((key) => !chosen.features.includes(key)) : [];
+  const restorable = choosableOf(lost, catalog);
+  const showLost = lost.length > 0 && (!draft || restorable.some((key) => !features.includes(key)));
+  function goBack() {
+    const runs = choosableOf(runningNow, catalog);
+    // the package again only when what runs is that package as it is now; else a set of its own
+    const same = [live?.package, chosen?.package?.id].map((id) => packageOf(id ?? "")).find((item) => item && sameSet(item.features, runs));
+    setDraft({ choice: same?.id ?? CUSTOM, features: runs, from: same });
+  }
 
   const startOf = choice === CUSTOM ? draft?.from : packageOf(choice); // what a set changed by hand starts from
   function pick(value: string) {
@@ -188,12 +231,11 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     ...(packages ?? []).map((item) => ({ value: item.id, label: item.name })),
     ...(chosen?.package && !packageOf(chosen.package.id) ? [{ value: chosen.package.id, label: chosen.package.name }] : []),
     ...(gone && draft.choice !== chosen?.package?.id ? [{ value: draft.choice, label: draft.from?.name ?? "" }] : []),
-    { value: CUSTOM, label: tx("A custom set") },
+    ...(notKnown ? [] : [{ value: CUSTOM, label: tx("A custom set") }]), // a custom set starts from the switches
   ];
 
   const newest = newestFile(files);
   const { phase, reason } = phaseOf(requests, newest, deliveries);
-  const live = deliveries?.confirmed ? files.find((file) => file.id === deliveries.confirmed?.file) : undefined;
   const toDeliver = canSign && !archived ? deliverable(files, deliveries, owner) : undefined;
   const held = requests.filter((row) => row.state === "held");
   const shownRotation = rotations?.[0] && rotations[0].state !== "cancelled" ? rotations[0] : undefined;
@@ -230,8 +272,12 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     </div>
   );
   const extraNote: Partial<Record<Phase, string>> = {
-    waiting: tx("The signer will sign this in a moment."),
-    held: tx("On hold. Any Owner can cancel it before it is signed."),
+    waiting: tx(WAITING[requests.find((row) => row.state === "pending")?.kind ?? "renewal"]),
+    held: held.every(sentByItself)
+      ? tx(hasNoServer(deliveries)
+        ? "On hold. If no Owner cancels it, it is signed when the hold ends."
+        : "On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.")
+      : tx("On hold. Any Owner can cancel it before it is signed."),
     ready: tx("Signed. Send it to the server to finish."),
     unknown: tx("No clear answer came from the server. It may have been applied."),
   };
@@ -243,7 +289,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     <div className="flex flex-col gap-5">
       {(held.length > 0 || shownRotation) && (
         <div className="flex flex-col gap-3">
-          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
+          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} noServer={hasNoServer(deliveries)} />)}
           {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries} />}
         </div>
       )}
@@ -279,30 +325,55 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                   onValueChange={pick}
                   placeholder={tx("Choose a package")}
                   options={options}
-                  disabled={!canManage || archived || !loaded || packages === undefined}
+                  disabled={!canManage || archived || !loaded || packages === undefined || reading}
                 />
               </FormField>
             </div>
-            <div className="flex flex-col gap-3.5">
+            {!chosen && !reading && data !== undefined && (!draft || running.state === "none") && (
+              notKnown ? (
+                <div className="flex flex-col gap-3">
+                  <p className="m-0 text-meta leading-[1.65] text-t2">{tx("What runs on this client's servers now is not known, so its modules cannot be switched here.")}</p>
+                  {runningFailed.length > 0 && <QueryError compact title={tx("Could not load")} error={runningFailed[0]!.error} retry={() => runningFailed.forEach((query) => void query.refetch())} />}
+                </div>
+              ) : running.state === "known" ? (
+                <p className="m-0 text-meta leading-[1.65] text-t3">{tx("No package is chosen for this client. The switches show what runs on the server now.")}</p>
+              ) : deliveries!.servers.length > 0 ? (
+                <p className="m-0 text-meta leading-[1.65] text-t3">{tx("The panel has not sent these servers a features file yet. If they run an older one, its modules are not known here.")}</p>
+              ) : null
+            )}
+            {showLost && (
+              <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warn-tint px-3.5 py-2.5 text-[13px] leading-[1.65] text-warn-text">
+                <span className="min-w-0 flex-1 basis-[260px]">
+                  {fill("The recorded choice is not on the server. Applying it takes away: {modules}.", { modules: lost.map((key) => tx(featureLabel(catalog, key))).join(language === "ar" ? "، " : ", ") })}
+                </span>
+                {canEdit && restorable.length > 0 && <Button variant="secondary" size="compact" onClick={goBack}>{tx("Go back to what runs now")}</Button>}
+              </div>
+            )}
+            {reading ? (
+              <div role="status" aria-busy="true" aria-label={tx("Loading")} className="flex flex-col gap-3.5">
+                {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-7 rounded-md" />)}
+              </div>
+            ) : !notKnown && <div className="flex flex-col">
               {modules.map((feature, index) => {
                 const on = features.includes(feature.key);
                 const extra = on && anchor !== undefined && !anchor.includes(feature.key);
                 return (
-                  <div key={feature.key} className={cn("flex items-center gap-3", index > 0 ? "min-h-[45px] border-t border-line" : "min-h-[44px]")}>
+                  <div key={feature.key} className={cn("flex min-h-[58px] items-center gap-3 py-2.5", index > 0 && "border-t border-line")}>
                     <Switch checked={on} disabled={!canEdit} onCheckedChange={(next) => toggle(feature.key, next)} aria-label={tx(feature.label)} />
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx(feature.label)}</span>
                       {feature.description && <span className="text-[12px] text-t3 ar:text-[12.5px]">{tx(feature.description)}</span>}
                     </div>
                     <span className="ms-auto flex items-center gap-2.5">
-                      {extra ? <StatusBadge tone="blue">{tx("Extra for this client")}</StatusBadge>
+                      {!plan ? null
+                        : extra ? <StatusBadge tone="blue">{tx("Extra for this client")}</StatusBadge>
                         : on ? <StatusBadge>{tx("In plan")}</StatusBadge>
                         : <StatusBadge>{tx("Not in plan")}</StatusBadge>}
                     </span>
                   </div>
                 );
               })}
-            </div>
+            </div>}
             {gone && <p role="alert" className="text-[12.5px] text-bad">{fill("The package {name} is not offered any more. Pick another one.", { name: draft.from?.name ?? "" })}</p>}
             {changedSince && (
               <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-soft px-3.5 py-2.5 text-meta leading-[1.65] text-t2">

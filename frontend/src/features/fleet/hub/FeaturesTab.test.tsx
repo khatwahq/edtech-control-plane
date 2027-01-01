@@ -360,6 +360,50 @@ describe("Client hub Features tab", () => {
     expect(await now.findByText("Held")).toBeVisible();
   });
 
+  it.each<[string, SigningRequest["kind"], boolean]>([
+    ["a file that removes a module", "sign", true],
+    ["a suspension", "suspend", true],
+    ["a move to the panel's key", "mac_rotation", true],
+    ["a key rotation, which a person sends", "rotation", false],
+  ])("a held request says what happens if nobody acts: %s", async (_name, kind, byItself) => {
+    renderApp(URL_FEATURES, MANAGER, serve({ requests: [{ ...HELD, kind }] }));
+    const after = within((await screen.findByRole("heading", { name: "What you see after Apply" })).closest("section")!);
+    expect(await after.findByText(/^On hold\./)).toHaveTextContent(byItself
+      ? "On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself."
+      : "On hold. Any Owner can cancel it before it is signed.");
+    const banner = within(screen.getByRole("region", { name: "Held features file" }));
+    expect(banner.queryAllByText(/sent to the client's server by itself/)).toHaveLength(byItself ? 1 : 0);
+  });
+
+  it.each(["sign", "suspend"] as const)("a held %s of a client with no server is signed, and nothing says it is sent", async (kind) => {
+    renderApp(URL_FEATURES, MANAGER, serve({ deliveries: { servers: [], confirmed: null, results: [] }, requests: [{ ...HELD, kind }] }));
+    const banner = within(await screen.findByRole("region", { name: "Held features file" }));
+    expect(await banner.findByText("If nobody cancels it, it is then signed. Cancel it before that if it is not wanted.")).toBeVisible();
+    const after = within(screen.getByRole("heading", { name: "What you see after Apply" }).closest("section")!);
+    expect(await after.findByText("On hold. If no Owner cancels it, it is signed when the hold ends.")).toBeVisible();
+    expect(screen.queryByText(/by itself/)).toBeNull();
+  });
+
+  it.each(["sign", "rotation"] as const)("in Arabic a %s on hold is محجوز, never the word of a suspended client", async (kind) => {
+    renderApp(URL_FEATURES, { ...MANAGER, language: "ar" }, serve({ requests: [{ ...HELD, kind }] }));
+    expect((await screen.findAllByText("محجوز")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/^محجوز\. /)).toBeVisible();
+    expect(document.body).not.toHaveTextContent("موقوف");
+  });
+
+  const HELD_FIRST = "It is held for at least 60 minutes before it is signed. Any Owner can cancel it in that time.";
+  it.each<[SigningRequest["kind"], string]>([
+    ["sign", "The signer picks this up in a moment. If it takes a module away, it is held for at least 60 minutes first."],
+    ["mac_rotation", HELD_FIRST],
+    ["rotation", HELD_FIRST],
+    ["suspend", "It is held for at least 15 minutes before it is signed, unless another Owner approves it sooner. Any Owner can cancel it in that time."],
+    ["unsuspend", "The signer will sign this in a moment."],
+    ["renewal", "The signer will sign this in a moment."],
+  ])("a %s request that the signer has not seen yet says what comes next", async (kind, text) => {
+    renderApp(URL_FEATURES, MANAGER, serve({ requests: [{ ...HELD, kind, state: "pending", risky: null, hold_started_at: null, hold_ends_at: null, removed: null }] }));
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+
   it("a client on an older version of its package: Apply records the package's current version", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
@@ -385,5 +429,349 @@ describe("Client hub Features tab", () => {
     expect(screen.queryByRole("heading", { name: "Signed files" })).toBeNull();
     await user.click(toggle);
     expect(await screen.findByRole("heading", { name: "Signed files" })).toBeVisible();
+  });
+});
+
+/** A client moved to the panel's key: its file is confirmed, and no package was ever chosen for it. */
+const NOTHING_CHOSEN: ClientPackage = { ...CHOSEN, chosen_package: null };
+const RUNS_TWO: FeatureFile = { ...FILE, package: null, package_name: null, package_version: null, enabled: ["interactive_questions", "exams", "suspended_mode"] };
+const planCard = async () => within((await screen.findByRole("heading", { name: "Plan and modules" })).closest("section")!);
+const NOT_KNOWN = /What runs on this client's servers now is not known/;
+
+describe("Client hub Features tab, no package chosen", () => {
+  it("the switches start from what the server runs: nothing is Not in plan, and nothing waits for Apply", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files: [RUNS_TWO] }));
+    const card = await planCard();
+    expect(await card.findByRole("switch", { name: "Interactive questions" })).toBeChecked();
+    expect(card.getByRole("switch", { name: "Exams and quizzes" })).toBeChecked();
+    expect(card.getByRole("switch", { name: "Reports" })).not.toBeChecked();
+    expect(card.getByText("No package is chosen for this client. The switches show what runs on the server now.")).toBeVisible();
+    expect(card.queryByText("Not in plan")).toBeNull();
+    expect(card.queryByText("In plan")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
+  it("one more module is sent with the ones that run now, and the window takes nothing away", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files: [RUNS_TWO] }, async (request, url) => {
+      if (url.pathname !== "/api/clients/c1/package/" || request.method !== "POST") return undefined;
+      bodies.push(await request.json());
+      return Response.json(CHOSEN);
+    }));
+    const reports = await screen.findByRole("switch", { name: "Reports" });
+    await waitFor(() => expect(reports).toBeEnabled());
+    await user.click(reports);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    expect(dialog.queryByText(/This takes away/)).toBeNull();
+    await user.type(dialog.getByLabelText("Reason"), "One more");
+    await user.click(dialog.getByRole("button", { name: "Confirm and record" }));
+    await waitFor(() => expect(bodies).toEqual([{ version: 3, reason: "One more", features: ["interactive_questions", "exams", "reports"] }]));
+  });
+
+  it("a module switched off and on again leaves nothing to apply", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files: [RUNS_TWO] }));
+    const exams = await screen.findByRole("switch", { name: "Exams and quizzes" });
+    await waitFor(() => expect(exams).toBeChecked());
+    await user.click(exams);
+    expect(await screen.findByRole("button", { name: "Apply" })).toBeVisible();
+    await user.click(screen.getByRole("switch", { name: "Exams and quizzes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Apply" })).toBeNull());
+  });
+
+  it("a person with features.sign only sees the modules that run", async () => {
+    renderApp(URL_FEATURES, meWith("clients.view", "features.sign"), serve({ chosen: NOTHING_CHOSEN, files: [RUNS_TWO] }));
+    const card = await planCard();
+    expect(await card.findByRole("switch", { name: "exams" })).toBeChecked();
+    expect(card.getAllByRole("switch")).toHaveLength(2); // the suspension is not a module
+  });
+
+  it.each(["files", "deliveries"])("no switch looks off when the %s did not load; Try again brings what runs", async (what) => {
+    const user = userEvent.setup();
+    let down = true;
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files: [RUNS_TWO] }, (_request, url) => (down && url.pathname.endsWith(`/features/${what}/`) ? apiError(500, "boom") : undefined)));
+    const card = await planCard();
+    expect(await card.findByText(NOT_KNOWN)).toBeVisible();
+    expect(card.queryByRole("switch")).toBeNull();
+    expect(card.getByRole("button", { name: "Add a module" })).toBeDisabled();
+    down = false;
+    await user.click(card.getByRole("button", { name: "Try again" }));
+    expect(await card.findByRole("switch", { name: "Exams and quizzes" })).toBeChecked();
+  });
+
+  it("no switch looks off while the files are on their way", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN }, (_request, url) => (url.pathname.endsWith("/features/files/") ? new Promise<Response>(() => undefined) : undefined)));
+    const card = await planCard();
+    expect(await card.findByRole("combobox", { name: "Plan" })).toBeDisabled();
+    expect(card.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(card.queryByRole("switch")).toBeNull();
+  });
+
+  it.each<[string, FeatureFile[], Deliveries]>([
+    ["the confirmed file is not in the list", [], LIVE],
+    ["a file was sent and none is confirmed", [RUNS_TWO], { ...LIVE, confirmed: null, results: [delivery({ state: "unknown", result: "" })] }],
+    ["a server reports a file the panel never sent", [], { servers: [{ ...SERVER, reported: { version: 7, valid: true, expires_at: null, days_left: null, suspended: null } }], results: [], confirmed: null }],
+    ["a server still trusts only the Mac key", [], { servers: [{ ...SERVER, on_mac_key: true }], results: [], confirmed: null }],
+  ])("does not guess when %s: a package can be chosen, a module cannot be switched", async (_name, files, deliveries) => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files, deliveries }));
+    const card = await planCard();
+    expect(await card.findByText(NOT_KNOWN)).toBeVisible();
+    expect(card.queryByRole("switch")).toBeNull();
+    await chooseOption(user, await planSelect(), "Everything");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    expect(dialog.getByText(/this cannot say which modules it takes away/)).toBeVisible();
+  });
+
+  it("a client the panel never sent a file to works as before, and says an older file is not known here", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files: [], deliveries: { servers: [SERVER], results: [], confirmed: null } }));
+    const exams = await screen.findByRole("switch", { name: "Exams and quizzes" });
+    await waitFor(() => expect(exams).toBeEnabled());
+    expect(exams).not.toBeChecked();
+    expect(screen.queryByText("Not in plan")).toBeNull();
+    expect(screen.getByText(/The panel has not sent these servers a features file yet/)).toBeVisible();
+    await user.click(exams);
+    // a server may run a file installed by hand: one switch makes a set of that module alone, so both places keep saying it
+    expect(screen.getByText(/The panel has not sent these servers a features file yet/)).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    expect(await dialog.findByText(/this cannot say which modules it takes away/)).toBeVisible();
+  });
+
+  it("a client with no server at all says nothing of an older file, and its first set takes nothing away", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files: [], deliveries: { servers: [], results: [], confirmed: null } }));
+    const exams = await screen.findByRole("switch", { name: "Exams and quizzes" });
+    await waitFor(() => expect(exams).toBeEnabled());
+    expect(exams).not.toBeChecked();
+    await user.click(exams);
+    expect(screen.queryByText(/features file yet/)).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    await waitFor(() => expect(dialog.queryByText(/Checking what runs/)).toBeNull());
+    expect(dialog.queryByText(/takes away/)).toBeNull();
+  });
+});
+
+describe("Client hub Features tab, a recorded choice that is not on the server", () => {
+  const set = (features: string[]): ClientPackage => ({ ...CHOSEN, chosen_package: { ...CHOSEN.chosen_package!, package: null, package_version: null, custom: true, matches_package: false, features } });
+  const ALL = ["interactive_questions", "exams", "reports"];
+  const RUNS: FeatureFile = { ...FILE, package: null, package_name: null, package_version: null, enabled: ALL };
+  const cancelled: SigningRequest = { ...HELD, state: "cancelled", hold_ends_at: null };
+  const WARNING = "The recorded choice is not on the server. Applying it takes away: Interactive questions, Exams and quizzes.";
+
+  it("after a cancelled request the tab names what the recorded choice takes away; going back takes nothing away and still asks for a reason", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    let chosen = set(["reports"]);
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [RUNS], requests: [cancelled] }, async (request, url) => {
+      if (url.pathname !== "/api/clients/c1/package/" && url.pathname !== "/api/clients/c1/features/sign/") return undefined;
+      if (request.method === "POST") { bodies.push(await request.json()); chosen = set(ALL); }
+      return Response.json(chosen);
+    }));
+    expect(await screen.findByText(WARNING)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Go back to what runs now" }));
+    expect(bodies).toEqual([]); // the button records nothing
+    expect(screen.queryByText(WARNING)).toBeNull();
+    for (const name of ["Interactive questions", "Exams and quizzes", "Reports"]) expect(screen.getByRole("switch", { name })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    expect(dialog.queryByText(/This takes away/)).toBeNull();
+    await user.type(dialog.getByLabelText("Reason"), "Back");
+    await user.click(dialog.getByRole("button", { name: "Confirm and record" }));
+    await waitFor(() => expect(bodies).toEqual([{ version: 3, reason: "Back", features: ALL }]));
+  });
+
+  it("goes back to the package when the running file is that package as it is now", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [{ ...RUNS, package: "p2", package_name: "Everything" }], chosen: set(["reports"]) }));
+    await user.click(await screen.findByRole("button", { name: "Go back to what runs now" }));
+    expect(await planSelect()).toHaveTextContent("Everything");
+  });
+
+  it("a choice that only adds modules gets no such warning", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [{ ...RUNS, enabled: ["exams"] }], chosen: set(ALL) }));
+    expect(await screen.findByText("Changes not applied yet")).toBeVisible();
+    expect(screen.queryByText(/The recorded choice is not on the server/)).toBeNull();
+  });
+
+  it("nor does one whose request is still undecided: the hold says it", async () => {
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [RUNS], chosen: set(["reports"]), requests: [HELD] }));
+    expect(await screen.findByRole("region", { name: "Held features file" })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Reports" })).toBeChecked());
+    expect(screen.queryByText(/The recorded choice is not on the server/)).toBeNull();
+  });
+
+  it("features.sign alone reads it, without the button", async () => {
+    renderApp(URL_FEATURES, meWith("clients.view", "features.sign"), serve({ files: [RUNS], chosen: set(["reports"]) }));
+    expect(await screen.findByText(/The recorded choice is not on the server/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Go back to what runs now" })).toBeNull();
+  });
+
+  it("is in Arabic on the Arabic panel", async () => {
+    renderApp(URL_FEATURES, { ...MANAGER, language: "ar" }, serve({ files: [RUNS], chosen: set(["interactive_questions", "exams"]) }));
+    expect(await screen.findByText("الاختيار المتسجّل مش على السيرفر. لو اتطبّق هيشيل: \u2068التقارير\u2069.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "ارجع للي شغّال دلوقتي" })).toBeVisible();
+  });
+});
+
+describe("The Apply window names what it takes away", () => {
+  const RUNS_ALL: FeatureFile = { ...FILE, enabled: ["interactive_questions", "exams", "reports", "old_module"] };
+
+  it("before the code, for a client with no package, and again for the signer", async () => {
+    const user = userEvent.setup();
+    let chosen = NOTHING_CHOSEN;
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [RUNS_ALL] }, (request, url) => {
+      if (url.pathname !== "/api/clients/c1/package/" && url.pathname !== "/api/clients/c1/features/sign/") return undefined;
+      if (request.method === "POST") chosen = CHOSEN;
+      return Response.json(chosen);
+    }));
+    await chooseOption(user, await planSelect(), "Courses only");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    // a module the catalog does not have any more is named by its key
+    expect(dialog.getByText("This takes away: Exams and quizzes, Reports, old_module")).toBeVisible();
+    await user.type(dialog.getByLabelText("Reason"), "Smaller");
+    await user.click(dialog.getByRole("button", { name: "Confirm and record" }));
+    expect(await dialog.findByRole("button", { name: "Ask the signer to sign" })).toBeVisible();
+    expect(dialog.getByText("This takes away: Exams and quizzes, Reports, old_module")).toBeVisible();
+  });
+
+  it("for a client with a package too, and it follows a change made in the window", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [{ ...FILE, enabled: ["interactive_questions", "reports"] }] }));
+    await chooseOption(user, await planSelect(), "Everything");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    expect(dialog.queryByText(/This takes away/)).toBeNull();
+    await chooseOption(user, dialog.getByRole("combobox", { name: "Package" }), "Courses only (version 2)");
+    expect(dialog.getByText("This takes away: Reports")).toBeVisible();
+  });
+
+  it("directly under the package and above the modules, once, and stays there while the list scrolls", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ files: [{ ...FILE, enabled: ["interactive_questions", "reports"] }], chosen: NOTHING_CHOSEN }));
+    const reports = await screen.findByRole("switch", { name: "Reports" });
+    await waitFor(() => expect(reports).toBeEnabled());
+    await user.click(reports);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    const [note, ...more] = await dialog.findAllByText("This takes away: Reports");
+    expect(more).toEqual([]);
+    const after = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(dialog.getByRole("combobox", { name: "Package" }).compareDocumentPosition(note!) & after).toBeTruthy();
+    expect(note!.compareDocumentPosition(dialog.getAllByRole("switch")[0]!) & after).toBeTruthy();
+    expect(note!.parentElement).toHaveClass("sticky");
+  });
+
+  it("for a package's newer version that leaves a module out", async () => {
+    const user = userEvent.setup();
+    const chosen = CHOSEN.chosen_package!;
+    const older: ClientPackage = { ...CHOSEN, chosen_package: { ...chosen, package_version: 1, outdated: true, features: ["interactive_questions", "exams"] } };
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: older, files: [{ ...FILE, enabled: ["interactive_questions", "exams"] }] }));
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    expect(await within(await screen.findByRole("dialog", { name: "Apply" })).findByText("This takes away: Exams and quizzes")).toBeVisible();
+  });
+
+  it("is in Arabic on the Arabic panel", async () => {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, { ...MANAGER, language: "ar" }, serve({ files: [{ ...FILE, enabled: ["interactive_questions", "reports"] }] }));
+    const plan = await screen.findByRole("combobox", { name: "الباقة" });
+    await waitFor(() => expect(plan).toBeEnabled());
+    await user.click(await screen.findByRole("switch", { name: "امتحانات واختبارات" }));
+    await user.click(screen.getByRole("button", { name: "طبّق" }));
+    const dialog = await screen.findByRole("dialog", { name: "طبّق" });
+    expect(within(dialog).getByText("ده هيشيل: \u2068التقارير\u2069")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "أكّد وسجّل" })).toBeVisible();
+    // the packages' own names, and descriptions that are not the real catalog's, stay as they are
+    expect(dialog.textContent!.replace(/Courses only|Everything|Questions in videos\.|Exams\.|The staff Reports page\./g, "")).not.toMatch(/[A-Za-z]{2,}/);
+  });
+});
+
+describe("The Apply window compares with the newest state", () => {
+  const custom = (features: string[], version = 3): ClientPackage => ({ ...CHOSEN, version, chosen_package: { ...CHOSEN.chosen_package!, package: null, package_version: null, custom: true, matches_package: false, features } });
+  const NEWER: FeatureFile = { ...FILE, id: "f2", version: FILE.version + 60, enabled: ["interactive_questions", "exams"], package: null, package_name: null, package_version: null, state: "delivered", expires_at: "2099-01-01T00:00:00Z" };
+  const COMING = "This takes away, from a file on its way to the server: Exams and quizzes";
+  async function openWithoutExams(files: FeatureFile[], deliveries: Deliveries = LIVE) {
+    const user = userEvent.setup();
+    renderApp(URL_FEATURES, MANAGER, serve({ files, deliveries, chosen: custom(["interactive_questions", "exams"]) }));
+    const exams = await screen.findByRole("switch", { name: "Exams and quizzes" });
+    await waitFor(() => expect(exams).toBeEnabled());
+    await user.click(exams);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    await waitFor(() => expect(dialog.queryByText("Checking what runs on the servers now…")).toBeNull());
+    return dialog;
+  }
+
+  it.each(["signed", "delivered"] as const)("names a module that only a newer %s file has, as on its way", async (state) => {
+    const dialog = await openWithoutExams([{ ...NEWER, state }, FILE]);
+    expect(dialog.getByText(COMING)).toBeVisible();
+    expect(dialog.queryByText(/^This takes away:/)).toBeNull(); // the confirmed file never had it
+  });
+
+  it("a first file that is only signed counts too", async () => {
+    const dialog = await openWithoutExams([{ ...NEWER, state: "signed" }], { servers: [SERVER], results: [], confirmed: null });
+    expect(dialog.getByText(COMING)).toBeVisible();
+  });
+
+  it.each<[string, Partial<FeatureFile>]>([["failed", { state: "failed" }], ["superseded", { state: "superseded" }], ["expired", { state: "signed", expires_at: "2020-01-01T00:00:00Z" }], ["older", { version: FILE.version - 60 }]])(
+    "a file that is %s is not on its way", async (_name, fields) => {
+      const dialog = await openWithoutExams([FILE, { ...NEWER, ...fields }]);
+      expect(dialog.queryByText(/takes away/)).toBeNull();
+    });
+
+  it("reads again when it opens: what changed in another tab since the page loaded is named", async () => {
+    const user = userEvent.setup();
+    let runs = FILE;
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: custom(["interactive_questions"]) }, (_request, url) => (url.pathname.endsWith("/features/files/") ? Response.json({ results: [runs] }) : undefined)));
+    await user.click(await screen.findByRole("switch", { name: "Reports" }));
+    runs = { ...FILE, enabled: ["interactive_questions", "exams"] };
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    expect(await dialog.findByText("This takes away: Exams and quizzes")).toBeVisible();
+  });
+
+  it("reads again after a refused try, says it is checking, and takes no second try before it knows", async () => {
+    const user = userEvent.setup();
+    let runs = FILE;
+    let posts = 0;
+    let answer: () => void = () => undefined;
+    let wait: Promise<void> | null = null;
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: custom(["interactive_questions"]) }, async (request, url) => {
+      if (url.pathname.endsWith("/features/files/")) { await wait; return Response.json({ results: [runs] }); }
+      if (request.method !== "POST" || url.pathname !== "/api/clients/c1/package/") return undefined;
+      posts += 1;
+      runs = { ...FILE, enabled: ["interactive_questions", "exams"] };
+      wait = new Promise((resolve) => { answer = resolve; });
+      return apiError(409, "stale_version", { version: 9 });
+    }));
+    await user.click(await screen.findByRole("switch", { name: "Reports" }));
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    await user.type(dialog.getByLabelText("Reason"), "x");
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Confirm and record" })).toBeEnabled());
+    expect(dialog.queryByText(/takes away/)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Confirm and record" }));
+    expect(await dialog.findByText("Checking what runs on the servers now…")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Confirm and record" })).toBeDisabled();
+    answer();
+    expect(await dialog.findByText("This takes away: Exams and quizzes")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Confirm and record" })).toBeEnabled();
+    expect(posts).toBe(1);
+  });
+
+  it("a reading that fails now is not known, never what was read before", async () => {
+    const user = userEvent.setup();
+    let down = false;
+    renderApp(URL_FEATURES, MANAGER, serve({ chosen: custom(["interactive_questions"]) }, (_request, url) => (down && url.pathname.endsWith("/features/files/") ? apiError(500, "boom") : undefined)));
+    await user.click(await screen.findByRole("switch", { name: "Reports" }));
+    down = true;
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    expect(await within(await screen.findByRole("dialog", { name: "Apply" })).findByText(/this cannot say which modules it takes away/)).toBeVisible();
   });
 });

@@ -9,6 +9,7 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -35,6 +36,27 @@ def configured_tag() -> str:
         return age.recipient_tag(settings.ENV_BACKUP_RECIPIENT)
     except ValueError:
         return ""
+
+
+def recovery_key_invalid() -> bool:
+    """Something is set as the company recovery key, and it is not a public key that can be used."""
+    return bool((settings.ENV_BACKUP_RECIPIENT or "").strip()) and not configured_tag()
+
+
+def recovery_key() -> dict | None:
+    """The company recovery key as the wizard names it: its public half's fingerprint, or None while it is not set."""
+    try:
+        return {"fingerprint": age.fingerprint(settings.ENV_BACKUP_RECIPIENT)}
+    except ValueError:
+        return None
+
+
+def newest_copies(client_id, server_ids) -> dict:
+    """``{server id: when its newest copy was stored}``, of this client's copies sealed to the key that is set
+    now: what a server held for the client it was with before is not this one's."""
+    # guard: unscoped-ok: a day for each server, for a caller that reads those servers; nothing of the copy
+    rows = SealedCopy.objects.filter(client=client_id, server_id__in=server_ids, recipient_tag=configured_tag())
+    return dict(rows.order_by().values("server_id").annotate(at=Max("created_at")).values_list("server_id", "at"))
 
 
 def _require(permissions: dict, key: str) -> None:
@@ -115,12 +137,41 @@ def _upload(actor, client_id, *, blob, server_id, request) -> SealedCopy:
             target_type="client",
             target_id=client.pk,
             request=request,
-            details=_details(copy),
+            details=details(copy),
         )
     return copy
 
 
-def _details(copy: SealedCopy) -> dict:
+def store_fetched(client_id, server_id, *, blob: str) -> SealedCopy | None:
+    """A file the panel fetched from the client's server itself: the same checks as an upload, with no person and no
+    code. None when it is the newest copy already. The caller records it (the ssh-worker writes no audit event)."""
+    tag = configured_tag()
+    if not tag:
+        raise Conflict("The vault is off.", "env_backup_off")
+    try:
+        sealed = age.check(blob, tag)
+    except age.Refused as exc:
+        raise Invalid(exc.message, exc.code) from None
+    with transaction.atomic():
+        client = _lock_client(client_id)
+        # guard: unscoped-ok: a server of the locked client
+        if not Server.objects.filter(pk=server_id, client=client).exists():
+            raise NotFound("This client has no such server.", "server_not_found")
+        newest = _scope(client.pk, server_id).defer("armored").order_by("-number").first()
+        if newest is not None and newest.sha256 == sealed.sha256:
+            return None
+        return SealedCopy.objects.create(  # guard: unscoped-ok: system write under the client lock
+            client=client,
+            server_id=server_id,
+            number=newest.number + 1 if newest else 1,
+            armored=sealed.text,
+            sha256=sealed.sha256,
+            size=sealed.size,
+            recipient_tag=tag,
+        )
+
+
+def details(copy: SealedCopy) -> dict:
     return {
         "copy_id": str(copy.pk),
         "client_id": str(copy.client_id),
@@ -151,7 +202,7 @@ def download(actor, copy_id, *, request=None) -> tuple[SealedCopy, str]:
             target_type="env_backup",
             target_id=copy.pk,
             request=request,
-            details=_details(copy),
+            details=details(copy),
         )
     return copy, copy.armored
 
@@ -180,7 +231,7 @@ def record_drill(actor, copy_id, *, result: str, performed_on: date | None = Non
             target_type="env_backup",
             target_id=found.pk,
             request=request,
-            details={**_details(found), "result": result, "performed_on": performed_on.isoformat()},
+            details={**details(found), "result": result, "performed_on": performed_on.isoformat()},
         )
         _sync_alert(found.client_id, found.server_id, found.client.name)
     return drill

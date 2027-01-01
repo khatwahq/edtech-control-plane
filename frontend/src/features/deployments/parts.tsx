@@ -1,3 +1,6 @@
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { Mono } from "@/features/finance/expenses/bits";
 import { useT } from "@/i18n";
@@ -5,14 +8,16 @@ import { cn } from "@/lib/utils";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { STATE_INFO, type StateTone, stepIn, stepStatusIn } from "./codes";
-import type { DeploymentStep } from "./deploymentsApi";
+import type { Deployment, DeploymentStep } from "./deploymentsApi";
+import { awaitsApproval } from "./logic";
 
 const TONE: Record<StateTone, BadgeTone> = { good: "ok", warning: "warn", bad: "bad", waiting: "warn", running: "blue", neutral: "neutral" };
 
-export function DeploymentStateBadge({ state, className }: { state: string; className?: string }) {
+export function DeploymentStateBadge({ row, className }: { row: Deployment; className?: string }) {
   const fill = useFilledBoardText();
+  const { state } = row;
   const info = STATE_INFO[state];
-  return <StatusBadge dot tone={info ? TONE[info.tone] : "neutral"} className={className}>{info ? fill(info.label) : state.replaceAll("_", " ")}</StatusBadge>;
+  return <StatusBadge dot tone={info ? TONE[info.tone] : "neutral"} className={className}>{awaitsApproval(row) ? fill("Waiting for approval") : info ? fill(info.label) : state.replaceAll("_", " ")}</StatusBadge>;
 }
 
 const STATUS_TONE: Record<string, string> = { ok: "text-ok-text", failed: "text-bad", rejected: "text-bad", warning: "text-warn-text" };
@@ -38,5 +43,22 @@ export function StepList({ steps, label }: { steps: DeploymentStep[]; label: str
         </li>
       ))}
     </ol>
+  );
+}
+
+const NOTE = { warn: "bg-warn-tint text-warn-text", plain: "bg-soft text-t2" };
+
+/** A line that needs attention, with its icon. */
+export function Note({ id, icon: Icon, tone = "warn", role = "note", children }: {
+  id?: string; icon: LucideIcon; tone?: keyof typeof NOTE;
+  /** "status" for one that shows up after something the person did. */
+  role?: "note" | "status";
+  children: ReactNode;
+}) {
+  return (
+    <div id={id} role={role} className={cn("flex items-start gap-2.5 rounded-lg px-3.5 py-3 text-[13px] leading-[1.65]", NOTE[tone])}>
+      <Icon aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3.5 flex-none" />
+      <div className="min-w-0">{children}</div>
+    </div>
   );
 }
