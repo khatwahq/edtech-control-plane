@@ -22,6 +22,7 @@ import { HEALTH_TEXT, ROLE_BOARD_TEXT, healthOf, initialsOf, ownerOf, useClientH
 import { BalanceStat, NextStepBanner, StudentsStat, SupportStat } from "./OverviewData";
 import { inForce, shareText } from "./money";
 import { Card, Cut, NotAvailable, PackageBadge, Row, Stat, StatStrip, TextLink } from "./parts";
+import { LiveSince } from "./RecordGoLive";
 import { SupportCard } from "./SupportCard";
 
 /** A package the panel knows by name shows its Arabic label; any other keeps the name as stored. */
@@ -135,6 +136,7 @@ export function OverviewTab({ client, readsServers }: { client: ClientDetail; re
         <Card title={tx("Details")} action={hasPermission(me, "clients.manage") && client.status !== "archived" && <ClientEditor client={client} />}>
           <div className="flex flex-col">
             <Row first label={tx("Stage")}><StatusBadge tone="blue" dot>{tx(labelOf(STAGE_LABELS, client.stage))}</StatusBadge></Row>
+            {client.stage === "live" && <LiveSince client={client} />}
             <Row label={tx("Package")}>{packageName ? <PackageBadge>{packageLabel(packageName, tx)}</PackageBadge> : noPlan}</Row>
             <Row label={tx("Domain")}>{client.domain ? <Cut className="text-[12px] text-t3">{client.domain}</Cut> : <span className="text-[12.5px] text-t3">—</span>}</Row>
             <Row label={tx("Owner")}>{owner ? <span className="break-words text-[13.5px] text-t1">{owner.name}</span> : <span className="text-[12.5px] text-t3">—</span>}</Row>

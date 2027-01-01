@@ -39,7 +39,9 @@ export interface DemoPurgeServer {
 }
 
 /** The latest read-only question to a server: can it be marked live? (`none`: never asked). */
-export interface GoLiveServerCheck { server: string; label: string; state: string; failure_code: string; checked_at: string | null }
+export interface GoLiveServerCheck { server: string; label: string; state: string; failure_code: string; checked_at: string | null;
+  /** What the server itself says: "uat", "live", or "" when that is not known now. Absent from an older panel. */
+  stage?: string }
 
 export interface GoLiveState {
   stage: "uat" | "live";
@@ -48,14 +50,21 @@ export interface GoLiveState {
   checklist: GoLiveCheck[];
   /** Absent from a server that cannot ask: go-live then stays off, since the demo data would be removed for nothing. */
   server_checks?: GoLiveServerCheck[];
+  /** Every server says it is live and the client is not: an Owner may write down the go-live done by hand. Absent from an older panel: not offered. */
+  can_record_by_hand?: boolean;
   /** Whether demo data was removed in ANY attempt, on any server: no, yes, maybe. Absent: not known, so maybe. */
   demo_data_removed?: string;
   /** The latest demo-data purge of this client's go-live, or null if none was asked. */
   demo_purge?: DemoPurge | null;
-  record: { signed_off_on: string; signoff_note: string; offsite_backup: string; override_reason: string; actor: string; created_at: string } | null;
+  record: { signed_off_on: string; signoff_note: string; offsite_backup: string; override_reason: string; actor: string; created_at: string;
+    /** Done on the servers by hand and written down afterwards: `override_reason` then says why. Absent from an older panel. */
+    by_hand?: boolean } | null;
 }
 
 export interface GoLiveInput { confirm: string; signed_off_on: string; signoff_note: string; override_reason?: string }
+
+/** A go-live that an Owner did by hand on the client's servers. Every field is required. */
+export interface GoLiveRecordInput { confirm: string; went_live_on: string; signed_off_on: string; signoff_note: string; reason: string; demo_data_removed: boolean }
 
 export const goLiveApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -81,7 +90,18 @@ export const goLiveApi = api.injectEndpoints({
       },
       invalidatesTags: ["Clients", "Servers"],
     }),
+    // step-up clients.go_live too. Nothing runs on any server: the 200 already holds the record
+    recordGoLive: build.mutation<GoLiveState, { clientId: string } & GoLiveRecordInput>({
+      query: ({ clientId, ...body }) => ({ url: `clients/${encodeURIComponent(clientId)}/go-live/record/`, method: "POST", body }),
+      extraOptions: { silent: true },
+      async onQueryStarted({ clientId }, { dispatch, queryFulfilled }) {
+        const answer = await queryFulfilled.catch(() => null);
+        if (answer) dispatch(goLiveApi.util.upsertQueryData("getGoLive", clientId, answer.data));
+      },
+      // after a refusal the form reads the go-live state again itself; reading the client too could close the form and lose what was typed
+      invalidatesTags: (answer) => (answer ? ["Clients", "Servers"] : []),
+    }),
   }),
 });
 
-export const { useCheckGoLiveServersMutation, useGetGoLiveQuery, useGoLiveMutation } = goLiveApi;
+export const { useCheckGoLiveServersMutation, useGetGoLiveQuery, useGoLiveMutation, useRecordGoLiveMutation } = goLiveApi;

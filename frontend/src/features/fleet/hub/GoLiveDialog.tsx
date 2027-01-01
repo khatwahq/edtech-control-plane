@@ -24,6 +24,7 @@ import { type ClientDetail } from "../fleetApi";
 import { type Language, useT } from "@/i18n";
 import { describePurgeCode } from "@/features/deployments/codes";
 import { useNextStep } from "./hubData";
+import { RecordGoLive } from "./RecordGoLive";
 import { type DemoPurge, type DemoPurgeServer, goLiveApi, type GoLiveServerCheck, type GoLiveState, useCheckGoLiveServersMutation, useGetGoLiveQuery, useGoLiveMutation } from "./goLiveApi";
 
 /** What each check says, in words (the codes are the backend's `golive.checklist`). */
@@ -54,7 +55,7 @@ const GO_LIVE_TEXT: Record<string, string> = {
 };
 
 /** The part of the go-live query that the window reads; GoLiveButton owns the query, so it goes on when the window closes. */
-interface GoLiveQuery { /** Read since the window was opened, and the last read worked. */ fresh: boolean;  currentData?: GoLiveState; error?: unknown; isError: boolean; refetch: () => unknown }
+interface GoLiveQuery { /** Read since the window was opened, and the last read worked. */ fresh: boolean;  currentData?: GoLiveState; error?: unknown; isError: boolean; refetch: () => unknown; /** Read it again: until that read is back, nothing is `fresh`. */ readAgain: () => void }
 
 /** The refusals about a server's own state and its SSH channel (backend prechecks.check_channel). */
 const SERVER_CODES = new Set(["server_archived", "server_state", "host_key_not_pinned", "host_hold", "no_ssh_key"]);
@@ -77,7 +78,7 @@ function ServerName({ label }: { label: string }) {
 }
 
 /** Server names inside a sentence: each in one piece (no break at its hyphens) and, in Arabic, read from the right. */
-function names(rows: DemoPurgeServer[], fill: FilledText, language: Language): string {
+function names(rows: { label: string }[], fill: FilledText, language: Language): string {
   const list = rows.map((row) => `\u2068${(row.label || fill("a server without a name")).replaceAll("-", "\u2060-\u2060")}\u2069`);
   return language === "ar" ? `\u200f${list.join("، ")}` : list.join(", ");
 }
@@ -181,13 +182,37 @@ function ServerChecks({ clientId, rows, tx }: { clientId: string; rows: GoLiveSe
       {rows.map((row) => (
         <div key={row.server} className="flex flex-wrap items-baseline gap-x-2.5 text-[13px] leading-[1.6]">
           <ServerName label={row.label} />
-          <span className={row.state === "failed" ? "text-bad" : "text-t3"}>{row.state === "failed" ? failure(row.failure_code) : tx(CHECK_STATE[row.state] ?? "Not checked yet")}</span>
+          <span className={row.state === "failed" ? "text-bad" : "text-t3"}>{row.state === "failed" ? failure(row.failure_code) : tx(row.state === "ok" && row.stage === "live" ? "Marked live" : CHECK_STATE[row.state] ?? "Not checked yet")}</span>
           {row.checked_at && <time dateTime={row.checked_at} title={formatExact(row.checked_at)} className="ms-auto text-[12px] text-t3">{formatFeedTimeIn(row.checked_at, new Date(), language)}</time>}
         </div>
       ))}
       {asking.error ? <p role="alert" className="m-0 text-[13px] text-bad">{refusalText(asking.error, tx, language)}</p> : null}
     </section>
   );
+}
+
+/**
+ * Beside the go-live form: servers that already say they are live while the client is in UAT, and how a go-live done by
+ * hand gets recorded. An older panel does not send `can_record_by_hand`: then nothing is said.
+ */
+function DoneByHand({ state, owner, onRecord }: { state: GoLiveState; owner: boolean; onRecord: () => void }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  if (state.can_record_by_hand === undefined) return null;
+  // a go-live of the panel's own that stopped half way: “Continue” finishes it, unless an Owner finished it by hand
+  if (isHalfDone(state.demo_purge ?? null)) return owner && state.can_record_by_hand ? <Button type="button" variant="secondary" size="compact" className="self-start" onClick={onRecord}>{fill("It was done by hand: record it")}</Button> : null;
+  const rows = state.server_checks ?? [];
+  const live = rows.filter((row) => row.stage === "live");
+  if (live.length > 0) {
+    return (
+      <p className="m-0 rounded-lg bg-warn-tint p-3 text-[13px] leading-[1.6] text-warn-text [overflow-wrap:anywhere]">
+        {fill("These servers say they are live, but the client is still in UAT: {servers}.", { servers: names(live, fill, language) })}
+        {" "}{fill(owner ? "If the go-live was done by hand, you can record it here once every server says it is live." : "If the go-live was done by hand, an Owner can record it here.")}
+      </p>
+    );
+  }
+  return owner && rows.some((row) => !row.stage)
+    ? <p className="m-0 text-[13px] leading-[1.6] text-t3">{fill("Was the go-live already done by hand? Press “Check the servers” first: the panel does not know now whether they are live.")}</p> : null;
 }
 
 /** While the servers remove their demo data (go live has started, the client is not live yet). */
@@ -270,17 +295,25 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
 
   const latest = state.currentData?.demo_purge ?? null;
   const running = isRunning(latest);
+  // in place of Go live, and for as long as the window is open: a later read must not take away what was typed
+  const [byHand, setByHand] = useState(false);
+  if (!byHand && state.fresh && owner && state.currentData?.can_record_by_hand && !isHalfDone(latest)) setByHand(true);
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="w-[560px] max-w-full rounded-[14px] border border-line-panel bg-raised p-6">
         <DialogHeader>
-          <DialogTitle className="text-[16px] font-semibold text-t1">{tx("Go live")} · {client.name}</DialogTitle>
+          <DialogTitle className="text-[16px] font-semibold text-t1">{tx(byHand ? "Record a go-live done by hand" : "Go live")} · {client.name}</DialogTitle>
           <DialogDescription className="text-[13px] leading-[1.6] text-t3">
-            {tx("This moves the client from UAT to Live. It happens once and is recorded in the audit log.")}
+            {tx(byHand ? "This only writes down what already happened. Nothing runs on the server." : "This moves the client from UAT to Live. It happens once and is recorded in the audit log.")}
           </DialogDescription>
         </DialogHeader>
         {state.error && !state.currentData ? <QueryError title={tx("The checks could not be loaded")} error={state.error} retry={() => state.refetch()} /> : !state.currentData ? <Spinner /> : (
+          byHand ? (
+            <RecordGoLive client={client} state={state} typed={{ confirm, signed_off_on: day, signoff_note: note }} onClose={onClose}>
+              <ServerChecks clientId={client.id} rows={state.currentData.server_checks ?? []} tx={tx} />
+            </RecordGoLive>
+          ) :
           running ? <PurgeProgress purge={latest!} stale={state.isError} tx={tx} onClose={onClose} /> :
           <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
             {latest?.state === "failed" && <PurgeFailure purge={latest} overall={state.currentData.demo_data_removed} fresh={state.fresh} />}
@@ -296,6 +329,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
             </ul>
             {state.currentData.server_checks ? <ServerChecks clientId={client.id} rows={state.currentData.server_checks} tx={tx} />
               : <p className="m-0 rounded-lg bg-warn-tint p-3 text-[13px] leading-[1.6] text-warn-text">{tx("The panel cannot ask the servers yet whether they can be marked live, so go live is off.")}</p>}
+            <DoneByHand state={state.currentData} owner={owner} onRecord={() => setByHand(true)} />
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-[180px_minmax(0,1fr)]">
               <FormField label={tx("UAT sign-off date")} required error={inFuture ? tx("The sign-off date cannot be in the future.") : undefined}><DatePicker placeholder={tx("Pick a date")} value={day} onChange={setDay} aria-label={tx("UAT sign-off date")} /></FormField>
               <FormField label={tx("Sign-off note")} required help={tx("Who signed off and how.")}>
@@ -356,9 +390,12 @@ export function GoLiveButton({ client, hidden = false }: { client: ClientDetail;
   const state = useGetGoLiveQuery(client.id, { skip: !watching, pollingInterval: poll, refetchOnMountOrArgChange: true });
   const dispatch = useAppDispatch();
   /** Each opening reads the checks again: what failed or passed the last time may have changed since. */
-  const openIt = () => {
+  const readAgain = () => {
     if (watching) void state.refetch();
     setOpenedAt(Date.now());
+  };
+  const openIt = () => {
+    readAgain();
     setWatching(true);
     setOpen(true);
   };
@@ -369,7 +406,7 @@ export function GoLiveButton({ client, hidden = false }: { client: ClientDetail;
   useEffect(() => {
     if (!live) return;
     // the servers finished while this page was open: the header and every list still say UAT
-    toast.success(tx("Client is live"));
+    toast.success(tx(state.currentData?.record?.by_hand ? "Go-live recorded" : "Client is live"));
     setOpen(false);
     dispatch(goLiveApi.util.invalidateTags(["Clients"]));
   }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -378,7 +415,7 @@ export function GoLiveButton({ client, hidden = false }: { client: ClientDetail;
   return (
     <>
       {!hidden && <Button variant={next ? "secondary" : "default"} onClick={openIt}>{tx("Go live")}</Button>}
-      {open && <GoLiveDialog client={client} state={{ ...state, fresh: !state.isError && (state.fulfilledTimeStamp ?? 0) >= openedAt }} onClose={() => setOpen(false)} />}
+      {open && <GoLiveDialog client={client} state={{ ...state, fresh: !state.isError && (state.fulfilledTimeStamp ?? 0) >= openedAt, readAgain }} onClose={() => setOpen(false)} />}
     </>
   );
 }
