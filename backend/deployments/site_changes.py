@@ -17,7 +17,8 @@ Then a request names that one server and needs both permissions, and either fini
 Every value must still be what the person saw, because every one comes into force.
 
 **No clear answer** (``unclear``): the panel never guesses. It reads the server again by itself, and that read decides
-(:func:`settle`): done, not applied, or still unclear.
+(:func:`settle`): done, not applied (only half an hour later: until then the server may still be at it), or still
+unclear. Until it is settled or that time is over, no other change of the server is taken.
 
 Every Owner is emailed when a payment value changed, and at once when it is not known whether it did. The values stand
 in the job until it is settled, and never in a log line, audit entry, alert, mail or task argument: there only the field
@@ -47,6 +48,9 @@ PURPOSE = "clients.site_settings"
 SSH_SET = "remote.site_settings_jobs.change"
 J, SET, SHOW = SiteSettingsJob.State, SiteSettingsJob.Action.SET, SiteSettingsJob.Action.SHOW
 SET_LIMIT = timedelta(minutes=25)  # from the claim: a read, the 15 minutes of the change, and a margin
+# A change whose connection broke can still be at work on the server, and a read then shows the old values: only a read
+# asked for this long after says that it did not take effect. (New values are believed at once.)
+MAY_STILL_RUN = timedelta(minutes=30)
 READ_AGAIN, READ_AGAIN_FOR = timedelta(minutes=10), timedelta(hours=6)
 BLOCKS = {"contact": site.CONTACT, "payment": site.PAYMENT}
 PERMISSIONS = {"contact": site.CONTACT_EDIT, "payment": site.PAYMENT_EDIT}
@@ -87,14 +91,17 @@ _NUMBERS = ("phone", "whatsapp", "instapay", "wallet")
 _DIGITS = {ord(c): str(n) for start in (0x0660, 0x06F0) for n, c in enumerate(map(chr, range(start, start + 10)))}
 _HIDDEN_KINDS = {"Cc", "Cf", "Cs", "Co", "Zl", "Zp"}
 _BLANK_LETTERS = "\u034f\u115f\u1160\u3164\uffa0"
+_BREAKS = "\t\n\v\f\r\x1c\x1d\x1e\x85\u2028\u2029"  # never dropped in silence: two numbers would become one
 _IN_TEXT = "\n\u200c\u200d"  # kept in the instructions: a line break, and two joiners that words and emoji need
 
 
 def clean(name: str, value: str) -> str:
     """The value without what nobody sees (a number copied from WhatsApp often carries a direction mark), and with 0-9
     for Arabic digits in a number."""
-    kept = _IN_TEXT if name == "instructions" else ""
-    value = value.replace("\r\n", "\n")
+    kept = _BREAKS
+    if name == "instructions":
+        kept += _IN_TEXT
+        value = re.sub(f"[{_BREAKS[1:]}]", "\n", value.replace("\r\n", "\n")).replace("\t", " ")
     value = "".join(
         c for c in value
         if c in kept or (unicodedata.category(c) not in _HIDDEN_KINDS and c not in _BLANK_LETTERS)
@@ -104,6 +111,8 @@ def clean(name: str, value: str) -> str:
 
 def problem(name: str, value: str) -> str:
     """What the platform would refuse about a cleaned value, in words; "" when it is good."""
+    if name != "instructions" and any(c in _BREAKS for c in value):
+        return "One line only: take out the line breaks and tabs."
     if name in _RULES:
         pattern, words = _RULES[name]
         return "" if not value or pattern.fullmatch(value) else words
@@ -115,7 +124,9 @@ def problem(name: str, value: str) -> str:
 
 
 def _same(block: str, one, two) -> bool:
-    """The site shows the same: an empty payment value and none are one thing, a contact's are two."""
+    """The site shows the same: an empty payment value and none are one thing, a contact's are two. Spaces around a
+    value that somebody wrote into the file by hand do not count: the server takes them off when it writes."""
+    one, two = (value.strip() if isinstance(value, str) else value for value in (one, two))
     return (one or None) == (two or None) if block == "payment" else one == two
 
 
@@ -200,6 +211,12 @@ def _check_free(client: Client, server: Server) -> None:
     # guard: unscoped-ok: whether another change of the locked server is under way
     if SiteSettingsJob.objects.filter(server=server, action=SET, state__in=SiteSettingsJob.ACTIVE).exists():
         _refuse("settings_job_running", "Another change of this server is under way. Wait until it ends.", **name)
+    if _may_still_run(server):
+        _refuse(
+            "settings_job_running",
+            "It is not known yet how the last change of this server ended, and it may still be at work. The panel "
+            "finds out by itself, in 40 minutes at most.", **name,
+        )  # fmt: skip
     try:
         prechecks.check_free(client, server)
     except CheckRefused:
@@ -207,6 +224,19 @@ def _check_free(client: Client, server: Server) -> None:
             "deployment_in_progress",
             "A deployment or another job of this server is under way. Try again when it has finished.", **name,
         )  # fmt: skip
+
+
+def _may_still_run(server: Server) -> bool:
+    """An unclear change that is not settled and not old enough. One that a read since then found cut off has ended."""
+    # guard: unscoped-ok: a system read of the changes of the locked server
+    row = SiteSettingsJob.objects.filter(server=server, action=SET, state=J.UNCLEAR).order_by("-created_at").first()
+    if row is None or row.finished_at <= timezone.now() - MAY_STILL_RUN:
+        return False
+    # guard: unscoped-ok: what the panel last read from the same server
+    kept = SiteSettings.objects.filter(server=server).first()
+    if kept is None or not kept.unfinished or kept.last_read:
+        return True
+    return kept.read_at <= row.finished_at + timedelta(minutes=1)
 
 
 @audit.refusals("client.site_settings_change_requested", target_type="client", target_arg="client")
@@ -343,6 +373,9 @@ def prepare(job_id, outcome, *, refusal: str = "") -> bool:
         row = site.lock(job_id)
         if row is None or row.state != J.RUNNING or row.sent:
             return False
+        if row.server.client_id != row.client_id:  # moved while it was read: nothing about it is this client's any more
+            _finish(row, J.FAILED, site.INTERNAL)
+            return False
         answer, reason = site.understand(row, outcome, refusal, action=SHOW)
         if reason:
             site.read_failed(row, reason)
@@ -449,7 +482,7 @@ def _tell(row: SiteSettingsJob, *, applied: bool, was_unclear: bool) -> None:
             f"{label}). The panel reads the server again by itself. Open the client's contact and payment details."
         )
     owners = None
-    if money and (applied or row.state == J.UNCLEAR or was_unclear):
+    if money and (applied or row.state == J.UNCLEAR or was_unclear or row.reason == ROLLBACK_FAILED):
         owners = _mail(row, label, client, endings, applied=applied)
     fleet.ssh_event(
         "server.site_settings_finished",
@@ -480,7 +513,17 @@ def _mail(row: SiteSettingsJob, label: str, client: str, endings: list[str], *, 
         first = (
             f"{who} sent new payment details to the site of {client} (server {label}), and no clear answer came back."
         )
-        last = "Students may see the new numbers or the old ones. The panel reads the server again and tells you."
+        last = (
+            "Students may see the new numbers or the old ones. The panel reads the server again and tells you, within "
+            "the hour if it can reach it."
+        )
+    elif row.reason == ROLLBACK_FAILED:
+        subject = f"The site of {client} may be down after a change of payment details"
+        first = (
+            f"New payment details that {who} sent to the site of {client} (server {label}) did not work, and going "
+            "back to the old ones failed too."
+        )
+        last = "Somebody must log in to the server now. Nothing more happens by itself."
     else:
         subject = f"Payment details NOT changed on the site of {client}"
         first = f"The change that {who} sent to the site of {client} (server {label}) did not take effect."
@@ -509,7 +552,7 @@ def settle(show: SiteSettingsJob) -> None:
     now = {"contact": kept.contact, "payment": kept.payment}
     if _equal(now, row.request):
         _finish(row, J.DONE, result="updated" if row.fields else "finished")
-    elif _equal(now, row.seen):
+    elif _equal(now, row.seen) and show.created_at >= row.finished_at + MAY_STILL_RUN:
         _finish(row, J.FAILED, NOT_APPLIED)
 
 
