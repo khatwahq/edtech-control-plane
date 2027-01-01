@@ -2,6 +2,7 @@ from django.conf import settings
 from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from core.models import BaseModel
 from core.querysets import ScopedManager, ScopedQuerySet
@@ -441,22 +442,23 @@ class VideoSealingLock(models.Model):
 
 class VideoLibraryKey(BaseModel):
     """That a library has a key, never the key: a fingerprint the client's server can be asked for too, and the last
-    four characters, by which a person finds it in the service's dashboard. The newest row of a library is the one its
-    servers must have. No API of the service deletes a key, so an older one is listed until a person says it is
-    deleted."""
+    four characters, by which a person finds it in the service's dashboard. The key given last (``current_at``) is
+    the one its servers must have. No API of the service deletes a key, so an older one is listed until a person says it
+    is deleted."""
 
     client = models.ForeignKey("fleet.Client", on_delete=models.PROTECT, related_name="+")
     library_uuid = models.UUIDField()
     fingerprint = models.CharField(max_length=16)
     last4 = models.CharField(max_length=4, blank=True)  # empty: it was typed on the server, the panel never saw it
     given_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    current_at = models.DateTimeField(default=timezone.now)  # when it was given last: one can come back after another
     deleted_at = models.DateTimeField(null=True, blank=True)  # a person says: deleted at the service
     deleted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
 
     class Meta:
-        ordering = ["-created_at", "id"]
+        ordering = ["-current_at", "id"]
         constraints = [
             models.UniqueConstraint(fields=["client", "library_uuid", "fingerprint"], name="video_library_key_once"),
             models.CheckConstraint(

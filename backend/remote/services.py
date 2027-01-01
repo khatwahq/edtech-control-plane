@@ -1074,7 +1074,7 @@ def _video_install(server_id, job_id, values: actions.VideoValues | None) -> tra
             raise RemoteRefused("job_not_found")
         target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
         if target.client_id != row.client_id:
-            raise RemoteRefused("server_moved")
+            raise RemoteRefused("client_changed")
         try:
             if values is None:
                 stdin = actions.video_install_show_stdin(str(row.pk), target.slug)

@@ -253,6 +253,8 @@ def give(service, client, *keys) -> None:
     library = str(VideoLibrary.objects.get(client=client, unlinked_at=None).library_uuid)  # guard: unscoped-ok: test
     for key in keys:
         service.keys[key] = [library]
+    if len(service.libraries) == 1:
+        service.add("another of the account")  # linked to nobody here: a key is tried on it
 
 
 @pytest.fixture
@@ -419,17 +421,33 @@ def test_a_key_sealed_to_an_older_lock_is_asked_for_again(boss, clock, school, b
 
 
 @pytest.mark.parametrize(
-    ("key", "code"), [(NEW_KEY, "key_refused"), (WIDE, "key_of_account"), (ACCOUNT, "key_of_account")]
-)
-def test_a_key_of_another_or_of_every_library_never_reaches_a_server(boss, clock, school, box, service, key, code):
+    ("key", "code", "wide"),
+    [
+        (NEW_KEY, "key_refused", True), (WIDE, "key_of_account", True), (WIDE, "key_of_account", False),
+        (ACCOUNT, "key_of_account", True),
+    ],
+)  # fmt: skip
+def test_a_key_of_another_or_of_more_libraries_never_reaches_a_server(
+    boss, clock, school, box, service, key, code, wide
+):
     setup(boss, clock, school)
-    other = make_client(slug="school-two", domain="two.example.test")
-    link(boss, clock, other, service.add("school-two"))
-    service.keys[WIDE] = None
+    service.add("one")
+    last = service.add("made by hand")  # no client here has it: what the account holds counts, not what the panel links
+    service.keys[WIDE] = None if wide else [read(boss, school)["library_id"], str(last)]
     found = setup(boss, clock, school, library_key=key)
     # guard: not-a-secret: a failure code
     assert ending(found) == ("failed", code, "library_key") and steps(found)[2] == f"failed:{code}"
     assert not box.values and not VideoLibraryKey.objects.exists()
+
+
+def test_a_key_that_cannot_be_tried_on_another_library_is_not_taken(boss, clock, school, box, service):
+    """The very first client: with one library in the account, a key of the whole account looks like the right one."""
+    setup(boss, clock, school)
+    service.keys[WIDE] = None
+    found = setup(boss, clock, school, library_key=WIDE)
+    assert ending(found) == ("failed", "key_unproven", "library_key") and not box.values
+    give(service, school, KEY)  # an empty library is enough
+    assert steps(setup(boss, clock, school, library_key=KEY)) == ["done"] * 4
 
 
 # --- a new key, and the old one --------------------------------------------------------------------------------------
@@ -527,12 +545,56 @@ def test_a_server_that_did_not_take_the_values(boss, clock, school, box, service
     box.says["set"] = says
     found = setup(boss, clock, school, library_key=KEY)
     # guard: not-a-secret: a failure code
-    assert ending(found) == ("failed", code, None) and steps(found)[2:] == [f"{state}:{code}", "waiting"]
-    assert found["connection"] is None and not Alert.objects.filter(kind="video.site_at_risk").exists()
+    assert ending(found) == (state, code, None) and steps(found)[2:] == [f"{state}:{code}", "waiting"]
+    assert found["connection"] is None and not Alert.objects.filter(kind="video.library_unsure").exists()
+    alerts = Alert.objects.filter(kind="video.site_at_risk")
+    assert [alert.severity for alert in alerts] == (["warning"] if says in ("lost",) else [])
     library = service.libraries[found["library_id"]]
     assert "webhook_url" not in library  # the service sends nothing to a server that could not check it
     assert ending(setup(boss, clock, school)) == ("done", "", "library_key")
+    assert not alerts.filter(resolved_at=None).exists() or state in ("unknown",)  # asking alone settles nothing
     assert steps(setup(boss, clock, school, library_key=KEY)) == ["done"] * 4
+    assert not alerts.filter(resolved_at=None).exists()
+
+
+@pytest.mark.parametrize("says", [("rollback_failed", "not_healthy", 21), "lost"])
+def test_after_a_server_in_danger_the_next_one_is_not_touched(boss, clock, school, box, boxes, connected, says):
+    second = add_server(school, boxes, "web-2", "192.0.2.20")
+    box.says["set"] = says
+    found = setup(boss, clock, school, "rotate", library_key=NEW_KEY)
+    assert not second.calls and [row["state"] for row in found["job"]["steps"][2]["servers"]][1] == "waiting"
+
+
+def test_an_error_after_it_does_not_hide_a_site_in_danger(boss, clock, school, box, connected, monkeypatch):
+    box.says["set"] = ("rollback_failed", "not_healthy", 21)
+
+    def broken(self, rows):
+        raise RuntimeError
+
+    monkeypatch.setattr(video_setup_jobs._Setup, "_judge_servers", broken)
+    found = setup(boss, clock, school, "rotate", library_key=NEW_KEY)
+    assert found["job"]["failure_code"] == "worker_error"
+    assert Alert.objects.get(kind="video.site_at_risk").severity == "critical"
+
+
+def test_the_old_key_is_not_offered_while_a_server_that_nobody_reached_may_have_it(
+    boss, clock, school, box, boxes, connected
+):
+    second = add_server(school, boxes, "web-2", "192.0.2.20")
+    second.says["show"] = transport.ConnectFailed("timeout")
+    found = setup(boss, clock, school, "rotate", library_key=NEW_KEY)
+    assert found["connection"]["key_last4"] == "bbbb" and found["old_key"] is None
+    found = setup(boss, clock, school, library_key=NEW_KEY)
+    assert steps(found) == ["done"] * 4 and found["old_key"]["last4"] == "aaaa"
+
+
+def test_a_key_that_comes_back_is_the_one_that_counts(boss, clock, school, box, connected):
+    setup(boss, clock, school, "rotate", library_key=NEW_KEY)
+    ask(boss, clock, school, "old-key-deleted")
+    found = setup(boss, clock, school, "rotate", library_key=KEY)  # the service still takes it: it was not deleted
+    assert steps(found) == ["done"] * 4
+    assert (found["connection"]["key_last4"], found["old_key"]["last4"]) == ("aaaa", "bbbb")
+    assert steps(setup(boss, clock, school)) == ["done"] * 4  # the panel expects the one that is there
 
 
 def test_after_a_lost_answer_the_servers_word_is_not_enough(boss, clock, school, box, service):
@@ -736,7 +798,7 @@ def test_the_sessions_need_a_running_setup_of_the_servers_client(boss, clock, sc
     with pytest.raises(RemoteRefused) as refused:
         video_install_change(other.server.pk, newest(school).pk, values)
     # guard: not-a-secret: a failure code
-    assert refused.value.code == "server_moved"
+    assert refused.value.code == "client_changed"
 
 
 @pytest.mark.parametrize(

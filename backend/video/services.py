@@ -269,13 +269,6 @@ def library_is_a_clients(library_id) -> bool:
     return VideoLibrary.objects.filter(library_uuid=library_id, unlinked_at__isnull=True).exists()
 
 
-def another_library(library_id):
-    """A library linked to any other client now, or None: to prove that a key does not reach it."""
-    # guard: unscoped-ok: one library's id, for the ssh-worker's test of a key; no client is told
-    others = VideoLibrary.objects.filter(unlinked_at__isnull=True).exclude(library_uuid=library_id)
-    return others.values_list("library_uuid", flat=True).first()
-
-
 def _confirm(actor, request, purpose: str) -> None:
     rbac.require_session(actor, request)
     accounts.require_step_up(getattr(request, "staff_session", None), purpose)

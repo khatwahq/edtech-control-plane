@@ -169,8 +169,10 @@ class _Setup:
             raise _Stop("key_of_account", setup.NEEDS_KEY)
         if not vstream.reaches(self.library, key):
             raise _Stop("key_refused", setup.NEEDS_KEY)
-        other = video.another_library(self.library)
-        if other is not None and vstream.reaches(other, key):  # it would sit on a server of one client
+        narrow = vstream.narrow(self.library, key)  # a wider one would sit on the server of one client
+        if narrow is None:
+            raise _Stop("key_unproven", setup.NEEDS_KEY)
+        if not narrow:
             raise _Stop("key_of_account", setup.NEEDS_KEY)
         return key
 
@@ -215,6 +217,8 @@ class _Setup:
             state, code = self._server(one, secrets, key, expected)
             row.update({name: value for name, value in setup.step("", state, code).items() if name != "name"})
             setup.save(self.job_id, self.steps)
+            if state == setup.UNKNOWN or code in (setup.ROLLBACK_FAILED,):
+                break  # a site may be down: the same values go to no other server before a person looked
         return self._judge_servers(rows)
 
     def _judge_servers(self, rows: list[dict]) -> bool:
@@ -229,7 +233,8 @@ class _Setup:
         first = (bad or waits)[0]
         needs = setup.NEEDS_KEY if any(not row["failure_code"] for row in waits) else ""
         self._put(setup.SERVER, first["state"], first["failure_code"], servers=rows)
-        setup.finish(self.job_id, self.steps, first["failure_code"] if bad else "", needs=needs)
+        unsure = first["state"] == setup.UNKNOWN
+        setup.finish(self.job_id, self.steps, first["failure_code"] if bad else "", unsure=unsure, needs=needs)
         return False
 
     def _ask(self, session, *args):
@@ -253,7 +258,7 @@ class _Setup:
         if answer.library and answer.library != str(self.library):
             return setup.FAILED, "library_differs"  # also before a key is asked for
         if not one.unsure and self._is_right(answer, secrets, key, expected):
-            setup.has_key(self.job_id, one.server_id, answer.prints["api_key"], key[-4:])
+            setup.has_key(self.job_id, one.server_id, answer.prints["api_key"], key[-4:], given=bool(key))
             return setup.DONE, ""
         if not key:
             return setup.WAITING, ""
@@ -289,7 +294,9 @@ class _Setup:
             setup.answered(self.job_id, one.server_id, unsure=one.unsure)
             return (setup.WAITING if answer == "server_scripts_too_old" else setup.FAILED), answer
         if answer.status in ("updated", "unchanged"):
-            setup.has_key(self.job_id, one.server_id, setup.fingerprint(self.library, "api_key", key), key[-4:])
+            setup.has_key(
+                self.job_id, one.server_id, setup.fingerprint(self.library, "api_key", key), key[-4:], given=True
+            )
             return setup.DONE, ""
         if answer.status in (setup.ROLLBACK_FAILED,):
             return setup.FAILED, setup.ROLLBACK_FAILED

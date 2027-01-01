@@ -256,14 +256,18 @@ def answered(job_id, server_id, *, unsure: bool) -> None:
         row.save()
 
 
-def has_key(job_id, server_id, prints: str, last4: str = "") -> None:
-    """The server has the library's values, with this key. ``last4`` empty: the panel never saw the key."""
+def has_key(job_id, server_id, prints: str, last4: str = "", *, given: bool) -> None:
+    """The server has the library's values, with this key. ``given``: it was pasted now, so it is the one that every
+    server must have, also when it is an older one that came back. ``last4`` empty: the panel never saw the key."""
     with transaction.atomic():
         client, job = _running(job_id)
         key, _ = _keys(client.pk, job.library_uuid).get_or_create(
             client_id=client.pk, library_uuid=job.library_uuid, fingerprint=prints,
             defaults={"last4": last4, "given_by": job.requested_by},
         )  # fmt: skip
+        if given and (key.deleted_at is not None or _keys(client.pk, job.library_uuid).first() != key):
+            key.current_at, key.deleted_at, key.deleted_by = timezone.now(), None, None  # it works: not deleted
+            key.save()
         row = _held(server_id, client.pk)
         if row.held_id != key.pk or row.unsure:
             row.held, row.set_at = key, timezone.now()
@@ -298,19 +302,25 @@ def connection(client_id, library_uuid) -> tuple[Connection | None, VideoLibrary
     )
     # guard: unscoped-ok: whether a change of one of these servers has no known end
     unsure = VideoServerKey.objects.filter(client=client_id, server__in=servers, unsure=True).exists()
-    if unsure or any(row.held_id != newest.pk for row in held.values()):
-        return shown, None, None  # a server still has the older one
-    older = next((key for key in keys if key.deleted_at is None and key.created_at < newest.created_at), None)
-    return shown, older, newest.created_at if older else None
+    have = {pk for pk, row in held.items() if row.held_id == newest.pk}
+    if unsure or held.keys() - have or any(row.installed_release_id and row.pk not in have for row in servers):
+        return shown, None, None  # a server has the older one, or nobody knows which one it has
+    older = next((key for key in keys if key.deleted_at is None and key.current_at < newest.current_at), None)
+    return shown, older, newest.current_at if older else None
 
 
 # --- the end, on the default worker ---------------------------------------------------------------------------------
 
 
 def chain(client: Client, row: VideoLibraryJob) -> None:
-    """The alert about a site that a server could not bring back by itself. Closed once every server has the values."""
+    """The alert about a site that a server could not bring back by itself, and, as a warning, about a server whose
+    last change has no known end. What the servers said counts, not how the job ended: an error after it hides nothing.
+    Closed once every server has the values."""
     dedupe = f"{SITE_ALERT}:client:{client.pk}"
-    if row.failure_code in (ROLLBACK_FAILED,):
+    told = [server.get("failure_code") for one in row.steps or [] for server in one.get("servers", [])]
+    if row.action not in (A.SETUP, A.ROTATE):
+        return
+    if ROLLBACK_FAILED in told:
         alerts.open_alert(
             SITE_ALERT,
             Severity.CRITICAL,
@@ -318,6 +328,17 @@ def chain(client: Client, row: VideoLibraryJob) -> None:
             subject_id=client.pk,
             text=f"The site of client {client.name} may be down: the new video values did not work, and its server "
             f"could not put the old ones back. Look at the site and at the server now.",
+            dedupe=dedupe,
+            link=f"/clients/{client.pk}",
+        )
+    elif any(one.unsure for one in targets(client.pk)):
+        alerts.open_alert(
+            SITE_ALERT,
+            Severity.WARNING,
+            subject_type=Subject.CLIENT,
+            subject_id=client.pk,
+            text=f"A server of client {client.name} got new video values and its answer was lost, so nobody knows "
+            f"which ones it runs with. Look at the site, then set the video library up again.",
             dedupe=dedupe,
             link=f"/clients/{client.pk}",
         )

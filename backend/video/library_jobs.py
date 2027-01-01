@@ -493,7 +493,8 @@ def _chain(client: Client, row: VideoLibraryJob) -> None:
         from . import library_setup
 
         library_setup.chain(client, row)
-    if row.state == S.UNKNOWN or row.failure_code in LEFT_BEHIND:
+    at_a_server = row.failure_code in ("lost",)  # a server's answer, not the service's: library_setup's alert has it
+    if (row.state == S.UNKNOWN and not at_a_server) or row.failure_code in LEFT_BEHIND:
         alerts.open_alert(
             UNSURE_ALERT,
             Severity.WARNING,

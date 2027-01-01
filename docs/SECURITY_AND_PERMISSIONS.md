@@ -2329,8 +2329,9 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
     Web seals it to the ssh-worker (`vault.services.seal_to`: X25519, HKDF, AES-GCM; the private half comes from
     `SSH_KEK`, so web and the default worker cannot open it), bound to that one job. It is erased when the job takes it,
     when the job ends, and after ten minutes in any case. The ssh-worker refuses the account's own key, a key that does not
-    reach the library, and one that reaches another client's library: a server of one client never gets a key of all.
-    That last test needs a second linked library; with only one client it cannot be made.
+    reach the library, and one that opens any other library that the account lists: a server of one client never gets a
+    key of more. Where the account has no other library to try it on, the key is not taken either (`key_unproven`): an
+    empty library, made once at the service, is enough.
     What this does not stop: web sees the key while it seals it, and whoever can write to the database can put another
     public half in place of the worker's. The worker writes its own back every day, and a key sealed to another one is
     refused (`key_unreadable`).
@@ -2338,8 +2339,9 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
   - **On the server:** `video-install show` and `set` (the platform's VSTREAM_VIDEO.md), two literals with one line on
     stdin. The server answers with fingerprints, and puts its old values back by itself when it is not healthy with the
     new ones. When that fails too: the critical alert `video.site_at_risk`, closed once every server has the values.
-    After an answer that was lost the server's word is not enough (its file may be ahead of what runs): the values are
-    sent again. Another library on the server is never replaced from here.
+    An answer that was lost opens it as a warning, and ends the job as not known. After either, the job touches no other
+    server. After a lost answer the server's word is not enough (its file may be ahead of what runs): the values are sent
+    again. Another library on the server is never replaced from here.
   - **Kept:** the key's fingerprint and last four characters, who gave it and which server has it since when
     (`VideoLibraryKey`, `VideoServerKey`). No secret is in a row, a log, a task, an audit event, an error or an answer: a
     test reads the whole database, the logs and the answers.
