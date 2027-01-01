@@ -295,7 +295,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                 />
               </FormField>
             </div>
-            {!chosen && !draft && !reading && data !== undefined && (
+            {!chosen && !reading && data !== undefined && (!draft || running.state === "none") && (
               notKnown ? (
                 <div className="flex flex-col gap-3">
                   <p className="m-0 text-meta leading-[1.65] text-t2">{tx("What runs on this client's servers now is not known, so its modules cannot be switched here.")}</p>

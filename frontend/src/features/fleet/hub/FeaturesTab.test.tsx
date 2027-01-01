@@ -411,13 +411,25 @@ describe("Client hub Features tab, no package chosen", () => {
     expect(screen.queryByText("Not in plan")).toBeNull();
     expect(screen.getByText(/The panel has not sent these servers a features file yet/)).toBeVisible();
     await user.click(exams);
-    expect(await screen.findByRole("button", { name: "Apply" })).toBeVisible();
+    // a server may run a file installed by hand: one switch makes a set of that module alone, so both places keep saying it
+    expect(screen.getByText(/The panel has not sent these servers a features file yet/)).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    expect(await dialog.findByText(/this cannot say which modules it takes away/)).toBeVisible();
   });
 
-  it("a client with no server at all says nothing of an older file", async () => {
+  it("a client with no server at all says nothing of an older file, and its first set takes nothing away", async () => {
+    const user = userEvent.setup();
     renderApp(URL_FEATURES, MANAGER, serve({ chosen: NOTHING_CHOSEN, files: [], deliveries: { servers: [], results: [], confirmed: null } }));
-    expect(await screen.findByRole("switch", { name: "Exams and quizzes" })).not.toBeChecked();
+    const exams = await screen.findByRole("switch", { name: "Exams and quizzes" });
+    await waitFor(() => expect(exams).toBeEnabled());
+    expect(exams).not.toBeChecked();
+    await user.click(exams);
     expect(screen.queryByText(/features file yet/)).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Apply" }));
+    await waitFor(() => expect(dialog.queryByText(/Checking what runs/)).toBeNull());
+    expect(dialog.queryByText(/takes away/)).toBeNull();
   });
 });
 

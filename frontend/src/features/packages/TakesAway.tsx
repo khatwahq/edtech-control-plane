@@ -20,8 +20,9 @@ export function TakesAway({ clientId, features, catalog }: { clientId: string; f
   if ((!deliveries.currentData && !deliveries.isError) || (!files.currentData && !files.isError)) {
     return <p role="status" className="m-0 text-[12.5px] text-t3">{fill("Checking what runs on the servers now…")}</p>;
   }
-  if (running.state === "none") return null;
-  if (running.state === "unknown" || !features) {
+  // "none" is the panel's own knowledge: a server may still run a file installed by hand, so only no server means nothing to lose
+  if (running.state === "none" && deliveries.currentData?.servers.length === 0) return null;
+  if (running.state !== "known" || !features) {
     return <p className="m-0 rounded-lg bg-warn-tint px-3.5 py-2.5 text-[13px] leading-[1.65] text-warn-text">{fill("What runs on the servers now is not known, so this cannot say which modules it takes away.")}</p>;
   }
   const gone = running.modules.filter((key) => !features.includes(key));
