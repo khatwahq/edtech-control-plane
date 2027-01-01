@@ -40,6 +40,14 @@ import { ExpenseCategoriesPage } from "@/features/finance/expenses/ExpenseCatego
 import { ExpenseDetailPage } from "@/features/finance/expenses/ExpenseDetailPage";
 import { ExpensesPage } from "@/features/finance/expenses/ExpensesPage";
 import { ProfitLossPage } from "@/features/finance/expenses/ProfitLossPage";
+import { AiReportPage } from "@/features/reports/ai/AiReportPage";
+import { CrmActivityReportPage } from "@/features/reports/crm/CrmActivityReportPage";
+import { OperationsReportPage } from "@/features/reports/operations/OperationsReportPage";
+import { SalesReportPage } from "@/features/reports/sales/SalesReportPage";
+import { ReportsIndex } from "@/features/reports/ReportsIndex";
+import { HealthReportPage } from "@/features/reports/health/HealthReportPage";
+import { MoneyReportPage } from "@/features/reports/money/MoneyReportPage";
+import { ReportsOverviewPage } from "@/features/reports/overview/OverviewPage";
 import { VendorsPage } from "@/features/finance/expenses/VendorsPage";
 import { ClientHubPage } from "@/features/fleet/hub/ClientHubPage";
 import { ClientsPage } from "@/features/fleet/ClientsPage";
@@ -153,6 +161,14 @@ export const routes: RouteObject[] = [
               { path: "finance/revenue", element: <RevenueRoute /> },
               { path: "finance/revenue/by-month", element: <RequirePermission allOf={revenueReaders}><RevenuePage /></RequirePermission> },
               // expenses (backend finance.expenses.view / .manage): the ledger, one expense, the vendors and the profit and loss
+              { path: "reports", element: <ReportsIndex /> },
+              { path: "reports/overview", element: <RequirePermission permission="clients.business_metrics"><ReportsOverviewPage /></RequirePermission> },
+              { path: "reports/client-health", element: <RequirePermission allOf={["clients.business_metrics", "finance.view"]}><HealthReportPage /></RequirePermission> },
+              { path: "reports/khatwa-ai", element: <RequirePermission allOf={["clients.business_metrics", "aireviewer.view", "aireviewer.costs"]}><AiReportPage /></RequirePermission> },
+              { path: "reports/sales", element: <RequirePermission anyOf={crmReaders}><SalesReportPage /></RequirePermission> },
+              { path: "reports/crm-activity", element: <RequirePermission anyOf={crmReaders}><CrmActivityReportPage /></RequirePermission> },
+              { path: "reports/operations", element: <RequirePermission anyOf={serverReaders}><OperationsReportPage /></RequirePermission> },
+              { path: "reports/money", element: <RequirePermission allOf={revenueReaders}><RequirePermission anyOf={expenseReaders}><MoneyReportPage /></RequirePermission></RequirePermission> },
               { path: "finance/expenses", element: <RequirePermission anyOf={expenseReaders}><ExpensesPage /></RequirePermission> },
               { path: "finance/expenses/:expenseId", element: <RequirePermission anyOf={expenseReaders}><ExpenseDetailPage /></RequirePermission> },
               { path: "finance/vendors", element: <RequirePermission anyOf={expenseReaders}><VendorsPage /></RequirePermission> },
