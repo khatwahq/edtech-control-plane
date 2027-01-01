@@ -97,7 +97,7 @@ export const READ_LOST = "No answer came back, so it is not known whether the re
 /** Of a server that is archived: the panel does not connect to it. */
 export const NO_WAY_IN = "archived: the panel cannot take it off there";
 export const ARCHIVED_ONLY = "The panel cannot take it off an archived server: {servers}.";
-export const ARCHIVED_WAY = "If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine.";
+export const ARCHIVED_WAY = "If the machine of an archived server still runs, restore the server in the panel and remove the key again, or delete its line on the machine.";
 
 export const CODE_AND_MAIL = "It asks for a code from your authenticator, and every Owner gets a mail.";
 /** Adding one also raises the alert server.access_added. */

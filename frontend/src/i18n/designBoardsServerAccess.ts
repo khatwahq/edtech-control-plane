@@ -98,7 +98,7 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   // v1.2: an archived server, a key nobody is sure of, more keys than fit
   "archived: the panel cannot take it off there": "متأرشف: اللوحة متقدرش تشيله من هناك",
   "The panel cannot take it off an archived server: {servers}.": "اللوحة متقدرش تشيله من سيرفر متأرشف: {servers}.",
-  "If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine.": "لو الجهاز لسه شغّال، رجّع السيرفر من الأرشيف في اللوحة وشيل المفتاح تاني، أو امسح سطر المفتاح من الجهاز نفسه.",
+  "If the machine of an archived server still runs, restore the server in the panel and remove the key again, or delete its line on the machine.": "لو جهاز السيرفر المتأرشف لسه شغّال، رجّع السيرفر من الأرشيف في اللوحة وشيل المفتاح تاني، أو امسح سطر المفتاح من الجهاز نفسه.",
   "{name} is off the list.": "{name} اتشال من القايمة.",
   "Not known if it is there": "مش معروف موجود ولا لأ", "Read the server again to find out.": "اقرا السيرفر تاني علشان تعرف.",
   "and {n} more key that was not put there from the panel": "ومفاتيح تانية كمان ما اتحطتش من اللوحة، عددها {n}",
