@@ -769,6 +769,67 @@ class StageCheck(BaseModel):
         ordering = ["-created_at", "id"]
 
 
+class SiteSettings(BaseModel):
+    """The contact and payment values the panel last read from one server's site (``deployments.site_settings``). Shown
+    on the client's own public site, yet kept out of logs, audit entries and alerts. ``client``: whose site it was when
+    it was read; after the server moved to another client the row counts for nobody until it is read again."""
+
+    server = models.OneToOneField(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    contact = models.JSONField(null=True)  # every key, each a text, "" (nothing shown) or null (what was built in)
+    payment = models.JSONField(null=True)
+    sha256 = models.CharField(max_length=64, blank=True)  # of the server's whole file, sent back with a change
+    unfinished = models.BooleanField(null=True)  # a change was cut off: the site may run with the values before it
+    open_timed_exams = models.PositiveIntegerField(null=True)
+    read_at = models.DateTimeField(null=True)  # when the values above were read
+    last_read = models.CharField(max_length=16, blank=True)  # "" or why the newest read failed
+    changed_at = models.DateTimeField(null=True)  # the last change made from the panel
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["server_id"]
+
+
+class SiteSettingsJob(BaseModel):
+    """One read (``show``) of a server's contact and payment values, run by the ssh-worker. It holds no value."""
+
+    class Action(models.TextChoices):
+        SHOW = "show"
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        DONE = "done"
+        FAILED = "failed"
+
+    server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=4, choices=Action.choices)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+")
+    state = models.CharField(max_length=8, choices=State.choices, default=State.QUEUED, db_index=True)
+    result = models.CharField(max_length=10, blank=True)
+    reason = models.CharField(max_length=24, blank=True)  # a fixed code: ``site_settings.REASONS``
+    field = models.CharField(max_length=32, blank=True)  # the name of the field that was refused, never its value
+    deadline = models.DateTimeField(null=True)  # the tick ends a job still active after it
+    finished_at = models.DateTimeField(null=True)
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["server", "action"],
+                condition=Q(state__in=["queued", "running"]),
+                name="deployments_one_active_site_settings_job",
+            ),
+        ]
+
+
 class DemoPurge(BaseModel):
     """One go-live attempt that passed every gate and now removes the demo data from the client's servers
     (``deployments.purge``). The client goes live only when every server's row is done and the gates pass again."""

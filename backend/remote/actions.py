@@ -77,6 +77,12 @@ SET_STAGE_LIVE = "set-stage live"
 SET_STAGE_CHECK = "set-stage check"
 SET_STAGE_FORM = re.compile(r"set-stage (live|check)")  # the second check: exactly a literal, nothing after it
 
+CLIENT_CONFIG_SHOW = "client-config show"
+CLIENT_CONFIG_FORM = re.compile(r"client-config show")  # the second check: exactly the literal, nothing after it
+CLIENT_CONFIG_SHOW_MAX = 256  # bytes: the platform's limit for the request line of ``show``
+# The answer is ONE ASCII line (``\uXXXX``) with every value: up to about 25,000 characters of Arabic text.
+CLIENT_CONFIG_LINE_MAX = 64 * 1024
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -104,6 +110,7 @@ class RemoteAction(models.TextChoices):
     PURGE_DEMO_APPLY = "purge_demo_apply"  # go-live: a database backup, then the demo rows deleted
     SET_STAGE_LIVE = "set_stage_live"  # go-live: the server is marked Live, after every server's purge
     SET_STAGE_CHECK = "set_stage_check"  # before any purge: can this server be marked Live; changes nothing
+    CLIENT_CONFIG_SHOW = "client_config_show"  # the site's contact and payment values, read only
 
 
 class BootstrapMode(models.TextChoices):
@@ -617,4 +624,20 @@ def set_stage_stdin(request_id: str, client_slug: str) -> bytes:
     line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
     if len(line) > PURGE_DEMO_STDIN_MAX:
         raise InvalidArgument("stage request")
+    return line
+
+
+def client_config_show_command() -> str:
+    command = CLIENT_CONFIG_SHOW
+    if not CLIENT_CONFIG_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def client_config_show_stdin(request_id: str, client_slug: str) -> bytes:
+    """The one stdin line of ``client-config show``: the request and the client the panel believes the server is."""
+    data = {"schema": "edtech-client-config/1", "request_id": request_id, "client": check_slug(client_slug)}
+    line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > CLIENT_CONFIG_SHOW_MAX:
+        raise InvalidArgument("client config request")
     return line

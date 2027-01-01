@@ -4,7 +4,7 @@ alerts). Arguments are ids only; no results. The ssh-worker's tasks are ``remote
 
 from celery import shared_task
 
-from . import delivery, endpoints, golive, provisioning, purge, services
+from . import delivery, endpoints, golive, provisioning, purge, services, site_settings
 
 
 @shared_task(ignore_result=True)
@@ -64,3 +64,9 @@ def finish_golive(purge_id: str) -> None:
 def purge_tick() -> None:
     purge.tick()
     golive.watch()
+
+
+@shared_task(ignore_result=True)
+def site_settings_tick() -> None:
+    """Beat, every minute: a read of a site's contact and payment values past its deadline ends ``no_answer``."""
+    site_settings.tick()
