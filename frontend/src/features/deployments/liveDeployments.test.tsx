@@ -144,7 +144,10 @@ describe("Deploy on a live client", () => {
       if (url.pathname === "/api/servers/") return Response.json(page([SERVER]));
       return undefined;
     });
-    await user.click(await screen.findByRole("button", { name: "New deployment" }));
+    // off while the page loads; the empty list then brings a second one
+    const button = () => screen.getAllByRole("button", { name: "New deployment" })[0]!;
+    await waitFor(() => expect(button()).toBeEnabled());
+    await user.click(button());
     const dialog = within(await screen.findByRole("dialog", { name: "New deployment" }));
     await user.click(dialog.getByRole("combobox", { name: "Client" }));
     await user.click(await screen.findByRole("option", { name: "Client A" }));
