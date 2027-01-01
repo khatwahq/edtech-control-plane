@@ -56,7 +56,7 @@ from releases.models import MirrorState, Release, ReleaseImage
 
 from . import prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
-from .models import DemoPurgeServer, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare
+from .models import DemoPurgeServer, Deployment, EndpointsJob, FeatureDelivery, ServerPrepare, SiteSettingsJob
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +175,10 @@ def _busy(server: Server, *, exclude=None) -> None:
         _refuse("server_busy")
     # guard: unscoped-ok: whether a go-live is removing the server's demo data
     if DemoPurgeServer.objects.filter(server=server, state__in=DemoPurgeServer.ACTIVE).exists():
+        _refuse("server_busy")
+    # guard: unscoped-ok: whether the contact or payment values of the server's site are being changed
+    changes = SiteSettingsJob.objects.filter(server=server, action=SiteSettingsJob.Action.SET)
+    if changes.filter(state__in=SiteSettingsJob.ACTIVE).exists():
         _refuse("server_busy")
     # guard: unscoped-ok: whether the server has another endpoints job
     others = EndpointsJob.objects.filter(server=server, state__in=EndpointsJob.ACTIVE)

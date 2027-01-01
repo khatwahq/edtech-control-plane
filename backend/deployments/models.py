@@ -793,16 +793,19 @@ class SiteSettings(BaseModel):
 
 
 class SiteSettingsJob(BaseModel):
-    """One read (``show``) of a server's contact and payment values, run by the ssh-worker. It holds no value."""
+    """One read (``show``) or one change (``set``, ``deployments.site_changes``) of a server's contact and payment
+    values, run by the ssh-worker. A change holds the values it is about until it is settled, then none."""
 
     class Action(models.TextChoices):
         SHOW = "show"
+        SET = "set"
 
     class State(models.TextChoices):
         QUEUED = "queued"
         RUNNING = "running"
         DONE = "done"
         FAILED = "failed"
+        UNCLEAR = "unclear"  # a change that was sent, and no clear answer: the next read decides
 
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
@@ -813,6 +816,16 @@ class SiteSettingsJob(BaseModel):
     reason = models.CharField(max_length=24, blank=True)  # a fixed code: ``site_settings.REASONS``
     field = models.CharField(max_length=32, blank=True)  # the name of the field that was refused, never its value
     deadline = models.DateTimeField(null=True)  # the tick ends a job still active after it
+    # a change only. ``changes``: the changed keys by block; ``seen``: the values the person saw, then those the fresh
+    # read found; ``request``: the whole of both blocks as sent
+    changes = models.JSONField(null=True)
+    seen = models.JSONField(null=True)
+    request = models.JSONField(null=True)
+    expect_sha256 = models.CharField(max_length=64, blank=True, db_default="")
+    fields = models.JSONField(default=list, db_default=[])  # the names of the changed fields, for the record
+    accept_open_exams = models.BooleanField(default=False, db_default=False)
+    on_unfinished = models.BooleanField(default=False, db_default=False)  # finishes or corrects a cut-off change
+    sent = models.BooleanField(default=False, db_default=False)  # the request may have reached the server
     finished_at = models.DateTimeField(null=True)
 
     objects = ScopedManager.from_queryset(DeployQuerySet)()
