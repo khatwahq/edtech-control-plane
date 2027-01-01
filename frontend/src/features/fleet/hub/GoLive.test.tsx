@@ -141,14 +141,14 @@ describe("Go live: step-up, waiver and refusals", () => {
         if (url.pathname === "/api/clients/c1/go-live/" && request.method === "POST") return apiError(409, "golive_server_unproven");
         return serve(true)(request, url);
       });
-      await user.click(await screen.findByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }));
+      await user.click(await screen.findByRole("button", { name: language === "ar" ? "انقل للايف" : "Go live" }));
       const dialog = within(await screen.findByRole("dialog"));
       await dialog.findByRole("list");
       await user.type(dialog.getByRole("textbox", { name: /slug|الـ slug/ }), "client-a");
       await user.type(dialog.getAllByRole("textbox")[0]!, "x");
       await user.click(dialog.getByRole("button", { name: language === "ar" ? "تاريخ موافقة التجربة" : "UAT sign-off date" }));
       await chooseDay(user, "2026-12-15");
-      await user.click(dialog.getAllByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }).at(-1)!);
+      await user.click(dialog.getAllByRole("button", { name: language === "ar" ? "انقل للايف" : "Go live" }).at(-1)!);
       expect(await dialog.findByRole("alert")).toHaveTextContent(text);
     });
 });
@@ -185,14 +185,14 @@ describe("Go live: the button and the form", () => {
       const user = userEvent.setup();
       renderApp("/clients/c1", { ...ME("clients.go_live"), language: "ar" }, async (request, url) => (
         url.pathname === "/api/clients/c1/go-live/" && request.method === "POST" ? apiError(409, code) : serve(true)(request, url)));
-      await user.click(await screen.findByRole("button", { name: "ابدأ التشغيل الفعلي" }));
+      await user.click(await screen.findByRole("button", { name: "انقل للايف" }));
       const dialog = within(await screen.findByRole("dialog"));
       await dialog.findByRole("list");
       await user.type(dialog.getByRole("textbox", { name: /slug/ }), "client-a");
       await user.type(dialog.getAllByRole("textbox")[0]!, "x");
       await user.click(dialog.getByRole("button", { name: "تاريخ موافقة التجربة" }));
       await chooseDay(user, "2026-12-15");
-      await user.click(dialog.getByRole("button", { name: "ابدأ التشغيل الفعلي" }));
+      await user.click(dialog.getByRole("button", { name: "انقل للايف" }));
       expect(await dialog.findByRole("alert")).toHaveTextContent(text);
     });
 });
@@ -388,7 +388,7 @@ describe("Go live: the demo data", () => {
   async function failure(language: "en" | "ar", code: string, servers: object[], demo_data_removed?: string) {
     const purge = { ...RUNNING, state: "failed", failure_code: code, servers };
     renderApp("/clients/c1", { ...ME("clients.go_live"), language }, serveRun({}, 0, { ...STATE(true), demo_data_removed, demo_purge: purge }).handler);
-    await userEvent.setup().click(await screen.findByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: language === "ar" ? "انقل للايف" : "Go live" }));
     const alert = await screen.findByRole("alert");
     const plain = (node: Element) => node.textContent!.replace(/[\u2066-\u2069\u200f\u2060]/g, "");
     return { headline: plain(alert.querySelector("p")!), rows: within(alert).queryAllByRole("listitem").map(plain) };

@@ -15,8 +15,8 @@ export const CLIENT_SHEET_AR: Record<string, string> = {
   "Archive {name}?": "تأرشف {name}؟", "Client archived.": "العميل اتأرشف.", "An archived client is kept for history and hidden from the default list. Nothing is deleted, and it can be restored.": "العميل المؤرشف بيفضل محفوظ للتاريخ وبيختفي من القايمة العادية. مفيش حاجة بتتمسح، وتقدر ترجّعه.",
   "Its servers stay assigned; no server can be newly assigned to it while it is archived.": "سيرفراته بتفضل مربوطة بيه، ومفيش سيرفر جديد يتربط بيه وهو مؤرشف.",
   "Enforced by the deploy engine: a client that may not receive updates gets no deployment.": "ده بيتطبّق وقت النشر: العميل اللي مالوش تحديثات مبيتنشرش عليه.",
-  "This client is live: its servers cannot be unassigned, decommissioned or archived until the client is suspended or archived.": "العميل ده شغّال: سيرفراته مينفعش تتشال منه ولا تخرج من الخدمة ولا تتأرشف غير لما العميل يتوقف أو يتأرشف.",
-  "Could not load this client's deployments": "معرفناش نحمّل عمليات نشر العميل ده",
+  "This client is live: its servers cannot be unassigned, decommissioned or archived until the client is suspended or archived.": "العميل ده لايف: سيرفراته مينفعش تتشال منه ولا تخرج من الخدمة ولا تتأرشف غير لما العميل يتوقف أو يتأرشف.",
+  "Could not load this client's deployments": "معرفناش نحمّل سجل نشر العميل ده",
   "From {day}, with no end date": "من {day}، من غير تاريخ نهاية",
   "Until {day}, with no start date": "لحد {day}، من غير تاريخ بداية",
   // the release it runs, and a client's pin

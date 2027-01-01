@@ -9,7 +9,7 @@ export const AUDIT_AR: Record<string, string> = {
   "The whole panel": "اللوحة كلها",
   "Sign-in and team": "الدخول والفريق",
   "Deployments and releases": "النشر والنسخ",
-  "Features files": "ملفات المميزات",
+  "Features files": "ملفات المزايا",
   "Alerts and the rest": "التنبيهات والباقي",
   "Last 7 days": "آخر 7 أيام",
   "Last 30 days": "آخر 30 يوم",

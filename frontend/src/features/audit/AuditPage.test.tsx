@@ -90,7 +90,7 @@ describe("Audit page", () => {
     const rows = within(day).getAllByRole("button");
     expect(rows[0]).toHaveTextContent("غيّر اللغة أو شكل اللوحة عنده");
     expect(rows[1]).toHaveTextContent("اللوحة");
-    expect(rows[1]!.textContent).toContain("جدّد ملف المميزات بتاع \u2068Bluebird Tutors\u2069");
+    expect(rows[1]!.textContent).toContain("جدّد ملف المزايا بتاع \u2068Bluebird Tutors\u2069");
     expect(day).not.toHaveTextContent(/system|users\./);
   });
 
