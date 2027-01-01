@@ -85,8 +85,9 @@ def test_the_overview_is_three_calls_however_many_clients(fake, operator, clock)
     rows = {}
     for day in (1, 14, 31):
         client = make_client()
-        link(operator, clock, client, cycle_day=day)
+        link(operator, clock, client)
         rows[day] = (client, next(t for t in fake.tenants.values() if t["slug"] == client.slug))
+        rows[day][1]["cycle_day"] = day  # 31: set on the service before the panel kept to 28
     fake.add_tenant("nobody-here")
     fake.add_usage(rows[1][1], billed_ms=900_000, extra_ms=2_000_000, grant_ms=1_000_000, pool_ms=1)
     fake.add_usage(rows[14][1], cycle_start="2026-02-28", billed_ms=5)  # not a cycle of this client: ignored
@@ -201,7 +202,8 @@ def test_the_renewal_day_changes_with_the_plan_in_one_call(fake, operator, clock
     assert operator.get(f"{API}overview/").json()["clients"][0]["cycle_day"] == 14
     assert events("aireviewer.plan_recorded")[-1].details["cycle_day"] == 14
     fake.calls.clear()
-    assert set_plan(operator, clock, client, cycle_day=32).status_code == 400
+    for day in (0, 29):
+        assert set_plan(operator, clock, client, cycle_day=day).status_code == 400
     assert fake.writes() == [] and plan_count() == 1
 
 
