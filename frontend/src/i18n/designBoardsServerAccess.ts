@@ -2,8 +2,8 @@
 export const SERVER_ACCESS_AR: Record<string, string> = {
   "Server access (SSH)": "دخول السيرفرات (SSH)",
   "For emergencies only. Daily work is done with the panel's buttons.": "ده للطوارئ بس. الشغل اليومي من زراير اللوحة.",
-  "Each server prepared from now on lets these people in. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.":
-    "كل سيرفر هيتجهّز من دلوقتي هيدخّل الناس دي. لازم يبقى فيه مفتاح واحد على الأقل، وإلا التجهيز مش هيبدأ. علشان تضيف حد على سيرفر شغّال، افتح صفحة السيرفر.",
+  "Each server prepared from now on lets these people in, also one that is prepared again. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.":
+    "كل سيرفر هيتجهّز من دلوقتي هيدخّل الناس دي، حتى لو بيتجهّز تاني. لازم يبقى فيه مفتاح واحد على الأقل، وإلا التجهيز مش هيبدأ. علشان تضيف حد على سيرفر شغّال، افتح صفحة السيرفر.",
   "Could not load the list": "معرفناش نحمّل القايمة",
   "No one is on the list yet": "لسه مفيش حد في القايمة", "Add at least one person, so that a new server can be prepared.": "ضيف شخص واحد على الأقل، علشان تقدر تجهّز سيرفر جديد.",
   "People who can log in": "الناس اللي تقدر تدخل", "Key fingerprint": "بصمة المفتاح", "Added": "اتضاف", "Servers it is on": "موجود على", "On no server yet": "مش على أي سيرفر لسه",
@@ -67,7 +67,7 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "Take the key of {name} off {server}?": "تشيل مفتاح {name} من على {server}؟", "Take this key off {server}?": "تشيل المفتاح ده من على {server}؟",
   "Whoever holds this key cannot log in to this server with it any more.": "اللي معاه المفتاح ده مش هيقدر يدخل السيرفر ده بيه تاني.",
   "Removing a key does not close a session that is open now.": "لما المفتاح يتشال، الجلسة المفتوحة دلوقتي مبتتقفلش.",
-  "The person stays on the list, so servers prepared from now on still get the key. If they are leaving, remove them in Settings, Server access.": "الشخص هيفضل في القايمة، فالسيرفرات اللي هتتجهّز من دلوقتي هيبقى عليها المفتاح. لو هيسيب الشغل، شيله من الإعدادات، «دخول السيرفرات».",
+  "The person stays on the list, so the key comes back when a server is prepared, this one too. If they are leaving, remove them in Settings, Server access.": "الشخص هيفضل في القايمة، فالمفتاح هيرجع لما أي سيرفر يتجهّز، حتى السيرفر ده. لو هيسيب الشغل، شيله من الإعدادات، «دخول السيرفرات».",
   "This key is not on the server any more.": "المفتاح ده مبقاش على السيرفر.",
   // serverKeysText.ts: why a change failed, why it was refused, and a lost answer
   "Nobody could sign in to this server any more. Put another key on first.": "كده محدش هيقدر يدخل السيرفر ده. حط مفتاح تاني الأول.",

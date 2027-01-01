@@ -334,7 +334,7 @@ describe("Who can log in to a server: removing", () => {
     const dialog = await openRemove(user);
     expect(dialog.getByText(text.SESSION_STAYS)).toBeVisible();
     expect(dialog.getByText(text.CODE_AND_MAIL)).toBeVisible();
-    expect(dialog.getByText(/^The person stays on the list/)).toBeVisible();
+    expect(dialog.getByText("The person stays on the list, so the key comes back when a server is prepared, this one too. If they are leaving, remove them in Settings, Server access.")).toBeVisible();
     await user.dblClick(dialog.getByRole("button", { name: "Remove the key" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(state.sent).toEqual([["remove/", { fingerprint: "SHA256:exampleengineer" }]]);

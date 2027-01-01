@@ -147,7 +147,7 @@ export function ServerAccessPage() {
     <SettingsFrame at={SERVER_ACCESS_PATH} title={fill("Server access (SSH)")} sub={data && <Mono>{data.keys.length}</Mono>} action={data && data.keys.length > 0 && <AddKey />}>
       <div className="flex flex-col gap-1 rounded-xl bg-soft px-4 py-3.5 text-[13px] leading-[1.65] text-t2">
         <p className="m-0 font-semibold text-t1">{fill("For emergencies only. Daily work is done with the panel's buttons.")}</p>
-        <p className="m-0">{fill("Each server prepared from now on lets these people in. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.")}</p>
+        <p className="m-0">{fill("Each server prepared from now on lets these people in, also one that is prepared again. At least one key must be here, or Prepare does not start. To put somebody on a server that runs already, open that server's page.")}</p>
       </div>
       {error && !data ? <QueryError title={fill("Could not load the list")} error={error} retry={refetch} /> : !data ? <LoadingLine>{fill("Loading")}</LoadingLine> : (
         <>
