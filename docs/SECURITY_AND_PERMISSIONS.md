@@ -454,6 +454,14 @@ with `live` in the last 24 hours (`golive_server_not_live` otherwise; nobody can
 `by_hand`, its proof names those answers, the audit event is `client.golive_recorded`, and every Owner is emailed. Every
 later deploy to the client is a live deploy with all its checks.
 
+**The contact details and payment numbers of a client's site** (`deployments.site_settings`) are read from each of its
+servers with `client-config show` over the edtech-ops forced command; nothing changes there.
+`GET /api/clients/<id>/site-settings/` answers every client reader with the contacts, and with the payment numbers only
+for `clients.payment_edit`; `POST .../refresh/` reads again and needs `clients.contact_edit` or `clients.payment_edit`
+(both dangerous, scope `all`), no step-up. One read per server at a time; it neither waits for a deployment nor holds one
+up. The values stand in the database and in the API's answer only: never in a log line, an audit entry, an alert or a
+task argument. The request is the audit event `client.site_settings_read`, with the server ids.
+
 **Going live is a dangerous action**, so the gate cannot be skipped by editing a field: `Client.stage` is read-only in every
 serializer. Only two transitions write it (DATA_MODEL.md §2.1): `deploy → uat` sets it from null to `uat` after the first verified
 deployment, and `uat → live` is the **only writer of `live`**. Nothing sets it back from `live`: a first deploy on a replacement
@@ -825,6 +833,7 @@ Added after review:
 | `clients.view` / `clients.edit` / `clients.move_pipeline` | all, own | |
 | `clients.create` / `clients.archive` | all | |
 | `clients.go_live` (uat → live) | all, own | **yes** |
+| `clients.contact_edit`, `clients.payment_edit` (a site's contacts; its payment numbers) | all | **yes** |
 | `contacts.view` / `contacts.edit`, `notes.view` / `notes.create`, `todos.manage` | all, own | |
 | `finance.view` (a client's contract, plan and commission terms, and its payments (F4); invoices later; never its sales without `clients.business_metrics`) | all | |
 | `finance.manage` (contracts, versions, commission terms; the finance Settings, invoice drafts, adjustments, issue, void, credit notes (F5a); later rates) | all | **yes** |

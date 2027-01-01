@@ -41,7 +41,7 @@ with warnings.catch_warnings():  # asyncssh still names DSA types, which cryptog
 HOST_KEY_ALGORITHMS = ["ssh-ed25519"]  # the pin is the server's Ed25519 host key (ssh_host_ed25519_key.pub)
 CONNECT_TIMEOUT = 20
 MAX_LINES = 5000
-MAX_LINE = 4000
+MAX_LINE = 4000  # of one output line; ``client-config`` alone asks for more (remote.services)
 
 
 class HostKeyRefused(Exception):
@@ -81,8 +81,8 @@ class _PinnedClient(asyncssh.SSHClient):
 HEAD_LINES = 1000  # of a longer output: its first lines, then one marker line, then its LAST lines
 
 
-def _lines(data: bytes | None) -> list[str]:
-    """At most ``MAX_LINES`` lines of ``MAX_LINE`` characters. A longer output keeps its head AND its end: a tool's
+def _lines(data: bytes | None, max_line: int = MAX_LINE) -> list[str]:
+    """At most ``MAX_LINES`` lines of ``max_line`` characters. A longer output keeps its head AND its end: a tool's
     result line is its last line, and it must survive however much the tool printed before it."""
     text = (data or b"").decode("utf-8", errors="replace")
     lines = text.splitlines()
@@ -90,7 +90,7 @@ def _lines(data: bytes | None) -> list[str]:
         tail = MAX_LINES - HEAD_LINES - 1
         cut = len(lines) - HEAD_LINES - tail
         lines = [*lines[:HEAD_LINES], f"[{cut} lines cut by the panel]", *lines[-tail:]]
-    return [line[:MAX_LINE] for line in lines]
+    return [line[:max_line] for line in lines]
 
 
 def _options(client: _PinnedClient, username: str, key) -> dict:
@@ -167,7 +167,9 @@ def _watch(process, on_output: Callable[[bytes], None]) -> None:
     process.data_received = watched
 
 
-async def _run(address, port, username, key, pinned, command, stdin, timeout, on_output=None) -> Outcome:
+async def _run(
+    address, port, username, key, pinned, command, stdin, timeout, on_output=None, max_line=MAX_LINE
+) -> Outcome:
     started = time.monotonic()
     conn = await _connect(address, port, username, key, pinned)
     try:
@@ -182,16 +184,19 @@ async def _run(address, port, username, key, pinned, command, stdin, timeout, on
         return Outcome(None, [], True, int((time.monotonic() - started) * 1000))
     status = result.exit_status
     lost = status is None or status < 0  # -1: ended by a signal or without a status
-    return Outcome(None if lost else status, _lines(result.stdout), lost, int((time.monotonic() - started) * 1000))
+    return Outcome(
+        None if lost else status, _lines(result.stdout, max_line), lost, int((time.monotonic() - started) * 1000)
+    )
 
 
 def run(
     *, address: str, port: int, username: str, private_key: bytes, pinned: str, command: str, stdin: bytes, timeout,
-    on_output: Callable[[bytes], None] | None = None,
+    on_output: Callable[[bytes], None] | None = None, max_line: int = MAX_LINE,
 ) -> Outcome:  # fmt: skip
     """Runs ``command`` (built by remote.actions) once over one connection. Raises ``HostKeyRefused`` or
     ``ConnectFailed`` when no session opened; a session that breaks off is ``Outcome(lost=True)``."""
-    return asyncio.run(_run(address, port, username, _key(private_key), pinned, command, stdin, timeout, on_output))
+    key = _key(private_key)
+    return asyncio.run(_run(address, port, username, key, pinned, command, stdin, timeout, on_output, max_line))
 
 
 async def _login(address, port, username, key, pinned) -> bool:

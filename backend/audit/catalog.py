@@ -186,6 +186,11 @@ _register(
     "signed_off_on", "offsite_backup", "server_ids",
 )  # fmt: skip
 _register(
+    "client.site_settings_read",
+    "Contact and payment values read from a client's servers",
+    "server_ids",
+)
+_register(
     "client.golive_requested", "Go-live asked for: the demo data purge started (typed, step-up)", "purge_id",
     "server_ids", "reason_given",
 )  # fmt: skip

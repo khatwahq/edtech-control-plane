@@ -128,6 +128,8 @@ def test_catalog_is_exactly_what_is_built():
         "clients.business_metrics",
         "clients.suspend",
         "clients.go_live",
+        "clients.contact_edit",
+        "clients.payment_edit",
         "env_backups.view",
         "env_backups.upload",
         "env_backups.download",

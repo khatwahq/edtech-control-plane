@@ -1,6 +1,15 @@
 from django.urls import path
 
-from . import client_last_deploy, endpoints_views, golive_views, panel_checks_views, prepare_views, server_page, views
+from . import (
+    client_last_deploy,
+    endpoints_views,
+    golive_views,
+    panel_checks_views,
+    prepare_views,
+    server_page,
+    site_settings_views,
+    views,
+)
 
 # The API the deploy screen (PR 3g) needs. No route returns deploy.sh's output or a raw line.
 urlpatterns = [
@@ -15,6 +24,13 @@ urlpatterns = [
     path("clients/<uuid:pk>/go-live/", golive_views.GoLiveView.as_view(), name="client-go-live"),
     path("clients/<uuid:pk>/go-live/check/", golive_views.GoLiveCheckView.as_view(), name="client-go-live-check"),
     path("clients/<uuid:pk>/go-live/record/", golive_views.GoLiveRecordView.as_view(), name="client-go-live-record"),
+    # a site's contact and payment values, read from its servers: payment only for clients.payment_edit
+    path("clients/<uuid:pk>/site-settings/", site_settings_views.SiteSettingsView.as_view(), name="site-settings"),
+    path(
+        "clients/<uuid:pk>/site-settings/refresh/",
+        site_settings_views.SiteSettingsRefreshView.as_view(),
+        name="site-settings-refresh",
+    ),
     path("deployments/<uuid:pk>/", views.DeploymentDetailView.as_view(), name="deployment"),
     path("deployments/<uuid:pk>/confirm/", views.ConfirmView.as_view(), name="deployment-confirm"),
     path("deployments/<uuid:pk>/approve/", views.ApproveView.as_view(), name="deployment-approve"),
