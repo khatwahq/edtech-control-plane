@@ -161,6 +161,15 @@ def last(data) -> tuple:
     return change["action"], change["state"], change["reason"]
 
 
+def test_the_last_change_is_the_one_that_was_asked_for(boss, box, go):
+    sara = listed("sara", SARA)
+    job = go(url(box.server, "add"), {"key_id": str(sara.pk)}, work=False)["job"]
+    first = page(boss, box.server)["last_change"]["id"]
+    assert first == job["id"] == str(ServerLoginJob.objects.get().pk)
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
+    assert page(boss, box.server)["last_change"]["id"] != first
+
+
 def test_reading_shows_the_people_and_what_else_stands_there(boss, box, go, queue):
     listed("sara", SARA), listed("omar", OMAR)
     box.rows.append(row(SARA))
