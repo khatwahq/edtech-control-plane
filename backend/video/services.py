@@ -43,6 +43,7 @@ from fleet.models import Client
 from rbac import services as rbac
 
 from . import library_jobs as library_jobs  # the ssh-worker's way in, remote.video_jobs
+from . import library_setup as library_setup  # and remote.video_setup_jobs
 from . import usage
 from .exceptions import Conflict, Forbidden, Invalid, NotFound, StaleVersion, VersionRequired
 from .models import (
@@ -266,6 +267,13 @@ def library_is_a_clients(library_id) -> bool:
     """Whether any client has this library now: for the host command that only ever touches the test library."""
     # guard: unscoped-ok: a yes or no about one library, for a person on the panel's own server
     return VideoLibrary.objects.filter(library_uuid=library_id, unlinked_at__isnull=True).exists()
+
+
+def another_library(library_id):
+    """A library linked to any other client now, or None: to prove that a key does not reach it."""
+    # guard: unscoped-ok: one library's id, for the ssh-worker's test of a key; no client is told
+    others = VideoLibrary.objects.filter(unlinked_at__isnull=True).exclude(library_uuid=library_id)
+    return others.values_list("library_uuid", flat=True).first()
 
 
 def _confirm(actor, request, purpose: str) -> None:

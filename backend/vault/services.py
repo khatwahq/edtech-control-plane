@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass
 
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
@@ -190,3 +191,48 @@ def decrypt_ssh(value: EncryptedValue, *, table: str, row_id: str, field: str) -
         )
     except Exception as exc:  # InvalidTag and friends: never say more
         raise DecryptionError("value does not decrypt") from exc
+
+
+# --- sealed to the ssh-worker: a secret that web receives and must not be able to read again -------------------------
+#
+# The private half is derived from SSH_KEK, so only the ssh-worker has it and there is no new secret to keep. Web seals
+# to the public half, which the ssh-worker wrote down: a fresh X25519 key for each value, HKDF over the shared secret
+# and both public halves, then AES-GCM. ``context`` names what the value is for: sealed for one thing, it does not open
+# for another.
+
+_SEAL_INFO = b"cp/sealed-to-ssh-worker/v1"
+_POINT = 32
+
+
+def _worker_half() -> X25519PrivateKey:
+    derived = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=_SEAL_INFO).derive(_ssh_kek())
+    return X25519PrivateKey.from_private_bytes(derived)
+
+
+def sealing_public() -> str:
+    """What web seals to. Only the ssh-worker can say it (``SshKekMissing`` elsewhere)."""
+    return base64.b64encode(_worker_half().public_key().public_bytes_raw()).decode()
+
+
+def _seal_cipher(shared: bytes, once: bytes, public: bytes) -> AESGCM:
+    info = _SEAL_INFO + b"|" + once + public
+    return AESGCM(HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(shared))
+
+
+def seal_to(public: str, plaintext: bytes, *, context: str) -> str:
+    once, raw = X25519PrivateKey.generate(), base64.b64decode(public, validate=True)
+    half, nonce = once.public_key().public_bytes_raw(), os.urandom(_NONCE_BYTES)
+    cipher = _seal_cipher(once.exchange(X25519PublicKey.from_public_bytes(raw)), half, raw)
+    return base64.b64encode(half + nonce + cipher.encrypt(nonce, plaintext, context.encode())).decode()
+
+
+def open_sealed(sealed: str, *, context: str) -> bytes:
+    worker = _worker_half()
+    try:
+        raw = base64.b64decode(sealed, validate=True)
+        half, nonce, ciphertext = raw[:_POINT], raw[_POINT : _POINT + _NONCE_BYTES], raw[_POINT + _NONCE_BYTES :]
+        shared = worker.exchange(X25519PublicKey.from_public_bytes(half))
+        cipher = _seal_cipher(shared, half, worker.public_key().public_bytes_raw())
+        return cipher.decrypt(nonce, ciphertext, context.encode())
+    except Exception as exc:  # InvalidTag and friends: never say more
+        raise DecryptionError("value does not open") from exc

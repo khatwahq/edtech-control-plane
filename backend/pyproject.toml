@@ -240,11 +240,12 @@ forbidden_modules = ["aireviewer.client"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "video only keeps libraries, rates, plans and readings: no server, signer, suspension or ledger, and no network but video.usage_client (the hourly read)"
+name = "video only keeps libraries, rates, plans and readings: no server, signer, suspension or ledger, no network but video.usage_client (the hourly read), and of the vault only the sealing of a pasted key (video.library_setup)"
 type = "forbidden"
 source_modules = ["video"]
 forbidden_modules = ["remote", "deployments", "monitoring", "features", "finance", "expenses", "vault", "socket", "ssl", "http", "urllib", "smtplib", "requests", "httpx", "asyncssh", "paramiko"]
-ignore_imports = ["video.usage_client -> http", "video.usage_client -> ssl"]
+# and video.library_setup: a key that an Owner pastes is sealed to the ssh-worker by vault, which web cannot undo
+ignore_imports = ["video.usage_client -> http", "video.usage_client -> ssl", "video.library_setup -> vault.services"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
@@ -254,7 +255,7 @@ source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet
 forbidden_modules = ["video.usage_client", "video.usage_reader"]
 
 [[tool.importlinter.contracts]]
-name = "only the ssh-worker's remote.video_jobs, and the probe a person runs in it, reach the hosted-video service (remote.vstream), whose account credential can delete every client's library: nothing a request runs imports it"
+name = "only the ssh-worker's remote.video_jobs and remote.video_setup_jobs, and the probe a person runs in it, reach the hosted-video service (remote.vstream), whose account credential can delete every client's library: nothing a request runs imports it"
 type = "forbidden"
 source_modules = ["config", "core", "accounts", "rbac", "audit", "vault", "fleet", "releases", "notifications", "monitoring", "remote.actions", "remote.deploy_jobs", "remote.endpoint_jobs", "remote.feature_jobs", "remote.keys", "remote.live_steps", "remote.management", "remote.prepare_jobs", "remote.purge_jobs", "remote.registry", "remote.services", "remote.tasks", "remote.transport", "remote.zot", "features", "deployments", "crm", "finance", "expenses", "onboarding", "cloudflare", "aireviewer", "envbackup", "selfupdate", "exports", "clientlist", "catalogs", "learning", "video"]
 forbidden_modules = ["remote.vstream"]

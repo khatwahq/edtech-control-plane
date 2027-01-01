@@ -34,6 +34,8 @@ the result is checked again against the form the server accepts, so a bug in one
   126. The stage of a prepare is ``--stage uat|live`` of :func:`prepare_command`.
 - ``set-stage check`` (contract v1.2): the literal, read only, with the same stdin line. It ships in the script that has
   ``live``, so a server that answers it can finish a go-live; an older dispatcher answers 126.
+- ``video-install show`` and ``set``: the literals. ``set`` takes the values of the client's video library, four secrets
+  among them, as one line on stdin (platform VSTREAM_VIDEO.md). An older dispatcher answers 126.
 """
 
 from __future__ import annotations
@@ -42,6 +44,8 @@ import hashlib
 import ipaddress
 import json
 import re
+import uuid
+from dataclasses import dataclass
 
 from django.db import models
 
@@ -93,6 +97,14 @@ CLIENT_CONFIG_LINE_MAX = 64 * 1024
 SERVER_ENV_SEAL = "server-env seal"  # one literal, nothing after it
 SERVER_ENV_SEAL_MAX = 512  # bytes: the platform's limit for its request line
 
+VIDEO_INSTALL_SHOW = "video-install show"
+VIDEO_INSTALL_SET = "video-install set"
+VIDEO_INSTALL_FORM = re.compile(r"video-install (show|set)")  # the second check: exactly a literal, nothing after it
+VIDEO_INSTALL_SHOW_MAX = 256  # bytes: the platform's limit for the request line of ``show``
+VIDEO_INSTALL_SET_MAX = 4096  # and of ``set``
+VIDEO_SECRET = re.compile(r"[A-Za-z0-9._~+/=:@%,-]{16,512}")  # the platform's characters and lengths
+VIDEO_HOSTS = re.compile(r"[a-z0-9.-]{1,253}(,[a-z0-9.-]{1,253}){0,3}")
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -123,6 +135,8 @@ class RemoteAction(models.TextChoices):
     CLIENT_CONFIG_SHOW = "client_config_show"  # the site's contact and payment values, read only
     CLIENT_CONFIG_CHANGE = "client_config_change"  # the same values changed; the site's backend restarts
     SERVER_ENV_SEAL = "server_env_seal"  # the server's env files, sealed to the recovery key: ciphertext comes back
+    VIDEO_INSTALL_SHOW = "video_install_show"  # which video values the site has, as fingerprints; read only
+    VIDEO_INSTALL_CHANGE = "video_install_change"  # the library's values on stdin; the site's backend restarts
 
 
 class BootstrapMode(models.TextChoices):
@@ -688,3 +702,60 @@ def server_env_seal_stdin(request_id: str, client_slug: str, recipient_public_ke
     if len(line) > SERVER_ENV_SEAL_MAX:
         raise InvalidArgument("seal request")
     return line
+
+
+@dataclass(frozen=True, repr=False)
+class VideoValues:
+    """What a client's server needs of its video library. Four of them are secrets: they go to stdin, nowhere else."""
+
+    library: uuid.UUID
+    site: str
+    staff: str
+    api_key: str
+    webhook_secret: str
+    signing_key_id: str | None = None
+    signing_secret: str | None = None
+
+    def __repr__(self) -> str:  # never a secret, even in a traceback's locals
+        return f"VideoValues({self.library})"
+
+
+def video_install_command(*, change: bool = False) -> str:
+    command = VIDEO_INSTALL_SET if change else VIDEO_INSTALL_SHOW
+    if not VIDEO_INSTALL_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def _video_line(request_id: str, client_slug: str, limit: int, **values) -> bytes:
+    head = {"schema": "edtech-video-install/1", "request_id": request_id, "client": check_slug(client_slug)}
+    line = (json.dumps({**head, **values}, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > limit:
+        raise InvalidArgument("video request")
+    return line
+
+
+def video_install_show_stdin(request_id: str, client_slug: str) -> bytes:
+    """The one stdin line of ``video-install show``: the request and the client the panel believes the server is."""
+    return _video_line(request_id, client_slug, VIDEO_INSTALL_SHOW_MAX)
+
+
+def video_install_change_stdin(request_id: str, client_slug: str, values: VideoValues) -> bytes:
+    """The one stdin line of ``video-install set``. Never another library than the one the server has: that is for a
+    person on the server. An error names the field, never what was in it."""
+    for name in ("api_key", "webhook_secret", "signing_key_id", "signing_secret"):
+        value = getattr(values, name)
+        if value is None and name.startswith("signing"):
+            continue
+        if not isinstance(value, str) or not VIDEO_SECRET.fullmatch(value):
+            raise InvalidArgument(f"video {name}")
+    # guard: not-a-secret: whether both halves of the pair are there, not what they are
+    if (values.signing_key_id is None) != (values.signing_secret is None):
+        raise InvalidArgument("video signing pair")
+    if not (VIDEO_HOSTS.fullmatch(values.site) and VIDEO_HOSTS.fullmatch(values.staff)):
+        raise InvalidArgument("video hosts")
+    return _video_line(
+        request_id, client_slug, VIDEO_INSTALL_SET_MAX, library=str(values.library), replace_library=False,
+        site=values.site, staff=values.staff, api_key=values.api_key, webhook_secret=values.webhook_secret,
+        signing_key_id=values.signing_key_id, signing_secret=values.signing_secret,
+    )  # fmt: skip

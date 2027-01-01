@@ -475,6 +475,7 @@ CELERY_TASK_ROUTES = {
     "remote.purge_jobs.*": {"queue": SSH_QUEUE},  # go-live: the demo purge
     "remote.env_copy_jobs.*": {"queue": SSH_QUEUE},  # a server's sealed env files, fetched
     "remote.site_settings_jobs.*": {"queue": SSH_QUEUE},  # a site's contact and payment values, read
+    "remote.video_setup_jobs.*": {"queue": SSH_QUEUE},  # the same, and the library's values on the client's servers
     "remote.video_jobs.*": {"queue": SSH_QUEUE},  # a client's library at the video service: the credential is there
     "features.sign": {"queue": SIGN_QUEUE},
     "features.sign_due": {"queue": SIGN_QUEUE},
@@ -488,6 +489,7 @@ CELERY_INCLUDE = [
     "remote.prepare_jobs",
     "remote.endpoint_jobs",
     "remote.video_jobs",
+    "remote.video_setup_jobs",
     "remote.purge_jobs",
     "remote.env_copy_jobs",
     "remote.site_settings_jobs",

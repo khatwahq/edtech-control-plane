@@ -27,6 +27,21 @@ urlpatterns = [
         views.LibraryRequestView.as_view(action="connect"),
         name="video-library-connect",
     ),
+    path(
+        "video/clients/<uuid:pk>/library/setup/",
+        views.LibrarySetupView.as_view(action="setup"),
+        name="video-library-setup",
+    ),
+    path(
+        "video/clients/<uuid:pk>/library/rotate/",
+        views.LibrarySetupView.as_view(action="rotate"),
+        name="video-library-rotate",
+    ),
+    path(
+        "video/clients/<uuid:pk>/library/old-key-deleted/",
+        views.OldKeyDeletedView.as_view(),
+        name="video-library-old-key-deleted",
+    ),
     path("video/clients/<uuid:pk>/plan/", views.ClientPlanView.as_view(), name="video-client-plan"),
     path(
         "video/clients/<uuid:pk>/months/<str:month>/extra/",

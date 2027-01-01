@@ -125,6 +125,9 @@ A deployment is not a `Job` row: its own state machine is the record (DATA_MODEL
   dry-run), marks a run with no result after 30 minutes `unknown`, verifies finished runs against the agent's
   reported version (10 minutes), and settles `unknown` ones only from 3 agreeing reports (else `needs_human` after
   15 minutes, critical).
+- `remote.video_setup_jobs.run(job_id)`, on the `ssh` queue: the jobs that set a client's video library up, servers
+  included (SECURITY_AND_PERMISSIONS.md §6.2zn, "Setup"). `remote.video_setup_jobs.write_lock()` writes the public half
+  that web seals a pasted key to: asked for by `library_tick` when it is missing or a day old.
 - `remote.video_jobs.run(job_id)`, on the `ssh` queue: `video.library_jobs.claim` checks everything again, `remote.vstream`
   calls the service, `video.library_jobs.record` keeps the result. `video.tasks.library_tick` (beat, every minute, the
   default worker) ends a job past its deadline (`unknown` when a create or a change was running) and records every ended

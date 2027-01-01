@@ -1156,7 +1156,9 @@ _register("aireviewer.provider_tested", "AI provider connection tested", "provid
 # --- video billing (video): ids, versions and the kind of plan, never a price, a markup or a limit --------------------
 _register("video.library_linked", "Video library linked to a client", "library_ref", "version")
 _register("video.library_unlinked", "Video library unlinked from a client", "library_ref", "version")
-_register("video.library_job_requested", "Video library asked for at the video service", "job_id", "action")
+# pasted: whether an Owner pasted the library's key with it, never any part of the key
+_register("video.library_job_requested", "Video library asked for at the video service", "job_id", "action", "pasted")
+_register("video.old_key_deleted", "Older key of a video library reported deleted", "library_ref", "fingerprint")
 _register(
     "video.library_job_finished",
     "Video library request answered (an unsure result opens an alert)",

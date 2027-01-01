@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from django.conf import settings
@@ -183,19 +183,21 @@ def connected_at(client_id, library_uuid):
     """When this library's webhook was last pointed at the client's server; None: never."""
     if library_uuid is None:
         return None
-    done = {"client_id": client_id, "library_uuid": library_uuid, "action": A.CONNECT, "state": S.DONE}
     # guard: unscoped-ok: one fact about a library whose client the caller has read or locked
-    return VideoLibraryJob.objects.filter(**done).aggregate(newest=Max("finished_at"))["newest"]
+    done = VideoLibraryJob.objects.filter(client_id=client_id, library_uuid=library_uuid, state=S.DONE)
+    return done.filter(Q(action=A.CONNECT) | Q(servers_ready=True)).aggregate(newest=Max("finished_at"))["newest"]
 
 
 def webhook_due(client_id, library_uuid) -> bool:
     """Whether a connect of this library got as far as reading its settings, even one whose change was then refused or
-    lost: a person has set up the client's server by then, so the webhook is one of the settings that must be right."""
+    lost: a person has set up the client's server by then, so the webhook is one of the settings that must be right. Or
+    whether a setup put the values on the servers itself."""
     if library_uuid is None:
         return False
     # guard: unscoped-ok: one fact about a library whose client the caller has locked
-    asked = VideoLibraryJob.objects.filter(client_id=client_id, library_uuid=library_uuid, action=A.CONNECT)
-    return asked.filter(Q(state__in=(S.DONE, S.UNKNOWN)) | ~Q(settings_before=[]) | ~Q(settings_found=[])).exists()
+    asked = VideoLibraryJob.objects.filter(client_id=client_id, library_uuid=library_uuid)
+    read = Q(state__in=(S.DONE, S.UNKNOWN)) | ~Q(settings_before=[]) | ~Q(settings_found=[])
+    return asked.filter(Q(action=A.CONNECT) & read | Q(servers_ready=True)).exists()
 
 
 def _comparable(value):
@@ -296,6 +298,8 @@ class Claim:
     colour: str
     library_uuid: uuid.UUID | None
     connected: bool = False
+    client_id: uuid.UUID | None = None
+    sealed_key: str = field(default="", repr=False)  # setup, rotate: what a person pasted; the job has it no more
 
 
 @dataclass(frozen=True)
@@ -329,6 +333,7 @@ def _locked(job_id) -> tuple[Client, VideoLibraryJob] | None:
 def _end(row: VideoLibraryJob, state: str, code: str = "") -> None:
     row.state, row.failure_code = state, code
     row.finished_at, row.deadline = timezone.now(), None
+    row.sealed_key, row.sealed_until = "", None
     row.save()
 
 
@@ -364,9 +369,14 @@ def claim(job_id) -> Claim | None:
         if refusal:
             _end(row, S.FAILED, refusal)
             return None
+        late = row.sealed_until is None or row.sealed_until <= timezone.now()
+        sealed_key = "" if late else row.sealed_key
+        row.sealed_key, row.sealed_until = "", None
         row.state, row.deadline = S.RUNNING, timezone.now() + RUN_LIMIT
         row.save()
-        return Claim(row.action, row.name, row.domains, row.colour, row.library_uuid, _connected(row))
+        return Claim(
+            row.action, row.name, row.domains, row.colour, row.library_uuid, _connected(row), client.pk, sealed_key
+        )
 
 
 def _connected(row: VideoLibraryJob) -> bool:
@@ -381,14 +391,17 @@ def _another_has(client: Client, library_uuid) -> bool:
 
 def _judge(row: VideoLibraryJob, result: Result, connected: bool) -> str:
     """The code of a change the service says it made, from its own answer."""
-    before, after = result.before or {}, result.after or {}
     if row.action == A.CHECK:
         return ""
+    code = judge(result.before or {}, result.after or {}, row, connected)
+    # guard: not-a-secret: a failure code
+    return NOT_SET_UP if code == "not_applied" and row.action == A.CREATE else code
+
+
+def judge(before: dict, after: dict, asked, connected: bool) -> str:
     if any(name in before and name in after and before[name] != after[name] for name in DRM):
         return "drm_changed"  # never asked for: what a change without a field does to it is undocumented
-    if _not_confirmed(compare(after, row, connected)):
-        return NOT_SET_UP if row.action == A.CREATE else "not_applied"
-    return ""
+    return "not_applied" if _not_confirmed(compare(after, asked, connected)) else ""
 
 
 def record(job_id, result: Result) -> None:
@@ -446,6 +459,9 @@ def _expire(client: Client, row: VideoLibraryJob) -> None:
     if row.state == S.QUEUED:
         _end(row, S.FAILED, "not_started")
     elif row.state == S.RUNNING:
+        from .library_setup import UNKNOWN, stop_steps
+
+        row.steps = stop_steps(row.steps, UNKNOWN, "worker_lost")
         _end(row, S.FAILED if row.action == A.CHECK else S.UNKNOWN, "worker_lost")
 
 
@@ -473,6 +489,10 @@ def _chain(client: Client, row: VideoLibraryJob) -> None:
         return
     row.chained_at = timezone.now()
     row.save(update_fields=["chained_at", "updated_at"])
+    if row.steps:
+        from . import library_setup
+
+        library_setup.chain(client, row)
     if row.state == S.UNKNOWN or row.failure_code in LEFT_BEHIND:
         alerts.open_alert(
             UNSURE_ALERT,
