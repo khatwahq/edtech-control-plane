@@ -11,7 +11,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { NewKeyFields } from "./KeyField";
 import type { ServerKeys } from "./serverKeysApi";
-import { CODE_AND_MAIL, CODE_MAIL_AND_ALERT, GIVES_SHELL, RSA_REFUSED, SESSION_STAYS, keyRefusal, whyNot } from "./serverKeysText";
+import { CODE_AND_MAIL, CODE_MAIL_AND_ALERT, GIVES_SHELL, RSA_REFUSED, SESSION_STAYS, keyRefusal, whyNotAdd, whyNotRemove } from "./serverKeysText";
 import type { KeyChange } from "./useKeyChange";
 import { useNewKey } from "./useNewKey";
 
@@ -36,7 +36,7 @@ export function AddServerKey({ label, data, change, problem, close }: WindowProp
   const fresh = useNewKey();
   const person = off.find((row) => row.id === picked && row.can_add);
   const isRsa = fresh.key.trim().startsWith("ssh-rsa ");
-  const blocked = whyNot(data, way === "list" ? person?.fingerprint : undefined);
+  const blocked = whyNotAdd(data, way === "list" ? person?.fingerprint : undefined);
   const reset = () => { setAsked(false); change.clear(); };
 
   async function submit(event: FormEvent) {
@@ -91,7 +91,7 @@ export interface Target { fingerprint: string; name: string | null; onList: bool
 export function RemoveServerKey({ target, label, data, change, problem, close }: WindowProps & { target: Target }) {
   const fill = useFilledBoardText();
   const there = data.people.some((person) => person.fingerprint === target.fingerprint && person.state !== "off") || data.other_keys.some((key) => key.fingerprint === target.fingerprint);
-  const blocked = whyNot(data, target.fingerprint) ?? (there ? null : "This key is not on the server any more.");
+  const blocked = whyNotRemove(data) ?? (there ? null : "This key is not on the server any more.");
   async function confirm() {
     if (blocked) return;
     if (await change.send({ action: "remove", fingerprint: target.fingerprint })) close();

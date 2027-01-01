@@ -11,17 +11,17 @@ export type Wanted =
   | { action: "add"; key: NewKey; name: string; fingerprint: string | null }
   | { action: "remove"; fingerprint: string };
 
-/** The last change and the people before the press. */
-interface Before { stamp: string; people: string[] }
+/** The last change, and how each person's key stood, before the press. */
+interface Before { stamp: string; states: Record<string, string> }
 const stampOf = (change: LastChange | null) => (change ? `${change.at} ${change.action} ${change.fingerprint}` : "");
 const isIt = (change: LastChange, wanted: Wanted) => change.action === wanted.action
   && (wanted.fingerprint !== null ? change.fingerprint === wanted.fingerprint : wanted.action === "add" && change.name === wanted.name);
 
 const AFTER = { add: ["adding", "on", "waiting", "unclear"], remove: ["removing", "off", "unclear"] };
-/** Whether the key itself stands as it does once the request was taken: the last change may be somebody else's, of another key. */
-function standsSo(now: ServerKeys, wanted: Wanted, known: string[]): boolean {
-  const row = now.people.find((person) => (wanted.fingerprint !== null ? person.fingerprint === wanted.fingerprint : wanted.action === "add" && person.name === wanted.name && !known.includes(person.id)));
-  if (row) return AFTER[wanted.action].includes(row.state);
+/** Whether the key itself has come to stand as the request makes it: the last change may be somebody else's, of another key. One that stood so before says nothing. */
+function standsSo(now: ServerKeys, wanted: Wanted, before: Before["states"]): boolean {
+  const row = now.people.find((person) => (wanted.fingerprint !== null ? person.fingerprint === wanted.fingerprint : wanted.action === "add" && person.name === wanted.name && !Object.hasOwn(before, person.id)));
+  if (row) return AFTER[wanted.action].includes(row.state) && before[row.id] !== row.state;
   return wanted.action === "remove" && now.state === "known" && !now.other_keys.some((key) => key.fingerprint === wanted.fingerprint);
 }
 
@@ -50,7 +50,7 @@ export function useKeyChange(serverId: string, data: ServerKeys | undefined) {
     const now = await dispatch(keysSince(serverId, Date.now()));
     const change = now?.last_change ?? null;
     const changed = stampOf(change) !== before.stamp;
-    const taken = now !== null && ((changed && change !== null && isIt(change, wanted)) || standsSo(now, wanted, before.people));
+    const taken = now !== null && ((changed && change !== null && isIt(change, wanted)) || standsSo(now, wanted, before.states));
     setLost(taken ? null : { wanted, before, read: !now ? "failed" : changed ? "other" : "not_taken" });
     return taken;
   }
@@ -58,7 +58,7 @@ export function useKeyChange(serverId: string, data: ServerKeys | undefined) {
     busy, refused, lost: lost?.read ?? null, notKnown,
     /** true: the panel has taken it. How it ends is on the card. */
     send: (wanted: Wanted) => (notKnown ? Promise.resolve(false) : once(async () => {
-      const before = { stamp: stampOf(data?.last_change ?? null), people: data?.people.map((person) => person.id) ?? [] };
+      const before = { stamp: stampOf(data?.last_change ?? null), states: Object.fromEntries(data?.people.map((person) => [person.id, person.state]) ?? []) };
       setRefused(null);
       setLost(null);
       const { error } = wanted.action === "add" ? await add({ serverId, key: wanted.key }) : await remove({ serverId, fingerprint: wanted.fingerprint });

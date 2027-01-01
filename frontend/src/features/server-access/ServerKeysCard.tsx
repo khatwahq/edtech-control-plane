@@ -16,7 +16,7 @@ import { isLost } from "./keyText";
 import { LostNote } from "./LostNote";
 import { AddServerKey, RemoveServerKey, type Target } from "./ServerKeyWindows";
 import { type LastChange, type OtherKey, type ServerKeys, type ServerPerson, useGetServerKeysQuery, useRefreshServerKeysMutation } from "./serverKeysApi";
-import { GIVES_SHELL, READ_LOST, REPLACED, SESSION_STAYS, isReading, isWorking, paceOf, reasonText, refusalText, whyNot } from "./serverKeysText";
+import { GIVES_SHELL, READ_LOST, REPLACED, SESSION_STAYS, isReading, isWorking, paceOf, reasonText, refusalText, whyNotAdd, whyNotRemove } from "./serverKeysText";
 import { useKeyChange } from "./useKeyChange";
 
 const SMALL = "text-[12px] leading-[1.6] text-t3";
@@ -46,7 +46,7 @@ function PersonRow({ person, remove }: { person: ServerPerson; remove: ReactNode
   const fill = useFilledBoardText();
   const { language } = useT();
   const [tone, text] = STATE[person.state];
-  const stands = person.state === "on" || person.state === "waiting" || person.state === "adding"; // a later removal takes the place of an adding that waits
+  const stands = ["on", "waiting", "adding", "unclear"].includes(person.state); // a later removal takes the place of what came before it
   const byHand = person.state === "on" && !person.can_remove;
   const stillThere = !person.on_list && person.state === "on";
   return (
@@ -98,7 +98,7 @@ function endOf(change: LastChange): readonly ["ok" | "bad" | "warn" | "info", st
   if (change.state === "failed" && change.reason === "replaced") return ["info", add ? "Adding the key of {name} was replaced." : "Taking off the key of {name} was replaced.", REPLACED];
   if (change.state === "failed") return ["bad", add ? "The key of {name} was not added." : "The key of {name} was not taken off.", reasonText(change.reason)];
   return ["warn", add ? "It is not known yet whether the key of {name} was added." : "It is not known yet whether the key of {name} was taken off.",
-    "The server's answer was lost. The panel reads the server again by itself, and that read decides. Until then this key cannot be changed here."];
+    "The server's answer was lost. The panel reads the server again by itself, and that read decides. Until then this key cannot be added again. You can still take it off."];
 }
 
 function Ended({ change, name }: { change: LastChange; name: string }) {
@@ -164,12 +164,12 @@ export function ServerKeysCard({ server }: { server: { id: string; label: string
   }
   const show = (next: "add" | Target) => { change.clear(); setOpen(next); };
   const close = () => setOpen(null);
-  const off = whyNot(data) !== null || change.busy || change.notKnown;
+  const sending = change.busy || change.notKnown;
   const problem = change.lost
     ? <LostNote read={change.lost} busy={change.busy} stuck="The card could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void change.lookAgain().then((taken) => { if (taken) close(); })} />
     : change.refused ? <FormError message={refusalText(change.refused, fill, language)} /> : null;
-  const removeButton = (target: Target) => (
-    <Button type="button" variant="danger" size="compact" className="flex-none" disabled={off || whyNot(data, target.fingerprint) !== null} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}
+  const removeButton = (target: Target) => whyNotRemove(data) === null && (
+    <Button type="button" variant="danger" size="compact" className="flex-none" disabled={sending} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}
       onClick={() => show(target)}>{fill("Remove · section")}</Button>
   );
   const window = { label: server.label, data, change, problem, close };
@@ -179,7 +179,7 @@ export function ServerKeysCard({ server }: { server: { id: string; label: string
         {data.read_at && <span className={`me-auto ${SMALL}`}>{fill("Read: {when}", { when: formatExactIn(data.read_at, language) })}</span>}
         <span className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="secondary" disabled={refreshing.isLoading || isReading(data) || change.busy || change.notKnown} onClick={() => void readAgain()}>{fill("Read again")}</Button>
-          <Button type="button" size="sm" disabled={off} onClick={() => show("add")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{fill("Add a key")}</Button>
+          <Button type="button" size="sm" disabled={sending || whyNotAdd(data) !== null} onClick={() => show("add")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{fill("Add a key")}</Button>
         </span>
       </div>
       <FormError message={readRefused ? (isLost(readRefused) ? fill(READ_LOST) : refusalText(readRefused, fill, language)) : query.isError ? fill("The card could not be read again. This is how it stood before.") : null} />

@@ -101,7 +101,7 @@ export const SERVER_ACCESS_AR: Record<string, string> = {
   "Taking the key off has started on: {servers}. Each server's page shows how it ends.": "شيل المفتاح بدأ على: {servers}. صفحة كل سيرفر بتبيّن خلص على إيه.",
   "Take off all servers": "شيل من كل السيرفرات", "Take the key of {name} off all servers?": "تشيل مفتاح {name} من كل السيرفرات؟", "The key comes off: {servers}.": "المفتاح هيتشال من: {servers}.",
   "No answer came back, and the list does not say whether the removal has started: the server's page does. You can send it again, a second time changes nothing.": "مجاش رد، والقايمة مش بتقول إذا كان الشيل بدأ ولا لأ: صفحة السيرفر بتقول. تقدر تبعته تاني، المرة التانية مش بتغيّر حاجة.",
-  "The server's answer was lost. The panel reads the server again by itself, and that read decides. Until then this key cannot be changed here.": "رد السيرفر ضاع. اللوحة بتقرا السيرفر تاني لوحدها، والقراية دي هي اللي بتحسم. لحد ساعتها المفتاح ده مش بيتغيّر من هنا.",
+  "The server's answer was lost. The panel reads the server again by itself, and that read decides. Until then this key cannot be added again. You can still take it off.": "رد السيرفر ضاع. اللوحة بتقرا السيرفر تاني لوحدها، والقراية دي هي اللي بتحسم. لحد ساعتها المفتاح ده مينفعش يتضاف تاني. بس تقدر تشيله.",
   "It is not known yet how the last change of this key ended. Read the server again first.": "لسه مش معروف آخر تغيير للمفتاح ده خلص على إيه. اقرا السيرفر تاني الأول.",
   "The server does not know a key by this fingerprint. Nothing was asked for.": "السيرفر ميعرفش مفتاح بالبصمة دي. مفيش حاجة اتطلبت.",
   "The key of {name} waits for a second Owner.": "مفتاح {name} مستني مالك تاني.",

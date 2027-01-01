@@ -59,7 +59,7 @@ export const RSA_REFUSED = "Servers do not accept an RSA key. Ask for a new one 
 const isWorkingChange = (change: LastChange | null) => change?.state === "queued" || change?.state === "running";
 export const isWorking = (data: ServerKeys) => data.job !== null || isWorkingChange(data.last_change) || data.people.some((person) => person.state === "adding" || person.state === "removing");
 export const isReading = (data: ServerKeys) => data.job?.action === "show";
-/** How the last change of a key ended is not known: this key is not sent again before a read has settled it. The others are free. */
+/** How the last change of a key ended is not known: this key is not added again before a read has settled it. */
 export const isUnclear = (data: ServerKeys, fingerprint: string) => (data.last_change?.state === "unclear" && data.last_change.fingerprint === fingerprint)
   || data.people.some((person) => person.state === "unclear" && person.fingerprint === fingerprint);
 const hasUnclear = (data: ServerKeys) => data.last_change?.state === "unclear" || data.people.some((person) => person.state === "unclear");
@@ -69,8 +69,13 @@ export const paceOf = (data: ServerKeys) => (isWorking(data) ? 3_000 : hasUnclea
 
 export const READ_FIRST = "Read the server first.";
 export const KEY_UNCLEAR = "It is not known yet how the last change of this key ended. Read the server again first.";
-/** Why this key cannot be changed now; null when it can. Changes wait for each other on the server, so a running one blocks nothing. */
-export const whyNot = (data: ServerKeys, fingerprint?: string) => (data.state !== "known" ? READ_FIRST : fingerprint && isUnclear(data, fingerprint) ? KEY_UNCLEAR : null);
+/** Why this key cannot be added now; null when it can. Changes wait for each other on the server, so a running one blocks nothing. */
+export const whyNotAdd = (data: ServerKeys, fingerprint?: string) => (data.state !== "known" ? READ_FIRST : fingerprint && isUnclear(data, fingerprint) ? KEY_UNCLEAR : null);
+/**
+ * Why nothing can be taken off now. Removing is always possible (owner's decision): also on a server that the last read
+ * did not reach, and for a key whose last change is unclear. A second removal changes nothing, and the later change counts.
+ */
+export const whyNotRemove = (data: ServerKeys) => (data.state === "never_read" ? READ_FIRST : data.state === "not_offered" ? REASONS.not_offered! : null);
 
 export const LOST = {
   reading: "No answer came back, so it is not known whether the change was asked for. The panel is being asked again.",
