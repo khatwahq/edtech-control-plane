@@ -67,6 +67,8 @@ describe("Alerts page", () => {
   });
 
   it("lists the active alerts with their severity and flags an undelivered message", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-20T10:00:00Z") }); // a row shows a year only when it is another one
+    onTestFinished(() => { vi.useRealTimers(); });
     const { fetch } = renderApp("/alerts", meWith("alerts.view"), serve());
     const down = await screen.findByRole("row", { name: /Server example-1 is down/ });
     expect(down).toHaveTextContent("Critical");
