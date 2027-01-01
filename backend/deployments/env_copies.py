@@ -80,7 +80,9 @@ _FROM_SERVER = {
 
 def _servers():
     # guard: unscoped-ok: a system sweep over the servers in service (no user, no listing)
-    rows = Server.objects.filter(archived_at__isnull=True, status__in=DELIVERY_STATUSES)
+    rows = Server.objects.filter(
+        archived_at__isnull=True, status__in=DELIVERY_STATUSES, client__isnull=False
+    )  # a copy is a client's: a server without one has nothing to ask for
     return rows.exclude(client__status=Client.Status.ARCHIVED).select_related("client")
 
 

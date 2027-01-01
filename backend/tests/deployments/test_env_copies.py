@@ -22,7 +22,7 @@ from fleet.models import Client, Server
 from notifications.models import Alert
 from remote import actions, env_copy_jobs, transport
 from tests.envbackup.conftest import public_key, sealed_file
-from tests.fleet.conftest import make_client
+from tests.fleet.conftest import make_client, make_server
 from tests.rbac.conftest import sign_in
 from tests.remote.conftest import add_key, ready_server
 
@@ -207,6 +207,13 @@ def test_who_is_never_asked(server, settings, sent):
     Server.objects.filter(pk=server.pk).update(status="live")  # guard: unscoped-ok: test
     Client.objects.filter(pk=server.client_id).update(status="archived")  # guard: unscoped-ok: test
     assert tick() == 0 and not sent
+
+
+def test_a_server_without_a_client_is_not_asked_and_stops_nothing(server, sent):
+    make_server(label="box-spare", status="ready", address="192.0.2.77", client=None)
+    assert tick() == 1 and [row.server_id for row in EnvCopyFetch.objects.all()] == [
+        server.pk
+    ]  # guard: unscoped-ok: test
 
 
 def test_a_server_that_moves_is_never_stored_for_the_wrong_client(server, fake, sent):
