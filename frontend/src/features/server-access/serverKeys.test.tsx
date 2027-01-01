@@ -104,7 +104,7 @@ describe("Who can log in to a server: the card", () => {
   });
 
   it("loading, then an empty server", async () => {
-    let answer = (_response: Response) => {};
+    let answer: (response: Response) => void = () => {};
     renderPart(<ServerKeysCard server={{ id: "s1", label: "sample-prod-1" }} />, KEEPER, (_request, url) => (url.pathname === "/api/servers/s1/access/" ? new Promise<Response>((resolve) => { answer = resolve; }) : undefined));
     expect(await screen.findByText("Loading")).toBeVisible();
     await waitFor(() => { answer(Response.json(keys({ people: [] }))); expect(screen.getByText("No one is on the list, and there is no other key on this server.")).toBeVisible(); });
