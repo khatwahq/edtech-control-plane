@@ -12,6 +12,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "backup.failed": { en: "Nightly backup failed", ar: "النسخة الاحتياطية اليومية فشلت" },
   "backup.stale": { en: "Nightly backup is late", ar: "النسخة الاحتياطية اليومية متأخرة" },
   "backup.offsite": { en: "Off-site backup is late", ar: "النسخة الاحتياطية الخارجية متأخرة" },
+  "env_backup.copy_missing": { en: "No sealed copy of a server's settings for three days", ar: "مفيش نسخة مختومة من إعدادات سيرفر من تلات أيام" },
   "env_backup.drill_overdue": { en: "Restore drill is overdue or failed", ar: "تجربة الاسترجاع متأخرة أو فشلت" },
   "server.host_key_mismatch": { en: "Server's SSH key does not match", ar: "مفتاح SSH بتاع السيرفر مش مطابق" },
   "server.prepare_failed": { en: "Preparing the server failed", ar: "تجهيز السيرفر فشل" },

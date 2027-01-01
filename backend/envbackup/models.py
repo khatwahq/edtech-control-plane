@@ -29,7 +29,8 @@ class SealedCopy(BaseModel):
     sha256 = models.CharField(max_length=64)
     size = models.PositiveIntegerField()
     recipient_tag = models.CharField(max_length=6)  # public: which recovery key it says it is sealed to
-    uploaded_by = models.ForeignKey("accounts.StaffUser", on_delete=models.PROTECT, related_name="+")
+    # None: the panel fetched it from the server itself (``deployments.env_copies``)
+    uploaded_by = models.ForeignKey("accounts.StaffUser", on_delete=models.PROTECT, related_name="+", null=True)
 
     objects = ScopedManager.from_queryset(SealedCopyQuerySet)()
 

@@ -769,6 +769,36 @@ class StageCheck(BaseModel):
         ordering = ["-created_at", "id"]
 
 
+class EnvCopyFetch(BaseModel):
+    """The panel's newest try to fetch one server's sealed env files (``deployments.env_copies``); the files themselves
+    are versions in the vault (``envbackup.SealedCopy``). ``request``: this try's own id, new each time, so that a late
+    answer of an earlier try is never taken for this one's."""
+
+    class State(models.TextChoices):
+        QUEUED = "queued"
+        RUNNING = "running"
+        OK = "ok"  # the vault has what the server has
+        FAILED = "failed"
+
+    ACTIVE = (State.QUEUED, State.RUNNING)
+
+    server = models.OneToOneField(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    request = models.UUIDField()
+    state = models.CharField(max_length=7, choices=State.choices)
+    reason = models.CharField(max_length=24, blank=True)  # of the last try that failed: ``env_copies.REASONS``
+    asked_at = models.DateTimeField()
+    deadline = models.DateTimeField(null=True)  # the tick ends a try still active after it
+    ok_at = models.DateTimeField(null=True)
+    failing_since = models.DateTimeField(null=True)  # the first failure since the last copy
+    alerted = models.BooleanField(default=False)  # the warning is open
+
+    objects = ScopedManager.from_queryset(DeployQuerySet)()
+
+    class Meta:
+        ordering = ["server_id"]
+
+
 class SiteSettings(BaseModel):
     """The contact and payment values the panel last read from one server's site (``deployments.site_settings``). Shown
     on the client's own public site, yet kept out of logs, audit entries and alerts. ``client``: whose site it was when

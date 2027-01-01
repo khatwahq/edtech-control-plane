@@ -58,6 +58,7 @@ from audit import services as audit
 from deployments.models import (
     DemoPurgeServer,
     EndpointsJob,
+    EnvCopyFetch,
     ServerPrepare,
     ServerPrepareFile,
     SiteSettingsJob,
@@ -94,6 +95,7 @@ __all__ = [
     "purge_demo_apply",
     "purge_demo_dry_run",
     "rotate_features",
+    "server_env_seal",
     "set_stage_check",
     "set_stage_live",
 ]
@@ -126,6 +128,7 @@ TIMEOUTS = {
     RemoteAction.CLIENT_CONFIG_SHOW: 90,  # the running app reads its own file: a container command
     # waits for the lock, restarts the backend and waits for it; when it is not healthy, the same once more to go back
     RemoteAction.CLIENT_CONFIG_CHANGE: 15 * 60,
+    RemoteAction.SERVER_ENV_SEAL: 3 * 60,
 }
 DEPLOY_STATES = (Server.Status.PROVISIONED, Server.Status.READY, Server.Status.MAINTENANCE)
 BOOTSTRAP_STATES = (Server.Status.PROVISIONED,)  # run and harden; close runs in any state while the key exists
@@ -1018,3 +1021,33 @@ def client_config_change(server_id: uuid.UUID, job_id: uuid.UUID) -> transport.O
     (``deployments.site_changes.prepare``), and the digest of the file they were made from. The site's backend restarts.
     Refused (``job_not_found``) for a job that was not prepared."""
     return _client_config(server_id, job_id, change=True)
+
+
+# --- a server's sealed env files (deployments.env_copies) --------------------------------------------------------
+
+
+def server_env_seal(server_id: uuid.UUID, row_id: uuid.UUID) -> transport.Outcome:
+    """``ssh edtech-ops@<server> server-env seal`` with ONE line on stdin (``actions.server_env_seal_stdin``): the
+    server's env files come back sealed to the recipient that root fixed there; the panel cannot open them. ``row_id``
+    names the panel's record of the fetch (checked to be this server's and under way); its request is the request id."""
+    action = RemoteAction.SERVER_ENV_SEAL
+    try:
+        _require_ssh_worker()
+        # guard: unscoped-ok: the ssh-worker re-reads the fetch it was asked to run (a system action)
+        row = EnvCopyFetch.objects.filter(pk=row_id, server_id=server_id, state=EnvCopyFetch.State.RUNNING).first()
+        if row is None:
+            raise RemoteRefused("job_not_found")
+        target = _target(server_id, action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        recipient = str(getattr(settings, "ENV_BACKUP_RECIPIENT", "") or "").strip()
+        try:
+            stdin = actions.server_env_seal_stdin(str(row.request), target.slug, recipient)
+        except actions.InvalidArgument as exc:
+            raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
+        result = _connect_and_run(
+            target, action=action, username=actions.EDTECH_OPS_USER, command=actions.SERVER_ENV_SEAL, stdin=stdin,
+        )  # fmt: skip
+    except RemoteRefused as exc:
+        _record_command(server_id, action, "", outcome=audit.REFUSED, refusal=exc.code)
+        raise
+    _record_command(server_id, action, "", result=result)
+    return result

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import uuid
 from datetime import timedelta
 
 import pytest
@@ -90,6 +91,7 @@ def test_every_ssh_worker_path_runs_without_data_kek_and_records_nothing_itself(
     # a change of a site's payment values, on a server whose scripts do not know the command
     fake.outcome = transport.Outcome(126, [], False, 5)
     site_settings_jobs.change(str(_site_change_queued(owner, server).pk))
+    _env_copy_fetched(fake, settings, server)
     fake.raises = transport.HostKeyRefused(OTHER_PIN)
     _refused(lambda: remote.dry_run(server.pk, release.pk), "host_key_mismatch")
 
@@ -123,6 +125,22 @@ def _endpoints_queued(owner, server, settings):
         server=server, client=server.client, action="set", requested_by=owner,
         registry_host=settings.PANEL_REGISTRY_HOST, hooks_base_url=settings.PANEL_HOOKS_BASE_URL,
     )  # fmt: skip
+
+
+def _env_copy_fetched(fake, settings, server):
+    from deployments.models import EnvCopyFetch
+    from remote import env_copy_jobs
+    from tests.deployments.test_env_copies import sealed_outcome
+    from tests.envbackup.conftest import public_key
+
+    settings.ENV_BACKUP_RECIPIENT = public_key()
+    row = EnvCopyFetch.objects.create(  # guard: unscoped-ok: test
+        server=server, client=server.client, request=uuid.uuid4(), state="queued", asked_at=timezone.now(),
+    )  # fmt: skip
+    fake.outcome = sealed_outcome(row)
+    env_copy_jobs.fetch(str(row.pk), str(row.request))
+    row.refresh_from_db()
+    assert row.state == "ok"
 
 
 def _site_change_queued(owner, server):

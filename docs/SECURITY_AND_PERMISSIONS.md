@@ -1924,6 +1924,14 @@ public hash of a public key, so anyone can write it); or what the plaintext is. 
 wrong key), not a malicious uploader. **Only a restore drill proves a copy is usable.** A file with a second recipient,
 a passphrase or a grease stanza (`rage` adds one) is refused: seal with `age`.
 
+**The panel's own fetch** (`deployments/env_copies.py`): once a day, and soon after a job that changes a server's env
+files ended, the ssh-worker runs the forced command `server-env seal` on each server in service. The server seals to the
+key that root fixed on it; the request can only make it refuse, never name another key. What comes back passes the same
+checks as an upload, and becomes a new version only when it differs from the newest one. Nobody uploads it
+(`uploaded_by` is null), and each new version is in the audit log (`server.env_copy_fetched`). A server that gave no
+copy for three days opens the warning `env_backup.copy_missing`; the old copies stay. Nothing is asked while
+`ENV_BACKUP_RECIPIENT` is not set.
+
 A copy is due for a drill `ENV_BACKUP_DRILL_DAYS` (90) after the last passed one, or after the first upload; a failed
 drill is overdue at once. A daily task opens a warning alert per client and server, closed by a passed drill. Drills are
 a person's statement: the panel cannot check them.

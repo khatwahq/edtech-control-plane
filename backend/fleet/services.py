@@ -1566,6 +1566,8 @@ def _record_ssh_event(row: SshEvent) -> None:
         audit.record("server.endpoints_finished", **common)
     elif row.action in (SshEvent.Action.SITE_SETTINGS_FINISHED,):
         audit.record("server.site_settings_finished", **common)
+    elif row.action in (SshEvent.Action.ENV_COPY_FETCHED,):
+        audit.record("server.env_copy_fetched", **common)
     else:  # a value the model does not allow: never dropped silently
         raise ValueError(f"unknown ssh event {row.action!r}")
 

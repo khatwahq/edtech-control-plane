@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import uuid
 from datetime import datetime, timedelta
 
 import pytest
 from django.utils import timezone
 
-from deployments.models import ServerPrepare, ServerPrepareStage
+from deployments.models import EnvCopyFetch, ServerPrepare, ServerPrepareStage
 from envbackup.models import SealedCopy
 from envbackup.services import configured_tag
 from releases.models import Release
@@ -102,3 +103,22 @@ def test_the_servers_are_for_who_may_see_servers(clock):  # noqa: F811
     assert shown["recovery_servers"] == [] and shown["recovery_key"]
     reader = sign_in(clock, "reader@example.test", {**ONBOARD, "servers.view": "all"})
     assert [row["label"] for row in step(reader, draft)["recovery_servers"]] == ["a"]
+
+
+def test_a_server_that_was_another_clients_says_nothing_of_that_time(clock):  # noqa: F811
+    boss = sign_in(clock, "boss@example.test", owner=True)
+    before, now = make_client(slug="one", name="one"), make_client(slug="two", name="two")
+    server = make_server(label="a", client=before, status="planned")
+    sealed(boss, server)
+    SealedCopy.objects.create(  # guard: unscoped-ok: test
+        client=before, server=server, number=1, armored="x", sha256="c" * 64, size=1, recipient_tag=configured_tag(),
+        uploaded_by=boss.user,
+    )  # fmt: skip
+    EnvCopyFetch.objects.create(  # guard: unscoped-ok: test
+        server=server, client=before, request=uuid.uuid4(), state="failed", reason="config",
+        asked_at=timezone.now(), failing_since=timezone.now(),
+    )  # fmt: skip
+    server.client = now
+    server.save()
+    (row,) = step(boss, start(boss, now))["recovery_servers"]
+    assert [row[name] for name in ("sealed_at", "sealed_with", "stored_at", "fetch_problem")] == [None] * 4
