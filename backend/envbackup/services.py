@@ -38,6 +38,11 @@ def configured_tag() -> str:
         return ""
 
 
+def recovery_key_invalid() -> bool:
+    """Something is set as the company recovery key, and it is not a public key that can be used."""
+    return bool((settings.ENV_BACKUP_RECIPIENT or "").strip()) and not configured_tag()
+
+
 def recovery_key() -> dict | None:
     """The company recovery key as the wizard names it: its public half's fingerprint, or None while it is not set."""
     try:

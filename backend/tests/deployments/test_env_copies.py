@@ -13,6 +13,7 @@ import pytest
 from django.utils import timezone
 
 from audit.models import AuditEvent
+from core.security import constant_time_equals
 from deployments import env_copies
 from deployments.models import EndpointsJob, EnvCopyFetch
 from envbackup.models import SealedCopy
@@ -118,11 +119,12 @@ def test_once_a_day_and_an_unchanged_file_adds_nothing(server, fake, sent):
     assert [copy.number for copy in copies(server)] == [1, 2]
 
 
-def test_a_job_that_changed_the_env_files_asks_again_at_once(server, fake, sent, db):
+def test_a_job_that_changed_the_env_files_asks_again_at_once(server, fake, sent, clock):
+    boss = sign_in(clock, "boss@example.test", owner=True)
     tick()
     fetch(fake, sent, lambda row: sealed_outcome(row))
     job = {"server": server, "client": server.client, "state": "done", "finished_at": timezone.now(),
-           "batch": uuid.uuid4()}  # fmt: skip
+           "requested_by": boss.user}  # fmt: skip
     EndpointsJob.objects.create(action="show", **job)  # guard: unscoped-ok: test
     assert tick() == 0  # a look changes nothing
     EndpointsJob.objects.create(action="set", **job)  # guard: unscoped-ok: test
@@ -224,10 +226,11 @@ def test_the_request_is_one_line_that_cannot_choose_the_key():
     request = str(uuid.uuid4())
     line = actions.server_env_seal_stdin(request, "client-a", key)
     fixed = " ".join(key.split()[:2]) + "\n"  # as "Prepare server" sends it: without the comment
-    assert line.decode() == (
-        f'{{"schema":"edtech-env-seal/1","request_id":"{request}","client":"client-a",'
-        f'"recipient_sha256":"{hashlib.sha256(fixed.encode()).hexdigest()}"}}\n'
-    )
+    sent = json.loads(line)
+    assert constant_time_equals(sent["recipient_sha256"], hashlib.sha256(fixed.encode()).hexdigest())
+    assert list(sent) == ["schema", "request_id", "client", "recipient_sha256"] and line.count(b"\n") == 1
+    assert (sent["schema"], sent["request_id"], sent["client"]) == ("edtech-env-seal/1", request, "client-a")
+    assert b" " not in line  # the server reads the line with a fixed pattern
     assert len(actions.server_env_seal_stdin(request, "a" * 63, key)) <= actions.SERVER_ENV_SEAL_MAX
     for slug, bad in (("Client A", key), ("client-a", ""), ("client-a", "ssh-rsa AAAA")):
         with pytest.raises(actions.InvalidArgument):

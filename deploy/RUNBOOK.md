@@ -569,6 +569,8 @@ ciphertext only. **Never put the private key on this server or in the panel.**
 **It is not a safe copy until the database leaves this server.** The files live in the panel's database: without the
 off-site copy above (or the weekly copy by hand), losing this server loses them all. Keep another copy elsewhere until
 then. Losing the recovery private key makes every copy useless: more than one person must be able to reach it.
+**A new recovery key does not open the old copies.** Keep the earlier private key for as long as one copy, in the panel or
+on a server, is locked with it.
 
 1. In `deploy/.env` set `ENV_BACKUP_RECIPIENT="ssh-ed25519 AAAA..."` (the PUBLIC key, quoted), then
    `docker compose -f deploy/compose.prod.yml up -d`.

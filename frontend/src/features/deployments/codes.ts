@@ -320,6 +320,8 @@ export const QUIET_REFUSALS = new Set([
   "above_pin", "server_not_of_client", "server_archived", "server_state", "host_key_not_pinned", "host_hold",
   "no_ssh_key", "version_unknown", "same_version", "downgrade", "server_down", "backup_stale",
   "features_file_not_confirmed", "server_busy", "owner_required", "first_gated_not_needed", "not_fresh", "first_gated_file_not_shippable",
+  // a live client (rule 11): the worker checks the approval and the signed release again, and refuses without an alert
+  "approver_required", "approver_not_eligible", "server_release_unverified", "release_not_signed", "reconcile_needs_live_deploy",
 ]);
 
 /** Before the run starts: the only states Cancel works in. */

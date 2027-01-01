@@ -1,5 +1,5 @@
 import { CheckCircle2, ChevronRight, CircleDashed, Clock, Info, MinusCircle, TriangleAlert, XCircle } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
@@ -18,9 +18,9 @@ import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { formatExact } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
-import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, STATE_INFO, WARNING_TEXT, describeCode } from "./codes";
-import { LiveGateNote } from "./DeployDialog";
+import { CANCELLABLE_STATES, FINAL_STATES, RECONCILABLE_STATES, REFUSAL_TEXT, STATE_INFO, WARNING_TEXT, describeCode } from "./codes";
 import {
   type Deployment,
   useCancelDeploymentMutation,
@@ -29,7 +29,8 @@ import {
   useReconcileDeploymentMutation,
   useRunDeploymentMutation,
 } from "./deploymentsApi";
-import { POLL_MS, UNCLEAR_POLL_MS, deployErrorText, permissionFor, raisedAlert, timeLeft, useNow } from "./logic";
+import { ApproverSessionNote, AskAgain, LiveConfirmForm, LiveSiteNote, SecondPerson } from "./LiveApproval";
+import { ENDED_ASK_AGAIN, POLL_MS, UNCLEAR_POLL_MS, asksAgain, awaitsApproval, deployErrorText, liveErrorText, permissionFor, raisedAlert, timeLeft, useNow } from "./logic";
 import { DeploymentStateBadge, StepList } from "./parts";
 
 /** The waiting states in which the requester's session must stay live until the ssh-worker claims the run (#60). */
@@ -137,7 +138,7 @@ function DryRunResult({ code }: { code: string }) {
 }
 
 function Card({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
-  const id = `deploy-${title.toLowerCase().replaceAll(/[^a-z]+/g, "-")}`;
+  const id = useId();
   return (
     <section aria-labelledby={id} className={cn("space-y-3 rounded-xl border border-border bg-white px-5 py-4 shadow-sm", className)}>
       <h2 id={id} className="text-base font-semibold text-gray-900">{title}</h2>
@@ -200,11 +201,18 @@ function ConfirmForm({ row, now }: { row: Deployment; now: Date }) {
 function RunButton({ row, now }: { row: Deployment; now: Date }) {
   const [run, running] = useRunDeploymentMutation();
   const [error, setError] = useState<unknown>(null);
+  const tx = useFilledBoardText();
+  const live = row.stage === "live";
+  const step = row.approval_rule === "single_holder" ? "run_alone" : "run";
+  const again = live && asksAgain((error as { code?: string } | null)?.code);
   const expired = !timeLeft(row.confirm_until, now);
   return (
     <div className="grid max-w-lg gap-3">
+      {row.approved_by && <p className="text-sm text-t1">{tx("Approved by {name}.", { name: row.approved_by })}</p>}
       <Countdown until={row.confirm_until} now={now} />
-      <FormError message={error ? deployErrorText(error) : null} />
+      {again
+        ? <AskAgain row={row} text={liveErrorText(error, step)} />
+        : <FormError message={!error ? null : live ? tx(liveErrorText(error, step)) : deployErrorText(error)} />}
       <div>
         <Button type="button" disabled={expired || running.isLoading} onClick={async () => {
           setError(null);
@@ -287,6 +295,7 @@ function Outcome({ row }: { row: Deployment }) {
         )}
       </div>
       {state && <p className="text-sm text-gray-700">{state.text}</p>}
+      {row.stage === "live" && asksAgain(row.refusal) && <AskAgain row={row} text={ENDED_ASK_AGAIN} />}
       {(row.refusal || row.result) && <p className="text-sm text-gray-900">{describeCode(row.refusal || row.result)}</p>}
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Fact label="Exit code">{row.exit_status ?? "—"}</Fact>
@@ -304,7 +313,10 @@ function Body({ row }: { row: Deployment }) {
   const me = useMe();
   const isRequester = Boolean(me && me.email === row.requested_by);
   const mayAct = hasPermission(me, permissionFor(row.stage));
+  const tx = useFilledBoardText();
   const live = row.stage === "live";
+  // a reconcile of a live client needs no new approval (backend approval.needs_approval)
+  const ruled = live && row.kind !== "reconcile";
   const waiting = row.state === "awaiting_confirmation" || row.state === "approved";
   const now = useNow(waiting);
   const dryRunSteps = (row.steps ?? []).filter((step) => step.phase === "dry_run");
@@ -338,7 +350,7 @@ function Body({ row }: { row: Deployment }) {
         )}
       </header>
 
-      {live && <LiveGateNote />}
+      {live && SESSION_MATTERS.has(row.state) && <LiveSiteNote>{tx("The run changes what {client}'s users see.", { client: row.client_name })}</LiveSiteNote>}
       {SESSION_MATTERS.has(row.state) && (
         <div role="note" className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-foreground">
           <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" />
@@ -349,6 +361,8 @@ function Body({ row }: { row: Deployment }) {
           </p>
         </div>
       )}
+
+      {SESSION_MATTERS.has(row.state) && row.approval_rule === "second_person" && <ApproverSessionNote />}
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card title="Pre-checks"><Checklist row={row} /></Card>
@@ -364,14 +378,17 @@ function Body({ row }: { row: Deployment }) {
         </Card>
       </div>
 
-      {row.state === "awaiting_confirmation" && !live && (
+      {row.state === "awaiting_confirmation" && (
         <Card title="Confirm">
-          {isRequester ? <ConfirmForm row={row} now={now} /> : (
+          {live && row.server_verified === false ? <FormError message={tx(REFUSAL_TEXT.server_release_unverified!)} /> : isRequester ? (ruled ? <LiveConfirmForm row={row} now={now} countdown={<Countdown until={row.confirm_until} now={now} />} /> : <ConfirmForm row={row} now={now} />) : (
             <p className="text-sm text-gray-700">Only the requester ({row.requested_by}) can confirm this deployment.</p>
           )}
         </Card>
       )}
-      {row.state === "approved" && !live && (
+      {awaitsApproval(row) && (
+        <Card title={tx("Second person")}><SecondPerson row={row} now={now} isRequester={isRequester} countdown={<Countdown until={row.confirm_until} now={now} />} /></Card>
+      )}
+      {row.state === "approved" && !awaitsApproval(row) && (
         <Card title="Run">
           {isRequester ? <RunButton row={row} now={now} /> : (
             <p className="text-sm text-gray-700">Confirmed. Only the requester ({row.requested_by}) can start the run.</p>

@@ -55,8 +55,10 @@ def test_the_key_is_the_companys_and_is_shown_as_ssh_keygen_shows_it(clock, sett
         assert step(actor, draft) == {"recovery_key": {"fingerprint": shown}, "recovery_servers": []}
         rows = actor.get(f"{detail_url(draft)}checks/").json()["results"]
         assert [row["status"] for row in rows if "recovery_key" in row.values()] == ["ok"]
-    settings.ENV_BACKUP_RECIPIENT = "not a key"
-    assert step(actor, draft) == {"recovery_key": None, "recovery_servers": []}
+    for value, invalid in (("not a key", True), ("", False), (" ", False)):  # a wrong key is not "not set yet"
+        settings.ENV_BACKUP_RECIPIENT = value
+        assert step(actor, draft) == {"recovery_key": None, "recovery_servers": []}
+        assert actor.get(detail_url(draft)).json()["recovery_key_invalid"] is invalid
 
 
 def test_each_server_says_when_it_was_sealed_and_stored(clock, settings):  # noqa: F811
@@ -78,11 +80,16 @@ def test_each_server_says_when_it_was_sealed_and_stored(clock, settings):  # noq
     )  # fmt: skip
     rows = {row["label"]: (row["sealed_at"], row["stored_at"]) for row in step(boss, draft)["recovery_servers"]}
     assert set(rows) == {"a", "b", "c", "d"} and rows["b"] == rows["c"] == rows["d"] == (None, None)
+    said = {row["label"]: (row["status"], row["sealed_with"]) for row in step(boss, draft)["recovery_servers"]}
+    held = {"a": "current", "b": None, "c": "older", "d": None}
+    assert said == {name: ("planned", key) for name, key in held.items()}
     near = timedelta(seconds=1)
     at, stored = (datetime.fromisoformat(one) for one in rows["a"])
     assert abs(at - stage.finished_at) < near and abs(stored - copy.created_at) < near
     settings.ENV_BACKUP_RECIPIENT = public_key(b"n" * 32)  # a new company key: nothing is sealed to it yet
-    assert {row["sealed_at"] or row["stored_at"] for row in step(boss, draft)["recovery_servers"]} == {None}
+    rows = {row["label"]: row for row in step(boss, draft)["recovery_servers"]}
+    assert {row["sealed_at"] or row["stored_at"] for row in rows.values()} == {None}
+    assert {name: row["sealed_with"] for name, row in rows.items()} == {**held, "a": "older"}
 
 
 def test_the_servers_are_for_who_may_see_servers(clock):  # noqa: F811
