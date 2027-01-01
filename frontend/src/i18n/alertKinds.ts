@@ -42,6 +42,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "release.client_rebuild_pending": { en: "Client rebuild is waiting for an Owner", ar: "نسخة العميل المعاد بناؤها مستنية موافقة Owner" },
   // the panel itself
   "releases.github_token_ending": { en: "The GitHub token for new releases is ending", ar: "توكن GitHub بتاع الإصدارات الجديدة قرب ينتهي" },
+  "panel.backup_missing": { en: "The panel's nightly backup is missing", ar: "النسخة الاحتياطية الليلية بتاعة اللوحة ناقصة" },
   "panel.update_failed": { en: "Panel update did not finish", ar: "تحديث اللوحة مخلصش" },
   "panel.update_without_second_person": { en: "Panel update without a second Owner", ar: "تحديث اللوحة من غير Owner تاني" },
   "notifications.channel_failing": { en: "Alert messages are not going out", ar: "رسائل التنبيهات مش بتوصل" },

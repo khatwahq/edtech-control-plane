@@ -470,7 +470,9 @@ cat /etc/cron.d/control-plane-backup | tail -1
 ```
 
 **You should see:** the `30 2 * * * root ...` line. The next morning, `tail -1 /var/log/control-plane-backup.log`
-must show `backup: OK`. Backups older than 14 days are deleted after each successful backup (set
+must show `backup: OK`. Each good backup is also marked in the panel: with none for 26 hours it raises the alert "The
+panel's nightly backup is missing" (critical after three days). It cannot say so when the panel itself is down. Backups
+older than 14 days are deleted after each successful backup (set
 `BACKUP_RETENTION_DAYS=<n>` before the command in the cron line to change it).
 
 On the panel's own VPS (standalone, `PANEL_MODE` empty) this is the whole backup of the panel: the database. Nothing

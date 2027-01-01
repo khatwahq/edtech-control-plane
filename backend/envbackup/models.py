@@ -59,3 +59,14 @@ class RestoreDrill(BaseModel):
 
     class Meta:
         ordering = ["-performed_on", "-created_at"]
+
+
+class PanelBackup(BaseModel):
+    """When the panel's own database was last backed up (one row; ``envbackup.panel_backup``)."""
+
+    only = models.PositiveSmallIntegerField(default=1, unique=True)
+    watched_since = models.DateTimeField()
+    newest_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(only=1), name="envbackup_panel_backup_one")]
