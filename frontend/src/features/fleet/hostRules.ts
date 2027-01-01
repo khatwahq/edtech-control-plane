@@ -21,6 +21,7 @@ export function hostAccess(me: Me, server: Server): HostAccess {
 
 /** Whether the signed-in person holds the Owner role (the only one who may revert a held change). UI only. */
 export function isOwner(me: Me | undefined): boolean {
+  if (me?.dangerous_suspended_until && new Date(me.dangerous_suspended_until).getTime() > Date.now()) return false; // the server says no until then
   return Boolean(me?.roles?.some((role) => role.is_system));
 }
 

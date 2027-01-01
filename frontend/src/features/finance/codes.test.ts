@@ -16,6 +16,7 @@ const SERVICES = readFrontendFile("../backend/finance/services.py");
 const SETTINGS = readFrontendFile("../backend/finance/finance_settings.py");
 const EXCEPTIONS = readFrontendFile("../backend/finance/exceptions.py");
 const MODELS = readFrontendFile("../backend/finance/models.py");
+const CORRECTIONS = readFrontendFile("../backend/finance/corrections.py");
 
 function refusalCodes(text: string): string[] {
   return [...text.matchAll(/\b(?:AuditedConflict|Conflict|Forbidden|Invalid|NotFound|VersionRequired)\([\s\S]*?,\s*"([a-z_]+)",?\s*\)/g)].map((match) => match[1]!);
@@ -174,7 +175,7 @@ describe("invoice and payment refusals in plain words", () => {
   });
 
   it("covers every refusal of the invoice writes", () => {
-    const codes = [...refusalCodes(INVOICES), ...pickedCodes(INVOICES), ...refusalCodes(EXCEPTIONS), "stale_version", "step_up_required"];
+    const codes = [...refusalCodes(INVOICES), ...refusalCodes(CORRECTIONS), ...pickedCodes(INVOICES), ...refusalCodes(EXCEPTIONS), "stale_version", "step_up_required"];
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(INVOICE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
