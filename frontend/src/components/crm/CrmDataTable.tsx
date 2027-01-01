@@ -35,8 +35,8 @@ const ROW_CHECKBOX = "h-4 w-4 rounded border border-gray-300 bg-white shadow-non
 export type { ColumnDef } from "@tanstack/react-table";
 
 /**
- * Column metadata: the name shown in the Columns menu, whether the column can be hidden, classes for the column's body
- * cells (e.g. `tabular-nums`; never an alignment: headings and values both start at the column's start edge), and `hiddenBelow`: a viewport
+ * Column metadata: the name shown in the Columns menu and said on the sort and move controls (in English: the table says
+ * it in the page's words), whether the column can be hidden, classes for the column's body cells (e.g. `tabular-nums`; never an alignment: headings and values both start at the column's start edge), and `hiddenBelow`: a viewport
  * width (px) under which a hideable column starts hidden, so the columns after it fit; the Columns menu shows it again.
  */
 declare module "@tanstack/react-table" {
@@ -60,7 +60,7 @@ function HeaderContent<T>({ header }: { header: Header<T, unknown> }) {
   return header.column.getCanSort() ? (
     <Button type="button" variant="ghost" onClick={header.column.getToggleSortingHandler()}
       // at the column's start edge, where its values are
-      className="w-full justify-start px-0" aria-label={tx("Sort by {name}").replace("{name}", name)}>
+      className="w-full justify-start px-0" aria-label={tx("Sort by {name}").replace("{name}", tx(name))}>
       {flexRender(header.column.columnDef.header, header.getContext())}
       {sorted === "asc" ? <ArrowUp className="ml-2 h-4 w-4" />
         : sorted === "desc" ? <ArrowDown className="ml-2 h-4 w-4" />
@@ -102,7 +102,7 @@ function SortableHeader<T>({ header, dragging }: { header: Header<T, unknown>; d
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={`group relative cursor-grab touch-none ${dragging ? "bg-gray-300/50 z-10 ring-2 ring-primary shadow-lg" : "bg-transparent z-[1]"}`}>
       <div className="flex items-center gap-2">
-        <div {...attributes} {...listeners} aria-label={tx("Move the {name} column").replace("{name}", name)}
+        <div {...attributes} {...listeners} aria-label={tx("Move the {name} column").replace("{name}", tx(name))}
           // in the cell's own start padding, so it pushes the heading nowhere
           className="absolute start-0 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-grab active:cursor-grabbing p-0.5 rounded hover:bg-gray-100">
           <GripVertical className="h-4 w-4 text-gray-400" aria-hidden="true" />
@@ -308,7 +308,7 @@ export function CrmDataTable<T>({
                 {table.getAllColumns().filter((column) => column.columnDef.meta?.hideable).map((column) => (
                   <DropdownMenuCheckboxItem key={column.id} className="capitalize" checked={column.getIsVisible()}
                     onSelect={(event) => event.preventDefault()} onCheckedChange={(value) => column.toggleVisibility(!!value)}>
-                    {column.columnDef.meta?.label}
+                    {tx(column.columnDef.meta?.label ?? column.id)}
                   </DropdownMenuCheckboxItem>
                 ))}
               </DropdownMenuContent>

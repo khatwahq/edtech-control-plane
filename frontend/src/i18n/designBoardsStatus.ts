@@ -76,7 +76,7 @@ export const STATUS_AR: Record<string, string> = {
   "{name} {entered} recorded, {reported} reported": "{name}: متسجّل {entered} والسيرفر بيبلّغ {reported}", "Rule": "القاعدة", "Sustained": "المدة قبل التنبيه", "Now · state": "دلوقتي",
   "this server · rule": "خاص بالسيرفر ده", "every server · rule": "لكل السيرفرات", "default · rule": "الافتراضي", "fixed · rule": "ثابت", "Change {rule}": "غيّر {rule}",
   "{rule} limits": "حدود {rule}", "Change when this value warns and when it is critical.": "غيّر إمتى القيمة دي تبقى تحذير وإمتى تبقى حرجة.", "Lower is worse.": "الأقل أسوأ.",
-  "Each value moves only inside its bounds; a limit can be changed, never removed. Changes are recorded in the audit log.": "كل قيمة بتتحرك جوه حدودها بس. الحد يتغيّر لكن ميتشالش، وكل تغيير بيتسجّل في سجل التدقيق.",
+  "Each value moves only inside its bounds; a limit can be changed, never removed. Changes are recorded in the audit log.": "كل قيمة بتتحرك جوه حدودها بس. الحد يتغيّر لكن ميتشالش، وكل تغيير بيتسجّل في سجل المراجعة.",
   "Allowed: {from} to {to}": "المسموح: من {from} لحد {to}", "Allowed: fixed": "ثابت ومبيتغيّرش", "Saved now: warning {warning}, critical {critical}, for {sustained}.": "المحفوظ دلوقتي: تحذير {warning}، حرج {critical}، لمدة {sustained}.", "Warning ({unit})": "تحذير ({unit})", "Critical ({unit})": "حرج ({unit})", "Sustained for (seconds)": "المدة قبل التنبيه (بالثواني)",
   "Use the fleet value": "استخدم القيمة العامة", "Save for every server": "احفظ لكل السيرفرات", "Save for this server": "احفظ للسيرفر ده",
   "Limit saved for this server.": "الحد اتحفظ للسيرفر ده.", "Limit saved for every server without its own.": "الحد اتحفظ لكل سيرفر مالوش حد خاص.", "This server uses the fleet value again.": "السيرفر رجع يستخدم القيمة العامة.",

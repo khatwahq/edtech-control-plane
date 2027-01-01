@@ -260,6 +260,14 @@ describe("The Releases tab", () => {
     expect(await screen.findByRole("link", { name: "v1.9.0" })).toHaveAttribute("href", "/deployments/d1");
   });
 
+  it("says the deploy history's columns in Arabic to a screen reader too, on the sort and move controls", async () => {
+    const keys = ["finance.view", "servers.view", "clients.view", "deploy.live"];
+    renderApp("/finance/contracts/c1?tab=releases", { ...meWith(...keys), language: "ar" } as ReturnType<typeof meWith>, serve(keys));
+    const table = (await screen.findByRole("link", { name: "v1.9.0" })).closest("table")!;
+    const labels = [...table.querySelectorAll("thead [aria-label]")].map((one) => one.getAttribute("aria-label"));
+    expect(labels).toEqual(["حرّك عمود الإصدار والسيرفر", "رتّب حسب الإصدار والسيرفر", "حرّك عمود الحالة", "رتّب حسب الحالة"]);
+  });
+
   it("has no deploy history without a deployments reader, and never asks for it", async () => {
     const { fetch } = open("?tab=releases", "finance.view", "servers.view");
     expect(await screen.findByRole("table", { name: "What each server runs" })).toBeVisible();

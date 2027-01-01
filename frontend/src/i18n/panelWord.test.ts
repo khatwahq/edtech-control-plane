@@ -16,7 +16,7 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts
 describe("one Arabic word for one thing", () => {
   it("the dropped words do not come back: «لايف», «المزايا», «سجل النشر» and «اللوحة» stand in every file", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(300);
-    const dropped = /تشغيل الفعلي|فعليًا|شغّال فعلي|مميزات|تاريخ عمليات النشر|بانل/g;
+    const dropped = /تشغيل الفعلي|فعليًا|شغّال فعلي|مميزات|تاريخ عمليات النشر|بانل|سجل التدقيق/g;
     expect(Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(dropped)].map(([word]) => `${file}: ${word}`))).toEqual([]);
   });
 

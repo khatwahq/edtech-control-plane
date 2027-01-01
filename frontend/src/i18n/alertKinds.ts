@@ -28,7 +28,7 @@ export const ALERT_KIND_TITLES: Record<string, Record<Language, string>> = {
   "deploy.pull_password_not_revoked": { en: "Temporary registry password may still work", ar: "باسورد السحب المؤقت يمكن لسه شغال" },
   "deploy.live_without_second_person": { en: "Live deployment without a second person", ar: "نشر لعميل لايف من غير شخص تاني" },
   "deployment.first_gated_features_failed": { en: "Deployed, but the features file is not confirmed", ar: "النشر تم، بس ملف المزايا متأكدش" },
-  "features.hold": { en: "Features file is on hold", ar: "ملف المزايا متوقف للمراجعة" },
+  "features.hold": { en: "Features file is on hold", ar: "ملف المزايا محجوز" },
   "features.sign_refused": { en: "Signing request refused", ar: "طلب التوقيع اترفض" },
   "features.delivery_failed": { en: "Features file could not be sent", ar: "ملف المزايا متبعتش" },
   "features.file_mismatch": { en: "Server reports another features file", ar: "السيرفر عليه ملف مزايا تاني" },

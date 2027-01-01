@@ -684,7 +684,7 @@ const BASE_AR: Record<string, string> = {
  "The package {name} changed while you were choosing. The modules here are still your own set.": "باقة {name} اتغيّرت وانت بتختار. المزايا اللي هنا لسه زي ما اخترتها.",
  "Pick it again": "اختارها تاني",
  "The package {name} is not offered any more. Pick another one.": "باقة {name} مبقتش متاحة. اختار باقة تانية.",
- "Each change asks for a fresh code from your authenticator app and is recorded in the audit log.": "كل تغيير بيطلب كود جديد من تطبيق المصادقة وبيتسجّل في سجل التدقيق.",
+ "Each change asks for a fresh code from your authenticator app and is recorded in the audit log.": "كل تغيير بيطلب كود جديد من تطبيق المصادقة وبيتسجّل في سجل المراجعة.",
  "Interactive questions": "أسئلة تفاعلية",
  "Questions that pause a lecture video until the student answers.": "أسئلة بتوقّف فيديو المحاضرة لحد ما الطالب يجاوب.",
  "Lecture chapters": "فصول المحاضرة",
