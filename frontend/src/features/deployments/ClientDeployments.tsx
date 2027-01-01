@@ -11,7 +11,7 @@ import { DeploymentsTable } from "./DeploymentsPage";
 import { permissionFor } from "./logic";
 
 /**
- * The client sheet's Deployments tab (deploy.uat or deploy.live): the client's deployments, newest first, and Deploy
+ * The client sheet's Deployments tab (a deploy permission): the client's deployments, newest first, and Deploy
  * for a holder of the permission its stage needs (deploy.live for a live client, deploy.uat otherwise) who can also
  * see servers (the request names them). Hidden otherwise.
  */
