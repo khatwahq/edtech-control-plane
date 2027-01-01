@@ -51,11 +51,12 @@ def recovery_key() -> dict | None:
         return None
 
 
-def newest_copies(server_ids) -> dict:
-    """``{server id: when its newest copy was stored}``, of the copies sealed to the key that is set now."""
+def newest_copies(client_id, server_ids) -> dict:
+    """``{server id: when its newest copy was stored}``, of this client's copies sealed to the key that is set
+    now: what a server held for the client it was with before is not this one's."""
     # guard: unscoped-ok: a day for each server, for a caller that reads those servers; nothing of the copy
-    rows = SealedCopy.objects.filter(server_id__in=server_ids, recipient_tag=configured_tag()).order_by()
-    return dict(rows.values("server_id").annotate(at=Max("created_at")).values_list("server_id", "at"))
+    rows = SealedCopy.objects.filter(client=client_id, server_id__in=server_ids, recipient_tag=configured_tag())
+    return dict(rows.order_by().values("server_id").annotate(at=Max("created_at")).values_list("server_id", "at"))
 
 
 def _require(permissions: dict, key: str) -> None:

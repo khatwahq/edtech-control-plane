@@ -56,8 +56,10 @@ REASONS = {
     NO_ANSWER: "the server gave no clear answer",
     BUSY: "the server was busy each time",
     "scripts_too_old": "its server scripts do not know this command yet: refresh them",
-    "no_recipient": "the recovery key is not fixed on the server: run env-seal.sh --set-recipient there as root",
-    "recipient_differs": "it seals to another key than the panel's recovery key: run env-seal.sh --set-recipient there",
+    "no_recipient": "the recovery key is not fixed on the server: run env-seal.sh --set-recipient there as root, "
+    "with a file that holds only the key's type and the key, no comment",
+    "recipient_differs": "it seals to another key than the panel's recovery key, or the key was fixed there with a "
+    "comment behind it: run env-seal.sh --set-recipient there with only the key's type and the key",
     "config": "its configuration is not what the command expects: somebody must look",
     "seal_failed": "the server could not seal its files",
     "bad_file": "the file it sent is not one sealed to the company's recovery key",
@@ -299,8 +301,10 @@ def tick(now=None) -> int:
     return sum(_ask(server, changed.get(server.pk), now) for server in due)
 
 
-def failures(server_ids) -> dict:
+def failures(client_id, server_ids) -> dict:
     """server id -> the code of a newest try that failed, for a caller that reads those servers."""
     # guard: unscoped-ok: a fixed code for each server the caller reads
-    rows = EnvCopyFetch.objects.filter(server__in=server_ids, failing_since__isnull=False).exclude(reason="")
+    rows = EnvCopyFetch.objects.filter(client=client_id, server__in=server_ids, failing_since__isnull=False).exclude(
+        reason=""
+    )
     return dict(rows.values_list("server_id", "reason"))
