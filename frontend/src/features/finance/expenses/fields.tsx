@@ -1,17 +1,18 @@
 import { Check, ChevronDown } from "lucide-react";
 import { forwardRef, type InputHTMLAttributes, type ReactNode } from "react";
 
+import { LabelRow } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 /** The boards' field: a 12.5 px label (a muted star when required), the control, then a hint or the problem under it. */
-export function V2Field({ label, required, hint, error, htmlFor, children, className }: {
-  label: ReactNode; required?: boolean; hint?: ReactNode; error?: string | null; htmlFor?: string; children: ReactNode; className?: string;
+export function V2Field({ label, required, hint, error, htmlFor, manage, children, className }: {
+  label: ReactNode; required?: boolean; hint?: ReactNode; error?: string | null; htmlFor?: string; /** At the end of the label's row: the link to the list the choices are kept in. */ manage?: ReactNode; children: ReactNode; className?: string;
 }) {
   return (
     <div className={cn("flex w-full min-w-0 flex-col gap-1.5", className)}>
-      <label htmlFor={htmlFor} className="text-[12.5px] font-medium text-t2">{label}{required && <span className="ms-1 text-t3">*</span>}</label>
+      <LabelRow end={manage}><label htmlFor={htmlFor} className="text-[12.5px] font-medium text-t2">{label}{required && <span className="ms-1 text-t3">*</span>}</label></LabelRow>
       {children}
       {error ? <p role="alert" className="m-0 text-[12.5px] leading-[1.5] text-bad">{error}</p> : hint ? <p className="m-0 text-[12.5px] leading-[1.5] text-t3">{hint}</p> : null}
     </div>

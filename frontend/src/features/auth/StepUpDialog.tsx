@@ -1,15 +1,18 @@
+import { ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FormError } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
+import { STEP_UP_AR } from "@/i18n/stepUpPurposes";
+import type { ApiError } from "@/lib/api/errors";
 import { setStepUpHandler } from "@/lib/api/stepUp";
-import { useBoardText } from "@/pages/designV2/useBoardText";
 
+import { AuthProblem } from "./AuthProblem";
 import { useAuthError } from "./authErrors";
 import { STEP_UP_LABELS, sentence, useStepUpMutation } from "./authApi";
+import { CODE_LENGTH } from "./code";
+import { CodeInput } from "./CodeInput";
 
 interface Pending {
   purpose: string;
@@ -22,13 +25,15 @@ interface Pending {
  * and the base query retries the request once.
  */
 export function StepUpDialog() {
-  const { t } = useT();
-  const tx = useBoardText();
+  const { t, language } = useT();
+  const labels = language === "ar" ? STEP_UP_AR : STEP_UP_LABELS;
   const authErrorMessage = useAuthError();
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
   const [stepUp, state] = useStepUpMutation();
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const codeField = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setStepUpHandler(
@@ -38,6 +43,7 @@ export function StepUpDialog() {
           const next = { purpose, resolve };
           pendingRef.current = next;
           setError(null);
+          setCode("");
           setPending(next);
         }),
     );
@@ -54,30 +60,37 @@ export function StepUpDialog() {
     event.preventDefault();
     if (!pending) return;
     setError(null);
-    const code = String(new FormData(event.currentTarget).get("code")).trim();
     const result = await stepUp({ purpose: pending.purpose, code });
-    if (result.error) setError(authErrorMessage(result.error));
-    else close(true);
+    if (!result.error) return close(true);
+    const wrong = (result.error as Partial<ApiError>).code === "invalid_credentials";
+    if (wrong) {
+      setCode("");
+      codeField.current?.focus();
+    }
+    setError(wrong ? `${t("auth.totp.wrongTitle")}. ${t("auth.totp.wrongHelp")}` : authErrorMessage(result.error));
   }
 
-  const label = pending && STEP_UP_LABELS[pending.purpose];
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => (open ? undefined : close(false))}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("auth.stepUp.title")}</DialogTitle></DialogHeader>
-        <DialogDescription>
-          {sentence(label ? tx(label) : t("auth.stepUp.defaultPurpose"))} {t("auth.stepUp.enterCode")}
+        <DialogDescription asChild>
+          <div className="flex flex-col gap-3.5">
+            <p className="m-0">{t("auth.stepUp.enterCode")}</p>
+            <p className="m-0 flex items-start gap-3 rounded-[10px] bg-warn-tint px-3.5 py-3 font-semibold text-t1">
+              <ShieldCheck aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-4 shrink-0 text-warn" />
+              <span className="min-w-0">{sentence((pending && labels[pending.purpose]) ?? t("auth.stepUp.defaultPurpose"))}</span>
+            </p>
+          </div>
         </DialogDescription>
-        <form className="grid gap-4" onSubmit={submit}>
-          <Field label={t("auth.totp.codeLabel")}>
-            <Input name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
-          </Field>
-          <FormError message={error} />
+        <form className="flex flex-col gap-[18px]" onSubmit={submit}>
+          <CodeInput name="code" aria-label={t("auth.totp.codeLabel")} required autoFocus ref={codeField} value={code} onChange={setCode} />
+          <AuthProblem message={error} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => close(false)}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" disabled={state.isLoading}>
+            <Button type="submit" disabled={state.isLoading || code.length < CODE_LENGTH}>
               {t("common.confirm")}
             </Button>
           </DialogFooter>

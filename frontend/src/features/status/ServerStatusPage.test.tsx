@@ -197,7 +197,7 @@ describe("Server status page", () => {
     const cpu = panel.getByRole("listitem", { name: "CPU" });
     const stale = cpu.querySelector("[data-stale]");
     expect(stale).toHaveTextContent("42 %as of 2 min ago");
-    expect(stale!.firstElementChild).toHaveClass("text-gray-500");
+    expect(stale!.firstElementChild).toHaveClass("text-t3");
     expect(stale!.firstElementChild).not.toHaveClass("text-gray-900");
   });
 

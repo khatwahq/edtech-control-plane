@@ -5,19 +5,20 @@ import { toast } from "sonner";
 
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
-import { CurrencySelect } from "@/components/ui/currency-select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
 
 import { ContractPlanField, type PlanChoice } from "./ContractPlanField";
+import { CurrencyField } from "./CurrencyField";
 import { financeErrorText, isStale } from "./codes";
 import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
@@ -46,7 +47,7 @@ interface Draft extends PlanChoice {
  * terms' start, since it stands only in the contract and would else be lost. */
 function toDraft(contract?: Contract, client = ""): Draft {
   const newest = contract?.versions.at(-1);
-  const currency = newest?.currency ?? "EGP";
+  const currency = newest?.currency ?? ""; // a first version: the company's default, until one is picked
   const before = newest?.commission_terms;
   return {
     client,
@@ -178,7 +179,10 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   onDone: (saved: Contract) => void;
 }) {
   const { tx } = useFinanceText();
-  const [draft, setDraft] = useState(() => toDraft(contract, clientId));
+  const [typed, setDraft] = useState(() => toDraft(contract, clientId));
+  const [recorded] = useState(typed.currency); // stays offered, hidden or not, also after another one is picked
+  const { preselect } = useCurrencies();
+  const draft = { ...typed, currency: typed.currency || preselect };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [create, creating] = useCreateContractMutation();
@@ -186,7 +190,8 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   const dispatch = useAppDispatch();
   const saving = creating.isLoading || adding.isLoading;
   const fields = fieldErrors(error);
-  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+  // an amount is typed in the currency shown: the default arriving late does not change it
+  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...(("fee" in patch || "terms" in patch) && { currency: draft.currency }), ...patch }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -231,7 +236,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencySelect required label={tx("Currency")} value={draft.currency} onValueChange={(currency) => set({ currency })} error={errorFor("currency")} />
+        <CurrencyField value={draft.currency} own={recorded} onChange={(currency: string) => set({ currency })} error={errorFor("currency")} />
       </FieldPair>
       {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}
       <div className="flex flex-col items-start gap-1.5">

@@ -8,7 +8,7 @@ type Lang = "en" | "ar";
 type Words = Record<string, { en: string; ar: string }>;
 
 /** The field names the catalog allows in `details.fields` of a client edit and a contact edit (backend fleet/services.py), in words. */
-const FIELD_WORDS: Words = {
+export const FIELD_WORDS: Words = {
   name: { en: "Name", ar: "الاسم" },
   kind: { en: "Type", ar: "النوع" },
   status: { en: "Status", ar: "الحالة" },
