@@ -164,7 +164,7 @@ export function LiveSince({ client }: { client: ClientDetail }) {
   return (
     <>
       {client.went_live_at && <Row label={tx("Live since")}><span className="text-[12.5px] text-t3">{formatInstantDayIn(client.went_live_at, language)}</span></Row>}
-      {record?.by_hand && <Row label={tx("Recorded by hand")}><bdi className="py-2 text-[12.5px] leading-[1.6] text-t2 [overflow-wrap:anywhere]">{record.override_reason}</bdi></Row>}
+      {record?.by_hand && <Row label={tx("Recorded by hand")}><span className="py-2 text-[12.5px] leading-[1.6] text-t2 [overflow-wrap:anywhere]"><span dir="auto">{record.override_reason}</span></span></Row>}
     </>
   );
 }
