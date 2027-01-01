@@ -5,19 +5,24 @@ import { toast } from "sonner";
 
 import { useAppDispatch } from "@/app/hooks";
 import { Button } from "@/components/ui/button";
-import { CurrencySelect } from "@/components/ui/currency-select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { FieldPair, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { LabeledSelect } from "@/components/ui/select-field";
+import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useGetClientsQuery } from "@/features/fleet/fleetApi";
 import { api } from "@/lib/api/api";
 import { fieldErrors } from "@/lib/api/errorMessages";
+import type { ApiError } from "@/lib/api/errors";
 
 import { ContractPlanField, type PlanChoice } from "./ContractPlanField";
+import { ClientCurrenciesNote } from "./ClientCurrenciesNote";
+import { useClientCurrencies } from "./clientCurrencies";
+import { CurrencyField } from "./CurrencyField";
 import { financeErrorText, isStale } from "./codes";
 import {
   type Contract, type TermsChoice, type VersionInput, clientContractsPath, useAddContractVersionMutation, useCreateContractMutation,
@@ -25,6 +30,7 @@ import {
 } from "./financeApi";
 import { BILLING_PERIOD_TEXT, CONTRACT_MODELS, CURRENCY_RE, MODEL_TEXT, amountText, parseAmount } from "./format";
 import { TermsFields, TermsSummary } from "./Terms";
+import { usePlanPackages } from "./planPackages";
 import { type TermsDraft, readTerms, toTermsDraft } from "./termsDraft";
 import { useFinanceText } from "./text";
 
@@ -46,7 +52,7 @@ interface Draft extends PlanChoice {
  * terms' start, since it stands only in the contract and would else be lost. */
 function toDraft(contract?: Contract, client = ""): Draft {
   const newest = contract?.versions.at(-1);
-  const currency = newest?.currency ?? "EGP";
+  const currency = newest?.currency ?? ""; // a first version: the company's default, until one is picked
   const before = newest?.commission_terms;
   return {
     client,
@@ -62,14 +68,15 @@ function toDraft(contract?: Contract, client = ""): Draft {
   };
 }
 
-function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean) {
+function readDraft(draft: Draft, needsClient: boolean, needsNumber: boolean, typesPlan: boolean) {
   const errors: Record<string, string> = {};
   if (needsClient && !draft.client) errors.client = "Choose the client.";
   if (needsNumber && !draft.number.trim()) errors.number = "Give the contract's number.";
   if (!draft.starts_on) errors.starts_on = "Choose the day this version starts.";
-  if (!draft.plan.trim()) errors.plan = "Choose or write the plan.";
+  if (!draft.plan.trim()) errors.plan = typesPlan ? "Write the plan's name." : "Choose the plan";
   const currency = draft.currency.trim();
-  if (!CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
+  if (!currency) errors.currency = "Choose a currency.";
+  else if (!CURRENCY_RE.test(currency)) errors.currency = "Give a currency as its three-letter ISO code, in capitals.";
   const fee = CURRENCY_RE.test(currency) ? parseAmount(draft.fee, currency) : { minor: null };
   if (fee.error) errors.fee = fee.error;
   let choice: TermsChoice = {};
@@ -178,21 +185,30 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   onDone: (saved: Contract) => void;
 }) {
   const { tx } = useFinanceText();
-  const [draft, setDraft] = useState(() => toDraft(contract, clientId));
+  const [typed, setDraft] = useState(() => toDraft(contract, clientId));
+  // a client may have a contract in a currency it already deals in, hidden or not (its contracts' own among them)
+  const dealtIn = useClientCurrencies(contract?.client.id ?? typed.client);
+  const own = [...(contract?.versions.map((version) => version.currency) ?? []), ...dealtIn.codes];
+  const list = useCurrencies(...own);
+  const { terms } = typed;
+  const inCurrency = useAmountCurrency({ list, amount: `${typed.fee}${terms.minimum}${terms.perOrder}${terms.cap}`, automatic: list.preselect, starts: typed.currency, pending: dealtIn.loading });
+  const draft = { ...typed, currency: inCurrency.currency };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [create, creating] = useCreateContractMutation();
   const [addVersion, adding] = useAddContractVersionMutation();
   const dispatch = useAppDispatch();
   const saving = creating.isLoading || adding.isLoading;
+  const recorded = contract?.versions.at(-1);
+  const packages = usePlanPackages(recorded);
   const fields = fieldErrors(error);
   const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || packages.off) return;
     setError(null);
-    const { errors, version, choice } = readDraft(draft, !contract && Boolean(pickClient), !contract);
+    const { errors, version, choice } = readDraft(draft, !contract && Boolean(pickClient), !contract, packages.typed);
     setShown(errors);
     if (Object.keys(errors).length) return;
     const result = contract
@@ -209,10 +225,14 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
   }
 
   // a refusal of a field this form does not mark (the API packs those of a first version and of its terms into one) is said at the foot
-  const unmarked = Object.keys(fields).some((name) => !MARKED.includes(name));
+  // a currency the list does not offer names its one field: the version's, or the terms copied from the Settings
+  const unlisted = (error as Partial<ApiError> | null)?.code === "currency_not_listed";
+  const unmarked = !unlisted && Object.keys(fields).some((name) => !MARKED.includes(name));
   const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   return (
-    <SheetForm onSubmit={submit} busy={saving} submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
+    <SheetForm onSubmit={submit} busy={saving || packages.off === "loading"} disabled={inCurrency.blocked}
+      blocked={packages.off === "none" ? tx("It cannot be saved: there is no package to choose.") : packages.off === "failed" ? tx("It cannot be saved until the packages load.") : undefined}
+      submit={tx(contract ? "Record version" : "Record contract")} error={!error ? null : unmarked ? tx("The server refused part of this contract. Check the plan, the dates, the amounts and the terms.") : Object.keys(fields).length ? null : tx(financeErrorText(error))}
       note={tx(contract ? "A contract is never edited: new terms are a new version from a later day. Saving asks for a code from your authenticator." : "A client's contracts never overlap: an earlier one must have ended before this one starts. Saving asks for a code from your authenticator.")}>
       {!contract && pickClient && <><ClientPicker value={draft.client} onChange={(client) => set({ client })} error={errorFor("client")} /></>}
       {!contract && (
@@ -226,16 +246,20 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
         hint={contract ? tx("After the newest version's start. The newest version ends the day before.") : undefined} error={errorFor("starts_on")}>
         <DatePicker placeholder={tx("Pick a date")} value={draft.starts_on} onChange={(starts_on) => set({ starts_on })} />
       </Field>
-      <ContractPlanField value={draft} recorded={contract?.versions.at(-1)} onChange={set} error={errorFor("plan")} />
+      <ContractPlanField value={draft} recorded={recorded} packages={packages} onChange={set} error={errorFor("plan")} />
       <FieldPair>
         <Field label={tx("Base fee per month")} hint={tx("Leave empty for no base fee.")} error={errorFor("fee") ?? errorFor("base_fee_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.fee} onChange={(event) => set({ fee: event.target.value })} />
         </Field>
-        <CurrencySelect required label={tx("Currency")} value={draft.currency} onValueChange={(currency) => set({ currency })} error={errorFor("currency")} />
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <CurrencyField value={draft.currency} own={own} pending={dealtIn.loading} onChange={inCurrency.choose}
+            error={inCurrency.asks ? tx(ASK_CURRENCY) : errorFor("currency") ?? errorFor("first_version.currency") ?? errorFor("commission_terms.currency")} />
+          <ClientCurrenciesNote from={dealtIn} />
+        </div>
       </FieldPair>
       {/* one allowed value: a badge, not a field (panel-v2 "Smart forms") */}
       <div className="flex flex-col items-start gap-1.5">
-        <span className="text-[12.5px] font-medium text-t2">{tx("Billing")}</span>
+        <span className="text-[12.5px] font-medium text-t2">{tx("Billing · section")}</span>
         <StatusBadge>{tx(BILLING_PERIOD_TEXT.month!)}</StatusBadge>
       </div>
       <Field label={tx("Signed on")} hint={tx("Leave empty if it is not signed yet.")} error={errorFor("signed_on")}>
@@ -249,7 +273,7 @@ function ContractForm({ contract, clientId, pickClient, onDone }: {
           { value: "custom", label: tx("Give this version its own terms") },
           { value: "none", label: tx("No commission terms") },
         ]}
-        error={errorFor("commission")} />
+        error={errorFor("commission") ?? (unlisted ? errorFor("commission_from_settings") : undefined)} />
       <DroppedTerms contract={contract} draft={draft} />
       {draft.commission === "settings" && <DefaultPreview />}
       {draft.commission === "custom" && (

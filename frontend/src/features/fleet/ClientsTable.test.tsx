@@ -82,6 +82,17 @@ describe("Clients table", () => {
     expect(setItem).not.toHaveBeenCalled();
   });
 
+  it("says in Arabic how to move a column by the keyboard, and where it went", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", { ...meWith("clients.view"), language: "ar" } as ReturnType<typeof meWith>, serve());
+    await user.click(await screen.findByRole("button", { name: "الأعمدة" }));
+    const grip = within(await screen.findByRole("dialog", { name: "الأعمدة" })).getAllByRole("button", { name: /^(?!رجّع|تم)/ })[0]!;
+    expect(document.getElementById(grip.getAttribute("aria-describedby")!)).toHaveTextContent(/^دوس مسافة عشان تشيل العمود/);
+    grip.focus();
+    await user.keyboard(" ");
+    await waitFor(() => expect([...document.querySelectorAll("[aria-live]")].map((one) => one.textContent).join(" ")).toMatch(/شلت|في المكان رقم/));
+  });
+
   it("clients.view: no selection and no bulk action", async () => {
     renderApp("/clients", meWith("clients.view"), serve());
     await screen.findByRole("link", { name: "Alpha" });
@@ -110,6 +121,28 @@ describe("Clients table", () => {
     await waitFor(() => expect(archived).toEqual([["c2", { version: 4 }], ["c3", { version: 7 }]]));
     expect(await confirm.findByRole("alert")).toHaveTextContent("Gamma");
     expect(archived).toHaveLength(2); // the refused one is not sent again on the newer version
+  });
+
+  it("asks in Arabic, and says in Arabic which client was not archived and why", async () => {
+    const user = userEvent.setup();
+    renderApp("/clients", { ...meWith("clients.manage"), language: "ar" }, serve((_request, url) =>
+      url.pathname.endsWith("/archive/") ? apiError(409, "stale_version", { version: 8 }) : undefined));
+    await screen.findByRole("link", { name: "Alpha" });
+    for (const box of screen.getAllByRole("checkbox").slice(1, 3)) await user.click(box);
+    await user.click(screen.getByRole("button", { name: /^أرشف / }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "أرشف العملاء" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/متأرشفوش:.*فاتساب زي ما هو/);
+    expect((dialog.textContent ?? "").match(/[A-Za-z']{2,} [A-Za-z']{2,}/g)).toBeNull();
+  });
+
+  it("in Arabic a client's stage is «تجربة» or «لايف», on the tabs and in the rows", async () => {
+    renderApp("/clients", { ...meWith("clients.manage"), language: "ar" }, serve());
+    const alpha = (await screen.findByRole("link", { name: "Alpha" })).closest("tr, [role=row]") as HTMLElement;
+    expect(within(alpha).getByText(/^(تجربة|لايف)$/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /تجربة/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /لايف/ })).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/\b(UAT|Live)\b/);
   });
 
   it("selects all rows on the page, and the archived tab offers Restore instead", async () => {

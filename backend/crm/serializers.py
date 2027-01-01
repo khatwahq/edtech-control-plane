@@ -338,6 +338,8 @@ class FollowUpSerializer(StrictModelSerializer):
     prospect_name = serializers.SerializerMethodField()
     assignee = serializers.UUIDField(source="assignee_id", read_only=True)
     assignee_name = serializers.SerializerMethodField()
+    # whose lead it is: at scope 'own' the services let only that person complete, move or cancel the follow-up
+    prospect_assignee = serializers.UUIDField(source="prospect.assignee_id", read_only=True, allow_null=True)
     created_by = serializers.UUIDField(source="created_by_id", read_only=True)
     done_by = serializers.UUIDField(source="done_by_id", read_only=True, allow_null=True)
     done_activity = serializers.UUIDField(source="done_activity_id", read_only=True, allow_null=True)
@@ -366,6 +368,7 @@ class FollowUpSerializer(StrictModelSerializer):
             "status",
             "assignee",
             "assignee_name",
+            "prospect_assignee",
             "created_by",
             "created_at",
             "done_at",

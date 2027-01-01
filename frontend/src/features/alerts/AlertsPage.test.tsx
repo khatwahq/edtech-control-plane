@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -38,7 +39,7 @@ function serve(overrides: (request: Request, url: URL) => Response | undefined |
 describe("Alerts page", () => {
   it("opens for a finance reader without an alerts permission, as the API does for an alert audience", async () => {
     renderApp("/alerts", meWith("finance.view"), serve());
-    expect(await screen.findByRole("heading", { name: "Alerts", level: 2 })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Alerts", level: 1 })).toBeVisible();
     expect(screen.getByRole("link", { name: /^Inbox/ })).toBeInTheDocument();
   });
 
@@ -53,14 +54,12 @@ describe("Alerts page", () => {
     renderApp("/alerts", meWith("alerts.view"), serve());
     const down = await screen.findByRole("row", { name: /Server example-1 is down/ });
     const tls = screen.getByRole("row", { name: /Certificate of example-2/ });
-    const critical = within(down).getByText("Critical");
-    const warning = within(tls).getByText("Warning");
-    expect(critical).toHaveAttribute("data-severity", "critical");
-    expect(critical).toHaveClass("bg-severity-critical", "text-severity-critical-foreground");
-    expect(warning).toHaveAttribute("data-severity", "warning");
-    expect(warning).toHaveClass("bg-severity-warning", "text-severity-warning-foreground", "border-severity-warning-edge");
+    const [critical] = within(down).getAllByText("Critical");
+    const [warning] = within(tls).getAllByText("Warning");
+    expect(critical).toHaveClass("bg-bad-tint", "text-bad");
+    expect(warning).toHaveClass("bg-warn-tint", "text-warn-text");
     // the second page of the Inbox: its title and its tabs, this one current, and the same entry current in the sidebar
-    expect(screen.getByRole("heading", { name: "Inbox", level: 1 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Alerts", level: 1 })).toBeVisible();
     const tabs = within(screen.getByRole("navigation", { name: "Inbox" }));
     expect(tabs.getByRole("link", { name: "Messages" })).toHaveAttribute("href", "/inbox");
     expect(tabs.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
@@ -68,11 +67,14 @@ describe("Alerts page", () => {
   });
 
   it("lists the active alerts with their severity and flags an undelivered message", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-20T10:00:00Z") }); // a row shows a year only when it is another one
+    onTestFinished(() => { vi.useRealTimers(); });
     const { fetch } = renderApp("/alerts", meWith("alerts.view"), serve());
     const down = await screen.findByRole("row", { name: /Server example-1 is down/ });
     expect(down).toHaveTextContent("Critical");
     expect(down).toHaveTextContent("Not acknowledged");
-    expect(down).toHaveTextContent("5 Dec 2026, 12:00"); // opened, Cairo time, never "12/5/2026"
+    expect(within(down).getAllByText("5 Dec").length).toBeGreaterThan(0); // never "12/5/2026"; the exact Cairo time on hover
+    expect(within(down).getByTitle("5 Dec 2026, 12:00")).toBeInTheDocument();
     const tls = screen.getByRole("row", { name: /Certificate of example-2/ });
     expect(tls).toHaveTextContent("Warning");
     expect(tls).toHaveTextContent("A message was not delivered");
@@ -85,7 +87,7 @@ describe("Alerts page", () => {
     const user = userEvent.setup();
     const { router, fetch } = renderApp("/alerts", meWith("alerts.view"), serve());
     await screen.findByRole("row", { name: /Server example-1 is down/ });
-    await user.click(screen.getByRole("button", { name: /^Resolved/ }));
+    await user.click(screen.getByRole("radio", { name: "Resolved" }));
     await waitFor(() => expect(router.state.location.search).toBe("?state=resolved"));
     await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/alerts/?state=resolved"));
   });
@@ -119,10 +121,40 @@ describe("Alerts page", () => {
     const confirm = within(await screen.findByRole("alertdialog", { name: "Acknowledge this alert?" }));
     expect(confirm.getByText(/It silences nothing/)).toBeVisible();
     await user.click(confirm.getByRole("button", { name: "Acknowledge" }));
-    expect(await confirm.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
+    expect(await confirm.findByRole("alert")).toHaveTextContent("This alert changed just now");
     expect(await panel.findByText("9")).toBeInTheDocument(); // the current state, from the 409, no second read
     await user.click(confirm.getByRole("button", { name: "Acknowledge" }));
     await waitFor(() => expect(sent).toEqual([{ version: 1 }, { version: 2 }]));
+  });
+
+  it.each([
+    ["a colleague acknowledged it first", apiError(409, "stale_version", { version: 2, current: { ...DOWN, version: 2, state: "acknowledged" } }), "Someone else acknowledged it already."],
+    ["it closed by itself", apiError(409, "alert_resolved"), "This alert has closed already."],
+  ])("says so and closes the question when %s", async (_what, answer, words) => {
+    const user = userEvent.setup();
+    const said = vi.spyOn(toast, "info");
+    const { fetch } = renderApp("/alerts", meWith("alerts.ack"), serve((_request, url) => (url.pathname.endsWith("/acknowledge/") ? answer : undefined)));
+    const row = within(await screen.findByRole("row", { name: /example-1 is down/ }));
+    const before = requestsOf(fetch).filter((line) => line.startsWith("GET /api/alerts/")).length;
+    await user.click(row.getByRole("button", { name: "Acknowledge" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith(words));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(requestsOf(fetch).filter((line) => line.startsWith("GET /api/alerts/")).length).toBeGreaterThan(before));
+  });
+
+  it("an alert that is gone, or not this person's, is said so without a retry that cannot work", async () => {
+    renderApp("/alerts?alert=gone", meWith("alerts.view"), serve((_request, url) => (url.pathname === "/api/alerts/gone/" ? apiError(404, "not_found") : undefined)));
+    const panel = within(await screen.findByRole("dialog"));
+    expect(await panel.findByText(/not here any more, or it is not for your role/)).toBeVisible();
+    expect(panel.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it.each([[["alerts.ack"], false], [["alerts.ack", "servers.view"], true]] as const)("with %j, Fix to a server's page is offered: %s", async (keys, offered) => {
+    renderApp("/alerts", meWith(...keys), serve((_request, url) => (url.pathname === "/api/alerts/" ? Response.json(page([{ ...DOWN, link: "/fleet/servers/s1/status" }])) : undefined)));
+    await screen.findByRole("row", { name: /example-1 is down/ });
+    expect(screen.queryByRole("link", { name: "Fix" }) !== null).toBe(offered);
+    expect(screen.queryByRole("button", { name: "Acknowledge" }) !== null).toBe(!offered);
   });
 
   it("a conflict alert links to its Resolve conflict screen; a link that is not a panel path is not shown", async () => {
@@ -158,5 +190,43 @@ describe("Alerts page", () => {
     for (const name of [/resolve/i, /delete/i, /export/i, /download/i, /new alert/i]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
+  });
+
+  it("fixes where the alert is handled, and acknowledges from the row what has no such place", async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    const conflict = { ...TLS, kind: "finance.report_conflict", text: "Two reports claim one version", link: "/finance/conflicts/r1" };
+    renderApp("/alerts", meWith("alerts.ack", "finance.view"), serve(async (request, url) => {
+      if (url.pathname === "/api/alerts/") return Response.json(page([DOWN, conflict, { ...DOWN, id: "a3", text: "Seen already", state: "acknowledged" }]));
+      if (url.pathname === "/api/alerts/a1/acknowledge/") { sent.push(await request.json()); return Response.json({ ...DOWN, version: 2, state: "acknowledged" }); }
+      return undefined;
+    }));
+    const row = (name: RegExp) => within(screen.getByRole("row", { name }));
+    await screen.findByRole("row", { name: /Two reports/ });
+    expect(row(/Two reports/).getByRole("link", { name: "Fix" })).toHaveAttribute("href", "/finance/conflicts/r1");
+    expect(row(/Two reports/).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    expect(row(/Seen already/).queryByRole("button", { name: "Acknowledge" })).toBeNull();
+    await user.click(row(/example-1 is down/).getByRole("button", { name: "Acknowledge" }));
+    expect(screen.queryByRole("dialog")).toBeNull(); // the row's own button does not open the alert
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 1 }]));
+  });
+
+  it("says it all in Arabic: the kind's title, whose it is under it, and the server's own sentence only inside", async () => {
+    const user = userEvent.setup();
+    const named = { ...DOWN, subject_name: "example-1", state: "acknowledged" as const, acknowledged_at: "2026-12-05T11:00:00Z", acknowledged_by_name: "Sample Person" };
+    renderApp("/alerts", { ...meWith("alerts.view"), language: "ar" as const }, serve((_request, url) => {
+      if (url.pathname === "/api/alerts/") return Response.json(page([named]));
+      return url.pathname === "/api/alerts/a1/" ? Response.json({ ...DETAIL, ...named }) : undefined;
+    }));
+    const open = await screen.findByRole("button", { name: "السيرفر واقع" });
+    const row = open.closest('[role="row"]') as HTMLElement;
+    expect(within(row).getByText("example-1")).toBeVisible();
+    expect(row).not.toHaveTextContent("is down");
+    await user.click(open);
+    const panel = within(await screen.findByRole("dialog", { name: "السيرفر واقع" }));
+    expect(panel.getByText("Server example-1 is down")).toHaveAttribute("dir", "ltr");
+    expect(panel.getByText("Sample Person")).toBeVisible();
+    expect(panel.getByRole("list", { name: "الرسايل" })).toHaveTextContent(/2\W* اتبعتت، \W*1\W* اتلغت/);
   });
 });

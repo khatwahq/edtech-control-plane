@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Me } from "@/lib/api/api";
@@ -8,11 +8,12 @@ import { LIVE_DEPLOY_AR } from "@/i18n/designBoardsLiveDeploy";
 import { apiError, meWith, page, requestsOf } from "@/test/api";
 import { openClientHub } from "@/test/clientHub";
 import { readSources } from "@/test/files";
-import { renderApp } from "@/test/renderApp";
+import { renderApp, renderPart } from "@/test/renderApp";
 
-import { REFUSAL_TEXT } from "./codes";
+import { describeCodeIn, REFUSAL_TEXT } from "./codes";
 import type { Deployment } from "./deploymentsApi";
 import { ENDED_ASK_AGAIN, LIVE_ERROR_SENTENCES, raisedAlert } from "./logic";
+import { DeploymentStateBadge } from "./parts";
 
 const NOW = Date.parse("2026-12-31T10:00:00Z");
 const DIGEST = "ab".repeat(32);
@@ -128,6 +129,31 @@ describe("Deploy on a live client", () => {
     const { dialog } = await dialogFor(CLIENT, []);
     expect(dialog.getByText(/No release can go to this client now/)).toHaveTextContent("A live client also needs a release whose signature the panel checked.");
   });
+
+  it.each([
+    ["one that went live", CLIENT.went_live_at, true],
+    ["one with no go-live record", null, false],
+  ])("the Deployments page's own window opens the same door: %s", async (_name, wentLive, opens) => {
+    const user = userEvent.setup();
+    const client = { ...CLIENT, went_live_at: wentLive };
+    renderApp("/deployments", DEPLOYER, (_request, url) => {
+      if (url.pathname === "/api/deployments/") return Response.json({ ...page([]), summary: { failed_30_days: 0 } });
+      if (url.pathname === "/api/clients/") return Response.json(page([client]));
+      if (url.pathname === "/api/clients/c1/") return Response.json(client);
+      if (url.pathname === "/api/clients/c1/deployments/") return Response.json({ results: [], eligible_releases: [{ id: "r2", tag: "v1.2.0", published_at: null }], server_warnings: {} });
+      if (url.pathname === "/api/servers/") return Response.json(page([SERVER]));
+      return undefined;
+    });
+    // off while the page loads; the empty list then brings a second one
+    const button = () => screen.getAllByRole("button", { name: "New deployment" })[0]!;
+    await waitFor(() => expect(button()).toBeEnabled());
+    await user.click(button());
+    const dialog = within(await screen.findByRole("dialog", { name: "New deployment" }));
+    await user.click(dialog.getByRole("combobox", { name: "Client" }));
+    await user.click(await screen.findByRole("option", { name: "Client A" }));
+    expect(await dialog.findByText(opens ? "This is a live site." : "The live gate is closed.")).toBeVisible();
+    expect(dialog.queryAllByRole("button", { name: "Request deployment" })).toHaveLength(opens ? 1 : 0);
+  });
 });
 
 describe("Confirming a live deployment", () => {
@@ -138,7 +164,7 @@ describe("Confirming a live deployment", () => {
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByLabelText(/Why without/)).toBeNull();
     expect(screen.getByText(/Only an Owner may deploy to a live client alone/)).toBeVisible();
-    expect(screen.getByText(/Before 31 Dec 2026, 12:25 Cairo time/)).toBeVisible(); // the end counts from the dry-run
+    expect(screen.getByText(/Until 12:25, Cairo time/)).toBeVisible(); // the end counts from the dry-run
     await user.click(screen.getByRole("button", { name: "Confirm and wait for approval" }));
     await code(user, "Confirm a deployment after its dry-run");
     expect(await screen.findByText("Confirmed. It waits for a second person.")).toBeVisible();
@@ -228,7 +254,7 @@ describe("Confirming a live deployment", () => {
   it("only the requester may confirm, and a reconcile needs no approval: the plain form", async () => {
     start();
     open(OWNER_ME, live({ requested_by: "someone@example.test" }));
-    expect(await screen.findByText("Only the requester (someone@example.test) can confirm this deployment.")).toBeVisible();
+    expect(await screen.findByText("Only Op, who asked for it, can confirm it.")).toBeVisible();
     cleanup();
     open(OWNER_ME, live({ kind: "reconcile", reconciles: "d0" }));
     expect(await screen.findByRole("button", { name: "Confirm deployment" })).toBeVisible();
@@ -244,11 +270,35 @@ describe("Confirming a live deployment", () => {
 });
 
 describe("The second person", () => {
+  it.each([
+    ["waits for the second person", waiting(), "Waiting for approval"],
+    ["is approved", waiting({ approved_by: "second@example.test" }), "Confirmed"],
+    ["needs nobody else", live({ state: "approved", approval_rule: "single_holder" }), "Confirmed"],
+  ])("the badge of a deployment that %s", async (_name, row, says) => {
+    renderPart(<DeploymentStateBadge row={row} />, DEPLOYER);
+    expect(await screen.findByText(says)).toBeVisible();
+  });
+
+  it("opens the list of deployments with deploy.approve and a client reader only, and is offered no deploy", async () => {
+    renderApp("/deployments", APPROVER, (_request, url) => (url.pathname === "/api/deployments/" ? Response.json({ ...page([waiting()]), summary: { failed_30_days: 0 } }) : undefined));
+    const table = within(await screen.findByRole("table", { name: "Deployment history" }));
+    expect(table.getByText("server-one")).toBeVisible();
+    expect(table.getAllByText("Waiting for approval")[0]).toBeInTheDocument();
+    expect(table.queryByText("Confirmed")).toBeNull();
+    cleanup();
+    renderApp("/deployments", { ...APPROVER, language: "ar" }, (_request, url) => (url.pathname === "/api/deployments/" ? Response.json({ ...page([waiting()]), summary: { failed_30_days: 0 } }) : undefined));
+    expect((await screen.findAllByText("مستني الموافقة"))[0]).toBeInTheDocument();
+    expect(screen.queryByText("متأكّد")).toBeNull();
+    expect(screen.queryByRole("button", { name: "New deployment" })).toBeNull();
+  });
+
   it("opens the page with deploy.approve alone, sees who, what and where, and approves the plan they saw with a fresh code", async () => {
     const user = start();
     const { sent } = open(APPROVER, waiting(), { approve: () => waiting({ approved_by: "second@example.test", approved_at: "2026-12-31T10:01:00Z" }) }, "deploy.approve");
     const facts = await screen.findByLabelText("What you approve");
-    for (const text of ["Op (op@example.test)", "v1.0.0 → v1.2.0", "Client A (client-a)", "server-one", "monthly update"]) expect(within(facts).getByText(text)).toHaveClass("font-sans"); // a bare <bdi> reads as code
+    for (const text of ["Op (op@example.test)", "Client A (client-a)"]) expect(within(facts).getByText(text)).toHaveClass("font-sans"); // a bare <bdi> reads as code
+    for (const text of ["v1.0.0", "v1.2.0", "server-one", "monthly update"]) expect(within(facts).getByText(text)).toBeVisible();
+    expect(screen.getByRole("region", { name: "Dry-run" })).toHaveTextContent("The dry-run passed"); // the plan they approve is open for them
     expect(screen.getByText(/must stay signed in too, until the run starts/)).toBeVisible();
     const button = screen.getByRole("button", { name: "Approve this deployment" });
     await user.type(screen.getByRole("textbox", { name: "Type client-a to approve" }), "client-");
@@ -256,7 +306,7 @@ describe("The second person", () => {
     await user.type(screen.getByRole("textbox", { name: "Type client-a to approve" }), "a");
     await user.click(button);
     await code(user, "Approve another person's deployment to a live client");
-    expect(await screen.findByText("Confirmed. Only the requester (op@example.test) can start the run.")).toBeVisible();
+    expect(await screen.findByText("Confirmed. Only Op, who asked for it, can start the run.")).toBeVisible();
     expect(sent.filter(([name]) => name === "step-up")).toEqual([["step-up", "deploy.approve"]]);
     expect(sent.at(-1)).toEqual(["approve", { confirm: "client-a", dry_run_digest: DIGEST }]);
   });
@@ -305,7 +355,8 @@ describe("The run of a live deployment", () => {
     expect(await screen.findByText("Approved by second@example.test.")).toBeVisible();
     expect(screen.getByText(/This is a live site\./)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Start the run" }));
-    expect(await screen.findByText("Queued: waiting for the SSH worker to pick the run up.")).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 2, name: "Deploying v1.2.0 to Client A" })).toBeVisible();
+    expect(screen.getByText("Queued")).toBeVisible();
     expect(sent).toEqual([["run", {}]]);
   });
 
@@ -322,6 +373,33 @@ describe("The run of a live deployment", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(within(note).getByRole("link", { name: "Open Client A's deployments" })).toHaveAttribute("href", "/clients/c1?tab=platform");
     expect(screen.getByRole("button", { name: "Cancel deployment" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start the run" })).toBeNull(); // hidden, not grey: it can only be refused again
+    expect(screen.queryByText("Confirmed. Nothing runs until you start it.")).toBeNull();
+  });
+
+  it("another refusal of the run keeps the button: it can be tried again", async () => {
+    const user = start();
+    const { sent } = open(OWNER_ME, waiting({ approved_by: "second@example.test" }), { run: () => apiError(409, "server_busy") });
+    for (const times of [1, 2]) {
+      await user.click(await screen.findByRole("button", { name: "Start the run" }));
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(sent).toHaveLength(times);
+    }
+  });
+
+  it("a double press sends one request, and none after it was accepted while the page still shows the old step", async () => {
+    start();
+    // the server's answer to a read stays "approved" for a moment after the 202
+    const { sent } = open(OWNER_ME, waiting({ approved_by: "second@example.test" }), { run: () => waiting({ approved_by: "second@example.test" }) });
+    const button = await screen.findByRole("button", { name: "Start the run" });
+    const form = button.closest("form")!;
+    act(() => { form.requestSubmit(); form.requestSubmit(); }); // both before React draws the first
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await act(() => vi.advanceTimersByTimeAsync(200)); // accepted by now
+    fireEvent.submit(form);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(sent).toEqual([["run", {}]]);
+    expect(screen.getByRole("button", { name: "Start the run" })).toBeDisabled();
   });
 
   it("the same found by the worker: nothing ran, ask again, and no alert is announced that was never raised", async () => {
@@ -329,7 +407,7 @@ describe("The run of a live deployment", () => {
     const ended = waiting({ state: "failed_nothing_changed", refusal: "approver_not_eligible", approved_by: "second@example.test", confirm_until: null });
     open(DEPLOYER, ended);
     expect(await screen.findByText(new RegExp(ENDED_ASK_AGAIN))).toBeVisible();
-    expect(screen.queryByText(/Alert raised/)).toBeNull();
+    expect(screen.queryByText(/alert was raised/i)).toBeNull();
     for (const refusal of ["approver_not_eligible", "approver_required", "approval_missing", "server_release_unverified", "release_not_signed"]) expect(raisedAlert({ ...ended, refusal })).toBeNull();
   });
 
@@ -337,16 +415,16 @@ describe("The run of a live deployment", () => {
     start();
     const run = { phase: "run" as const, seq: 0, step: "migrate", status: "ok", exit_status: 0, duration_ms: 1200 };
     open(DEPLOYER, live({ state: "running", started_at: "2026-12-31T10:00:00Z", confirm_until: null, steps: [run] }));
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("button", { name: /^Technical details/ }));
     expect(within(await screen.findByRole("list", { name: "Run steps" })).getAllByRole("listitem")).toHaveLength(1);
     expect(screen.queryByText(/live gate/i)).toBeNull();
     cleanup();
     open(DEPLOYER, live({ state: "unknown", result: "lost", confirm_until: null }));
-    expect(await screen.findByRole("button", { name: "Reconcile" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Ask the server again" })).toBeVisible();
   });
 });
 
 describe("The live steps in Arabic", () => {
-  const ar = (text: string) => BOARD_AR[text] ?? text;
   const inArabic = (me: Me): Me => ({ ...me, language: "ar" });
 
   it("the Owner's two choices, the reason and the refusal", async () => {
@@ -355,9 +433,9 @@ describe("The live steps in Arabic", () => {
     expect(await screen.findByRole("radio", { name: "استنى موافقة شخص تاني" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "انشر لوحدك كمالك" }));
     await user.type(screen.getByLabelText(/ليه من غير شخص تاني/), "تصليح مستعجل");
-    await user.type(screen.getByRole("textbox", { name: (name) => name.replace(PLAIN, "") === "اكتب client-a للتأكيد" }), "client-a");
+    await user.type(screen.getByRole("textbox", { name: (name) => name.replace(PLAIN, "") === "اكتب client-a علشان تأكّد" }), "client-a");
     await user.click(screen.getByRole("button", { name: "أكّد من غير شخص تاني" }));
-    expect(await screen.findByText(ar(REFUSAL_TEXT.server_release_unverified!))).toBeVisible();
+    expect(await screen.findByText(describeCodeIn("server_release_unverified", "ar"))).toBeVisible();
   });
 
   it("the approver's form and the word to keep the panel open", async () => {
@@ -369,7 +447,7 @@ describe("The live steps in Arabic", () => {
 
   it("every sentence of these steps has its Arabic, and none is left over", () => {
     const source = readSources([".tsx", ".ts"]).filter(([path]) => /features\/deployments\/[^/]+$/.test(path) && !path.includes(".test.")).map(([, text]) => text).join("\n");
-    const live = readSources([".tsx"]).find(([path]) => path.endsWith("deployments/LiveApproval.tsx"))![1];
+    const live = readSources([".tsx"]).filter(([path]) => /deployments\/(LiveApproval|DeploymentPage)\.tsx$/.test(path)).map(([, text]) => text).join("\n");
     const used = [...live.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]!).filter((text) => /^[A-Z][a-z]+ .*|· section$/.test(text));
     expect(used.length).toBeGreaterThan(25);
     expect([...used, ...LIVE_ERROR_SENTENCES, ENDED_ASK_AGAIN].filter((text) => !Object.hasOwn(BOARD_AR, text))).toEqual([]);

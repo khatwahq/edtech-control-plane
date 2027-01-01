@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Severity } from "@/components/ui/severity";
+import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
-import { QUIET_REFUSALS, REFUSAL_TEXT, RESULT_TEXT, describeCode } from "./codes";
+import { QUIET_REFUSALS, REFUSAL_TEXT, RESULT_TEXT, describeCode, describeCodeIn } from "./codes";
 import type { Deployment } from "./deploymentsApi";
 
 /** How often the page asks again while something can still change (WORKFLOWS.md §2.4). */
@@ -30,6 +32,27 @@ export function awaitsApproval(row: Deployment): boolean {
   return row.state === "approved" && row.approval_rule === "second_person" && !row.approved_by;
 }
 
+/**
+ * One request for each press: a second press before the page has drawn the first one sends nothing. After an accepted
+ * one it stays shut until the deployment moves on (the form is drawn anew then), and a refused one can be sent again.
+ */
+export function useSendOnce(): [busy: boolean, send: <T extends { error?: unknown }>(request: () => PromiseLike<T>) => Promise<T | null>] {
+  const sent = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const send = useCallback(async <T extends { error?: unknown }>(request: () => PromiseLike<T>) => {
+    if (sent.current) return null;
+    sent.current = true;
+    setBusy(true);
+    const result = await request();
+    if (result.error) {
+      sent.current = false;
+      setBusy(false);
+    }
+    return result;
+  }, []);
+  return [busy, send];
+}
+
 /** The step of a live deployment that was refused: one code can mean another thing at another step. */
 export type LiveStep = "confirm" | "approve" | "run" | "run_alone";
 
@@ -53,12 +76,6 @@ const LIVE_ERRORS: Record<LiveStep, Record<string, string>> = {
   },
 };
 
-/** The sentence of a refusal on a live client's deployment, in English (LIVE_DEPLOY_AR has each one's Arabic). */
-export function liveErrorText(error: unknown, step: LiveStep): string {
-  const code = (error as Partial<ApiError> | null)?.code ?? "";
-  return LIVE_ERRORS[step][code] ?? deployErrorText(error);
-}
-
 /** The refusals that only mean the approval stopped counting before the run: ask again. */
 const ASK_AGAIN = new Set(["approver_required", "approver_not_eligible"]);
 
@@ -70,6 +87,27 @@ export function asksAgain(code: string | undefined): boolean {
 export const ENDED_ASK_AGAIN = "The approval stopped counting before the run started, so nothing ran. Request it again.";
 
 export const LIVE_ERROR_SENTENCES = Object.values(LIVE_ERRORS).flatMap((byCode) => Object.values(byCode));
+
+/** `deployErrorText` in the reader's language. */
+export function useDeployErrorText(): (error: unknown) => string {
+  const { language } = useT();
+  const tx = useBoardText();
+  return useCallback((error) => {
+    const code = (error as Partial<ApiError> | null)?.code;
+    if (code && (Object.hasOwn(REFUSAL_TEXT, code) || code.startsWith("registry_"))) return describeCodeIn(code, language);
+    return tx(describeApiError(error));
+  }, [language, tx]);
+}
+
+/** The same for a step of a live client's deployment (LIVE_DEPLOY_AR has the Arabic of the step's own sentences). */
+export function useLiveErrorText(step: LiveStep): (error: unknown) => string {
+  const errorText = useDeployErrorText();
+  const tx = useBoardText();
+  return useCallback((error) => {
+    const own = LIVE_ERRORS[step][(error as Partial<ApiError> | null)?.code ?? ""];
+    return own ? tx(own) : errorText(error);
+  }, [step, errorText, tx]);
+}
 
 /**
  * The alert the end of this deployment raised, as the engine opens it: warning or critical results of the exit map

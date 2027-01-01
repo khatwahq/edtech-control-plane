@@ -387,6 +387,11 @@ document:** no invoice, draft or amount changes by itself.
 | `GET /api/finance/corrections/?state=&client=&offset=` | the same, with `client`, `invoice` and `period`; `state` is `open` when not given; 200 a page and `more` |
 | `POST /api/finance/invoices/<id>/correction/close/` | `{version, outcome, credit_note?, adjustment?, reason?}`: the correction's own `version`; the answer is the invoice |
 
+**On the screen** (`features/finance/InvoiceCorrection.tsx`, `page/OpenCorrections.tsx`): the invoice shows what was
+invoiced beside what the data says now, the difference, and the two decisions; Finance, Invoices lists the open ones above
+the table. It offers only this client's credit notes and adjustments in the right direction and currency; whether one is too
+old or already used is the API's to say. Settling makes no document: the credit note or the adjustment is written first.
+
 Without `clients.business_metrics` every figure is null and `figures` is `"hidden"`. Then `closed` says the outcome,
 when and by whom only: the document (its id or number finds its amount on another invoice) and the reason (free text) are
 null. The audit event names neither; the decision's own row does.

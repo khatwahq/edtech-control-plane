@@ -239,6 +239,16 @@ def test_assign_and_unassign_and_the_archived_client_rule(manager):
     assert [s["id"] for s in listed] == [str(second.pk)]
 
 
+def test_the_list_of_one_client_holds_only_its_servers(manager):
+    one, other = make_client(), make_client()
+    mine = {str(make_server(client=one).pk), str(make_server(client=one).pk)}
+    make_server(client=other)
+    make_server()
+    answer = manager.get(f"/api/servers/?client={one.pk}").json()
+    assert {row["id"] for row in answer["results"]} == mine
+    assert answer["count"] == 2
+
+
 def test_assigning_needs_a_visible_client(clock):
     servers_only = sign_in(clock, "servers-only@example.test", {"servers.manage": "all"})
     client, server = make_client(), make_server()

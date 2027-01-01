@@ -221,10 +221,9 @@ describe("Today: empty, loading and failing", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("says so when the role has no section at all, and points to the overview", async () => {
+  it("says so when the role has no section at all", async () => {
     open({ sections: {} }, { ...ME, permissions: {} });
     expect(await screen.findByText("Nothing assigned to you here")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open the overview" })).toHaveAttribute("href", "/overview");
   });
 
   it("shows a loading line, then an error with Try again when the read fails", async () => {
@@ -560,6 +559,17 @@ describe("Today: the keyboard", () => {
     expect(onboarding.getByText("Client C").tagName).toBe("BDI");
   });
 
+  it("says in Arabic an alert it knows, and an onboarding's step, and leaves the others as the server sent them", async () => {
+    const alerts = ["The nightly backup of server web-1 (Sample) failed.", "Something new about web-1."].map((text, index) => ({ ...ALERT, id: `n${index}`, severity: "warning" as const, version: 1, text }));
+    const [first] = FULL.sections.onboardings!.results;
+    open({ sections: { ...FULL.sections, alerts: { ...FULL.sections.alerts!, results: alerts }, onboardings: { ...FULL.sections.onboardings!, results: [{ ...first!, current_step: "Create server" }] } } }, { ...ME, language: "ar" });
+    const rows = await screen.findByRole("list", { name: "الحاجات اللي مستنياك" });
+    const said = rows.textContent!.replace(/[\u2066-\u2069]/g, "");
+    expect(said).toContain("النسخة الاحتياطية اليومية بتاعة سيرفر web-1 (Sample) فشلت.");
+    expect(said).toContain("Something new about web-1.");
+    expect(said).toContain("مستني خطوة إنشاء السيرفر");
+  });
+
   it("keeps nothing in the browser's storage", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const user = userEvent.setup();
@@ -589,7 +599,7 @@ describe("Today: Arabic", () => {
 
 const READER: Me = { ...ME, permissions: { ...ME.permissions, "servers.view": "all" } };
 const row = (id: string, state: HealthState): FleetRow => ({
-  id, label: `srv-${id}`, client_id: null, client_name: null, stage: null, provider: "x", status: "active", state, since: null, version: null,
+  id, label: `srv-${id}`, client_id: null, client_name: null, stage: null, provider: "x", address: "", vcpu: null, ram_mb: null, disk_gb: null, certificate_days_left: null, status: "active", state, since: null, version: null,
   cpu_pct: null, mem_pct: null, disk_pct: null, p95_ms: null, errors_5xx_pct: null, uptime_30d: null, last_report_at: null, report_fresh: true,
   alerts: { critical: 0, warning: 0, info: 0 }, features_days_left: null, renewal_date: null, worst: 0,
 });
@@ -678,7 +688,7 @@ describe("Today: the fleet (the Servers block)", () => {
     expect(within(kpi("السيرفرات")).getByText("كلها بخير")).toBeVisible();
     const card = within(rail().getByRole("region", { name: "السيرفرات" }));
     expect(card.getByText(`${total} / ${total}`).tagName).toBe("BDI");
-    expect(card.getByText(`${total} / ${total}`).parentElement).toHaveTextContent(`${total} / ${total} شغالين`);
+    expect(card.getByText(`${total} / ${total}`).parentElement).toHaveTextContent(`${total} / ${total} شغّالين`);
     if (unmonitored === 0) expect(card.queryByText(/متراقب/)).toBeNull();
     else expect(card.getByText(exact(text))).toBeVisible();
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);
@@ -699,14 +709,12 @@ describe("Today: the fleet (the Servers block)", () => {
 });
 
 describe("Today: the sidebar", () => {
-  it("lists Today first; the Overview is not a sidebar entry but keeps its page, in the command search", async () => {
-    const { router } = open(FULL);
-    const today = await screen.findByRole("link", { name: "Today" });
-    expect(today).toHaveAttribute("href", "/");
-    expect(screen.queryByRole("link", { name: "Overview" })).toBeNull();
+  it("lists Today first, and there is no Overview page any more", async () => {
+    open(FULL);
+    expect(await screen.findByRole("link", { name: "Today" })).toHaveAttribute("href", "/");
     const user = userEvent.setup();
     await user.keyboard("{Control>}k{/Control}");
-    await user.click(await screen.findByRole("option", { name: /Overview/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/overview"));
+    expect(await screen.findByRole("option", { name: /Today/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Overview/ })).toBeNull();
   });
 });

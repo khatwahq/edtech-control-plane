@@ -39,9 +39,9 @@ describe("The finance page's words", () => {
     expect(plain(rate(750))).toBe("7.5 %");
     expect(day("2026-12-20")).toBe("20 ديسمبر 2026");
     expect(month("2026-11")).toBe("نوفمبر 2026");
-    expect([tx("{n} days", { n: 7 }), tx("{n} days", { n: 14 })]).toEqual(["7 أيام", "14 يوم"]);
+    expect([tx("{n} days · state", { n: 7 }), tx("{n} days · state", { n: 14 })]).toEqual(["7 أيام", "14 يوم"]);
     expect(tx("EGP has 2 decimal places at most.")).toBe("EGP بتقبل رقمين عشريين بالكتير.");
-    expect([base.money(800000, "EGP"), base.day("2026-12-20"), base.month("2026-11"), base.tx("{n} days", { n: 7 })]).toEqual(["EGP 8,000.00", "20 Dec 2026", "Nov 2026", "7 days"]);
+    expect([base.money(800000, "EGP"), base.day("2026-12-20"), base.month("2026-11"), base.tx("{n} days · state", { n: 7 })]).toEqual(["EGP 8,000.00", "20 Dec 2026", "Nov 2026", "7 days"]);
   });
 
   it("puts a contract's terms in one line in either language", () => {

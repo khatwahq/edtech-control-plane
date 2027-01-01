@@ -13,13 +13,15 @@ import { Switch } from "@/components/ui/switch";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
 import { isOwner } from "@/features/fleet/hostRules";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { CUSTOM, ChooseForm, ReapplyForm } from "@/features/packages/ClientPackage";
-import { deliverable, deliveriesOf } from "@/features/packages/deliveryRules";
+import { deliverable, deliveriesOf, hasNoServer } from "@/features/packages/deliveryRules";
 import { DeliverDialog, FeaturesFileSection, HeldBanner, SignForm } from "@/features/packages/FeaturesFile";
 import { MacRotationStatus } from "@/features/packages/MacRotation";
 import { featureLabel, missingRequirements } from "@/features/packages/featureRules";
 import {
   type CatalogFeature,
+  type Package,
   useGetCatalogQuery,
   useGetClientPackageQuery,
   useGetPackagesQuery,
@@ -49,7 +51,7 @@ import { PoweredByCard } from "./PoweredByCard";
 const POLL_MS = 10_000;
 
 /** Where the newest file stands: what the card "What you see after Apply" and the Status row say. */
-type Phase = "none" | "waiting" | "held" | "ready" | "applying" | "live" | "failed";
+type Phase = "none" | "waiting" | "held" | "ready" | "applying" | "live" | "failed" | "unknown";
 
 /**
  * What comes next for a request the signer has not picked up yet. The panel does not know then whether a normal file
@@ -78,8 +80,10 @@ function phaseOf(requests: SigningRequest[], file: FeatureFile | undefined, deli
   if (!file || !deliveries || deliveries.servers.length === 0) return { phase: "none", reason: "" };
   const newest = deliveries.servers.map((server) => deliveriesOf(deliveries, file.id, server.id)[0]);
   if (newest.some((row) => row && (row.state === "queued" || row.state === "running"))) return { phase: "applying", reason: "" };
-  const bad = newest.find((row) => row && ["refused", "failed", "unknown"].includes(row.state));
+  const bad = newest.find((row) => row && ["refused", "failed"].includes(row.state));
   if (bad) return { phase: "failed", reason: deliveryText(bad.result) };
+  // the connection ended before the server answered: the file may be on it, so this is never called a failure
+  if (newest.some((row) => row?.state === "unknown")) return { phase: "unknown", reason: "" };
   if (newest.every((row) => row?.state === "confirmed")) return { phase: "live", reason: "" };
   return { phase: "ready", reason: "" };
 }
@@ -160,21 +164,28 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   useEffect(() => setPoll(undecided || delivering ? POLL_MS : 0), [undecided, delivering]);
 
   // the choice made on this screen and not recorded yet: null until the person changes the plan or a module
-  const [draft, setDraft] = useState<{ choice: string; features: string[] } | null>(null);
+  // `from` is the package it started from, as it was then: a package can be edited meanwhile, in the tab "Manage this list" opens
+  const [draft, setDraft] = useState<{ choice: string; features: string[]; from?: Package } | null>(null);
   const [applying, setApplying] = useState(false);
   const [details, setDetails] = useState(false);
 
   const chosenChoice = chosen?.package?.id ?? (chosen?.custom ? CUSTOM : "");
   const choice = draft?.choice ?? chosenChoice;
+  const packageOf = (id: string) => packages?.find((item) => item.id === id);
+  // a picked package is recorded as it is now, so that is what the switches show; a set the person changed stays theirs
+  const picked = draft && draft.choice !== CUSTOM ? packageOf(draft.choice) : undefined;
   const live = deliveries?.confirmed ? files.find((file) => file.id === deliveries.confirmed?.file) : undefined;
   // with no package chosen the switches start from what the servers run, never from "nothing": a set built on an empty
   // list would take every module away from people who use them
   const running = runningOf(deliveries, filesQuery.currentData?.results);
   const start = chosen ? chosen.features : running.state === "known" ? choosableOf(running.modules, catalog) : [];
-  const features = draft?.features ?? start;
+  const features = picked?.features ?? draft?.features ?? start;
   // what runs now, unchanged, is not a change; a custom set equal to it has nothing to apply
   const sameChoice = draft?.choice === chosenChoice || (!chosen && running.state === "known" && draft?.choice === CUSTOM);
-  const dirty = draft !== null && (!sameChoice || !sameSet(draft.features, start));
+  const dirty = draft !== null && (!sameChoice || !sameSet(features, start));
+  const gone = draft !== null && draft.choice !== CUSTOM && packages !== undefined && !picked;
+  const startedFrom = draft?.choice === CUSTOM && draft.from ? packageOf(draft.from.id) : undefined;
+  const changedSince = startedFrom && !sameSet(startedFrom.features, draft!.from!.features) ? startedFrom : undefined;
   const runningQueries = [deliveriesQuery, filesQuery];
   const runningFailed = runningQueries.filter((query) => query.isError && !query.currentData);
   const reading = !chosen && runningFailed.length === 0 && runningQueries.some((query) => !query.currentData);
@@ -182,7 +193,6 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
 
   useEffect(() => { if (draft && !dirty && !applying) setDraft(null); }, [draft, dirty, applying]);
 
-  const packageOf = (id: string) => packages?.find((item) => item.id === id);
   // the package a module is "in plan" against: the chosen one, or the one a custom set started from
   const plan = choice === CUSTOM ? chosen?.package?.id ?? "" : choice; // "" is no plan: nothing is in it or out of it
   const anchor = packageOf(plan)?.features;
@@ -203,21 +213,24 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     const runs = choosableOf(runningNow, catalog);
     // the package again only when what runs is that package as it is now; else a set of its own
     const same = [live?.package, chosen?.package?.id].map((id) => packageOf(id ?? "")).find((item) => item && sameSet(item.features, runs));
-    setDraft({ choice: same?.id ?? CUSTOM, features: runs });
+    setDraft({ choice: same?.id ?? CUSTOM, features: runs, from: same });
   }
 
+  const startOf = choice === CUSTOM ? draft?.from : packageOf(choice); // what a set changed by hand starts from
   function pick(value: string) {
-    if (value === CUSTOM) return setDraft({ choice: CUSTOM, features });
-    setDraft({ choice: value, features: packageOf(value)?.features ?? [] });
+    if (value === CUSTOM) return setDraft({ choice: CUSTOM, features, from: startOf });
+    const from = packageOf(value);
+    setDraft(from ? { choice: value, features: from.features, from } : null); // not offered any more: it can only be the recorded one
   }
   function toggle(key: string, on: boolean) {
     const order = (catalog ?? []).map((feature) => feature.key);
-    setDraft({ choice: CUSTOM, features: order.filter((candidate) => (candidate === key ? on : features.includes(candidate))) });
+    setDraft({ choice: CUSTOM, from: startOf, features: order.filter((candidate) => (candidate === key ? on : features.includes(candidate))) });
   }
 
   const options = [
     ...(packages ?? []).map((item) => ({ value: item.id, label: item.name })),
     ...(chosen?.package && !packageOf(chosen.package.id) ? [{ value: chosen.package.id, label: chosen.package.name }] : []),
+    ...(gone && draft.choice !== chosen?.package?.id ? [{ value: draft.choice, label: draft.from?.name ?? "" }] : []),
     ...(notKnown ? [] : [{ value: CUSTOM, label: tx("A custom set") }]), // a custom set starts from the switches
   ];
 
@@ -245,6 +258,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     applying: { tone: "blue", text: tx("Applying…") },
     live: { tone: "ok", text: tx("Live on the server") },
     failed: { tone: "bad", text: tx("Could not apply") },
+    unknown: { tone: "warn", text: tx("Not known if it was applied") },
   };
   const here = status[phase];
   // what "Right now" is read from: one that failed or is on its way is not "not applied yet"
@@ -260,9 +274,12 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
   const extraNote: Partial<Record<Phase, string>> = {
     waiting: tx(WAITING[requests.find((row) => row.state === "pending")?.kind ?? "renewal"]),
     held: held.every(sentByItself)
-      ? tx("On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.")
+      ? tx(hasNoServer(deliveries)
+        ? "On hold. If no Owner cancels it, it is signed when the hold ends."
+        : "On hold. If no Owner cancels it, it is signed when the hold ends and sent to the server by itself.")
       : tx("On hold. Any Owner can cancel it before it is signed."),
     ready: tx("Signed. Send it to the server to finish."),
+    unknown: tx("No clear answer came from the server. It may have been applied."),
   };
 
   const planName = live ? (live.package_name ?? tx("A custom set")) : "—";
@@ -272,7 +289,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
     <div className="flex flex-col gap-5">
       {(held.length > 0 || shownRotation) && (
         <div className="flex flex-col gap-3">
-          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} />)}
+          {held.map((row) => <HeldBanner key={row.id} row={row} catalog={catalog} noServer={hasNoServer(deliveries)} />)}
           {shownRotation && <MacRotationStatus rotation={shownRotation} deliveries={deliveries} />}
         </div>
       )}
@@ -301,7 +318,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               </div>
             ) : (<>
             <div className="max-w-[420px]">
-              <FormField label={tx("Plan")}>
+              <FormField label={tx("Plan")} manage={<ManageListLink list="packages" />}>
                 <SearchableSelect
                   label={tx("Plan")}
                   value={choice}
@@ -336,12 +353,12 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <div role="status" aria-busy="true" aria-label={tx("Loading")} className="flex flex-col gap-3.5">
                 {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-7 rounded-md" />)}
               </div>
-            ) : !notKnown && <div className="flex flex-col gap-3.5">
+            ) : !notKnown && <div className="flex flex-col">
               {modules.map((feature, index) => {
                 const on = features.includes(feature.key);
                 const extra = on && anchor !== undefined && !anchor.includes(feature.key);
                 return (
-                  <div key={feature.key} className={cn("flex items-center gap-3", index > 0 ? "min-h-[45px] border-t border-line" : "min-h-[44px]")}>
+                  <div key={feature.key} className={cn("flex min-h-[58px] items-center gap-3 py-2.5", index > 0 && "border-t border-line")}>
                     <Switch checked={on} disabled={!canEdit} onCheckedChange={(next) => toggle(feature.key, next)} aria-label={tx(feature.label)} />
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx(feature.label)}</span>
@@ -357,6 +374,13 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
                 );
               })}
             </div>}
+            {gone && <p role="alert" className="text-[12.5px] text-bad">{fill("The package {name} is not offered any more. Pick another one.", { name: draft.from?.name ?? "" })}</p>}
+            {changedSince && (
+              <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-soft px-3.5 py-2.5 text-meta leading-[1.65] text-t2">
+                <span className="min-w-0">{fill("The package {name} changed while you were choosing. The modules here are still your own set.", { name: changedSince.name })}</span>
+                <Button variant="secondary" size="compact" className="ms-auto" onClick={() => pick(changedSince.id)}>{tx("Pick it again")}</Button>
+              </div>
+            )}
             {missing.length > 0 && (
               <p role="alert" className="text-[12.5px] text-bad">
                 {tx("Some modules need others that are off:")} {missing.map((key) => tx(catalog?.find((feature) => feature.key === key)?.label ?? key)).join(", ")}.
@@ -369,7 +393,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <StatusBadge tone="warn" dot>{tx("Changes not applied yet")}</StatusBadge>
               <span className="ms-auto flex items-center gap-2">
                 <Button variant="ghost" disabled={!dirty} onClick={() => setDraft(null)}>{tx("Discard")}</Button>
-                <Button disabled={missing.length > 0 && dirty} onClick={() => setApplying(true)}>{tx("Apply")}</Button>
+                <Button disabled={gone || (missing.length > 0 && dirty)} onClick={() => setApplying(true)}>{tx("Apply")}</Button>
               </span>
             </div>
           )}
@@ -399,9 +423,9 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               {after("live", <StatusBadge tone="ok" dot><Check aria-hidden="true" strokeWidth={2} className="size-3" />{tx("Live on the server")}</StatusBadge>, tx("Students already see the change."))}
               {after("failed", <StatusBadge tone="bad" dot>{tx("Could not apply")}</StatusBadge>, phase === "failed" && reason ? tx(reason) : tx("Plain reason and a Try again button."), true)}
               <div className="flex gap-2">
-                {toDeliver && (phase === "failed" || phase === "ready") ? (
+                {toDeliver && (phase === "failed" || phase === "unknown" || phase === "ready") ? (
                   <DeliverDialog file={toDeliver.file} clientName={client.name} servers={toDeliver.servers} variant="secondary" size="compact"
-                    label={phase === "failed" ? tx("Try again · rule") : tx("Deliver")} />
+                    label={phase !== "ready" ? tx("Try again · rule") : undefined} />
                 ) : (
                   <Button variant="secondary" size="compact" disabled>{tx("Try again · rule")}</Button>
                 )}
@@ -414,9 +438,10 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
               <Button variant="ghost" aria-expanded={details} onClick={() => setDetails(!details)}
                 className="h-auto w-full justify-start gap-3 rounded-xl px-[18px] py-3.5 font-normal hover:bg-transparent">
                 <ChevronRight aria-hidden="true" strokeWidth={1.75} className={cn("size-3.5 text-t3 rtl:rotate-180", details && "rotate-90 rtl:rotate-90")} />
-                <span className="w-[72px] whitespace-normal text-start text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx("Technical details")}</span>
-                <StatusBadge>{tx("Owners")}</StatusBadge>
-                <span className="ms-auto max-w-[110px] whitespace-normal text-start text-[12px] leading-[1.35] text-t3 ar:text-[12.5px]">{tx("Signing, file version, hashes")}</span>
+                <span className="flex min-w-0 flex-1 flex-col gap-1 text-start">
+                  <span className="flex items-center gap-2 text-[13.5px] font-medium text-t1 ar:text-[14px]">{tx("Technical details")}<StatusBadge>{tx("Owners")}</StatusBadge></span>
+                  <span className="whitespace-normal text-[12px] leading-[1.4] text-t3 ar:text-[12.5px]">{tx("Signing, file version, hashes")}</span>
+                </span>
               </Button>
             </section>
           )}
@@ -428,7 +453,7 @@ export function FeaturesTab({ client }: { client: ClientDetail }) {
         </div>
       )}
       {applying && (
-        <ApplyDialog open onOpenChange={setApplying} clientId={client.id} needsChoose={needsChoose} dirty={dirty} draft={draft}
+        <ApplyDialog open onOpenChange={setApplying} clientId={client.id} needsChoose={needsChoose} dirty={dirty} draft={draft && { choice: draft.choice, features }}
           canManage={canManage} canSign={canSign} catalog={catalog} />
       )}
     </div>

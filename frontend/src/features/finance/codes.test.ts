@@ -16,6 +16,7 @@ const SERVICES = readFrontendFile("../backend/finance/services.py");
 const SETTINGS = readFrontendFile("../backend/finance/finance_settings.py");
 const EXCEPTIONS = readFrontendFile("../backend/finance/exceptions.py");
 const MODELS = readFrontendFile("../backend/finance/models.py");
+const CORRECTIONS = readFrontendFile("../backend/finance/corrections.py");
 
 function refusalCodes(text: string): string[] {
   return [...text.matchAll(/\b(?:AuditedConflict|Conflict|Forbidden|Invalid|NotFound|VersionRequired)\([\s\S]*?,\s*"([a-z_]+)",?\s*\)/g)].map((match) => match[1]!);
@@ -174,7 +175,7 @@ describe("invoice and payment refusals in plain words", () => {
   });
 
   it("covers every refusal of the invoice writes", () => {
-    const codes = [...refusalCodes(INVOICES), ...pickedCodes(INVOICES), ...refusalCodes(EXCEPTIONS), "stale_version", "step_up_required"];
+    const codes = [...refusalCodes(INVOICES), ...refusalCodes(CORRECTIONS), ...pickedCodes(INVOICES), ...refusalCodes(EXCEPTIONS), "stale_version", "step_up_required"];
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(INVOICE_REFUSAL_TEXT, code))).toEqual([]);
   });
 
@@ -254,7 +255,8 @@ const CURRENCIES = readFrontendFile("../backend/core/currencies.py");
 describe("a currency that is not on the list", () => {
   it("is said by every form in the same words, in English and Arabic", () => {
     const code = /^CODE = "([a-z_]+)"$/m.exec(CURRENCIES)![1]!;
-    const sentence = /^MESSAGE = "(.+)"$/m.exec(CURRENCIES)![1]!;
+    // the server may still call the tab by its old name; the panel says the name in its menu
+    const sentence = /^MESSAGE = "(.+)"$/m.exec(CURRENCIES)![1]!.replace("Settings, Catalogs", "Settings, Lists");
     for (const say of [financeErrorText, fxErrorText, invoiceErrorText, paymentErrorText, expenseErrorKey, crmErrorText, refusal]) {
       expect(say({ status: 400, code })).toBe(sentence);
     }

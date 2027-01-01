@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Building2, CircleCheck, FileSignature } from "lucide-react";
+import { ArrowRight, Building2, CircleCheck, FileSignature } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 
@@ -16,6 +16,7 @@ import { clientPagePath } from "@/features/fleet/clientPath";
 import { CLIENT_SLUG_HINT, CLIENT_SLUG_MAX, clientSlugError, slugifyClientName } from "@/features/fleet/clientSlug";
 import type { ApiError } from "@/lib/api/errors";
 import { fieldErrors } from "@/lib/api/errorMessages";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { convertErrorText } from "./codes";
 import { type ProspectDetail, useConvertProspectMutation } from "./crmApi";
@@ -23,19 +24,21 @@ import { type ProspectDetail, useConvertProspectMutation } from "./crmApi";
 /** The client a converted lead became, as the refusal or the answer names it. */
 function ClientLinks({ clientId, name }: { clientId: string; name?: string }) {
   const me = useMe();
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
   const readsFinance = financeReaders.some((key) => hasPermission(me, key));
   return (
     <div className="flex flex-wrap gap-3">
       {readsFinance && (
         <Button asChild>
           <Link to={clientContractsPath(clientId)} className="space-x-2">
-            <FileSignature className="h-4 w-4" aria-hidden="true" /><span>Record the contract</span>
+            <FileSignature className="h-4 w-4" aria-hidden="true" /><span>{tx("Record the contract")}</span>
           </Link>
         </Button>
       )}
       <Button asChild variant={readsFinance ? "outline" : "default"}>
         <Link to={clientPagePath(clientId)} className="space-x-2">
-          <Building2 className="h-4 w-4" aria-hidden="true" /><span>{name ? `Open ${name}` : "Open the client"}</span>
+          <Building2 className="h-4 w-4" aria-hidden="true" /><span>{name ? fill("Open {name}", { name }) : tx("Open the client")}</span>
         </Link>
       </Button>
     </div>
@@ -55,6 +58,8 @@ function ClientLinks({ clientId, name }: { clientId: string; name?: string }) {
  * success state must outlive that. A converted lead gets no trigger, so it offers no Convert.
  */
 export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
   const [open, setOpen] = useState(false);
   // The slug follows the client's name until the person edits the slug by hand (`typedSlug`), then it stays theirs.
   const start = () => {
@@ -97,71 +102,69 @@ export function ConvertDialog({ prospect }: { prospect: ProspectDetail }) {
     <Dialog open={open} onOpenChange={reset}>
       {prospect.stage !== "converted" && (
         <DialogTrigger asChild>
-          <Button className="space-x-2"><ArrowRightLeft className="h-4 w-4" aria-hidden="true" /><span>Convert to client</span></Button>
+          <Button><ArrowRight aria-hidden="true" strokeWidth={1.75} className="size-3.5 rtl:rotate-180" />{tx("Convert to client")}</Button>
         </DialogTrigger>
       )}
       {open && (
         <DialogContent size="form" className="max-h-[90vh] flex flex-col overflow-hidden">
           {done ? (
             <>
-              <DialogHeader><DialogTitle>{prospect.name} is now a client</DialogTitle></DialogHeader>
+              <DialogHeader><DialogTitle>{fill("{name} is now a client", { name: prospect.name })}</DialogTitle></DialogHeader>
               <DialogDescription>
-                {done.name} was created as a customer client in UAT. The lead stays converted and keeps its history.
+                {fill("{name} was created as a customer client in UAT. The lead stays converted and keeps its history.", { name: done.name })}
               </DialogDescription>
-              <div role="status" className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-gray-800">
-                <CircleCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-green-600" aria-hidden="true" />
-                <p>No contract was recorded: the price and terms belong to the client's finance page.</p>
+              <div role="status" className="flex items-start gap-3 rounded-lg bg-ok-tint p-3.5 text-[13px] text-t1">
+                <CircleCheck className="mt-0.5 size-4 flex-none text-ok-text" aria-hidden="true" />
+                <p>{tx("No contract was recorded: the price and terms belong to the client's finance page.")}</p>
               </div>
               <DialogFooter className="sm:justify-between gap-3">
                 <ClientLinks clientId={done.clientId} name={done.name} />
-                <Button variant="outline" onClick={() => reset(false)}>Close</Button>
+                <Button variant="outline" onClick={() => reset(false)}>{tx("Close")}</Button>
               </DialogFooter>
             </>
           ) : (
             <>
-              <DialogHeader><DialogTitle>Convert {prospect.name} to a client</DialogTitle></DialogHeader>
+              <DialogHeader><DialogTitle>{fill("Convert {name} to a client", { name: prospect.name })}</DialogTitle></DialogHeader>
               <DialogDescription>
-                This creates a new customer client in UAT, active, that stops updates when its support ends. It can't be undone:
-                a mistake is fixed by archiving the client.
+                {tx("This creates a new customer client in UAT, active, that stops updates when its support ends. It can't be undone: a mistake is fixed by archiving the client.")}
               </DialogDescription>
-              <form className="flex min-h-0 flex-1 flex-col gap-4" onSubmit={submit} aria-label="Convert to client">
+              <form className="flex min-h-0 flex-1 flex-col gap-4" onSubmit={submit} aria-label={tx("Convert to client")}>
                 <div className="grid min-h-0 flex-1 gap-2 space-y-2 overflow-y-auto -mx-1 px-1 py-2">
-                  <Field label="Client name" hint="Prefilled from the lead's brand. You can change it here or later.">
+                  <Field label={tx("Client name")} hint={tx("Prefilled from the lead's brand. You can change it here or later.")}>
                     <Input required maxLength={200} value={draft.name} onChange={(event) => {
                       const name = event.target.value;
                       setDraft({ ...draft, name, slug: draft.typedSlug ? draft.slug : slugifyClientName(name) });
                     }} />
                   </Field>
-                  <FormError message={fields.name?.join(" ")} />
-                  <Field label="Slug" hint={`${CLIENT_SLUG_HINT} Typing it confirms the conversion.`}>
+                  <FormError message={fields.name?.map(tx).join(" ")} />
+                  <Field label={tx("Slug")} hint={`${tx(CLIENT_SLUG_HINT)} ${tx("Typing it confirms the conversion.")}`}>
                     <Input required maxLength={CLIENT_SLUG_MAX} dir="ltr" autoComplete="off" spellCheck={false} placeholder="sample-teacher"
                       aria-invalid={slugError || fields.slug ? true : undefined} value={draft.slug}
                       onChange={(event) => setDraft({ ...draft, slug: event.target.value.trim(), typedSlug: true })} />
                   </Field>
-                  <FormError message={slugError ?? fields.slug?.join(" ")} />
+                  <FormError message={slugError ? tx(slugError) : fields.slug?.map(tx).join(" ")} />
                   <div className="flex items-start gap-2 pt-2">
                     <Checkbox id="crm-convert-copy-contact" className="mt-0.5" checked={draft.copy}
                       onCheckedChange={(checked) => setDraft({ ...draft, copy: checked === true })} />
                     <div className="grid gap-1">
-                      <Label htmlFor="crm-convert-copy-contact">Copy the contact to the client</Label>
-                      <p className="text-sm text-muted-foreground">
-                        The lead's name, phone (or WhatsApp when there is no phone) and email, as the client's Teacher contact.
+                      <Label htmlFor="crm-convert-copy-contact">{tx("Copy the contact to the client")}</Label>
+                      <p className="m-0 text-[12.5px] text-t3">
+                        {tx("The lead's name, phone (or WhatsApp when there is no phone) and email, as the client's Teacher contact.")}
                       </p>
                     </div>
                   </div>
-                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700">
-                    <p className="font-medium text-gray-900">What stays on the lead</p>
+                  <div className="rounded-lg bg-soft p-3.5 text-[12.5px] leading-[1.7] text-t2">
+                    <p className="m-0 font-semibold text-t1">{tx("What stays on the lead")}</p>
                     <p className="mt-1">
-                      Its history, activities, follow-ups, notes, source and subject. Open follow-ups stay open. The client's page
-                      shows them as Sales history.
+                      {tx("Its history, activities, follow-ups, notes, source and subject. Open follow-ups stay open. The client's page shows them as Sales history.")}
                     </p>
                   </div>
                 </div>
-                <FormError message={error && !Object.keys(fields).length ? convertErrorText(error) : null} />
+                <FormError message={error && !Object.keys(fields).length ? tx(convertErrorText(error)) : null} />
                 {convertedTo && <ClientLinks clientId={convertedTo} />}
                 <DialogFooter>
-                  <Button type="button" variant="ghost" onClick={() => reset(false)}>Cancel</Button>
-                  <Button type="submit" disabled={busy || !ready || Boolean(convertedTo)}>{busy ? "Converting…" : "Convert"}</Button>
+                  <Button type="button" variant="ghost" onClick={() => reset(false)}>{tx("Cancel")}</Button>
+                  <Button type="submit" disabled={busy || !ready || Boolean(convertedTo)}>{tx(busy ? "Converting…" : "Convert")}</Button>
                 </DialogFooter>
               </form>
             </>

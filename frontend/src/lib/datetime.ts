@@ -107,6 +107,22 @@ export function cairoToday(now: Date = new Date()): string {
   return `${parts.year}-${two(parts.month)}-${two(parts.day)}`;
 }
 
+/** A calendar day some days before (or after) another, both YYYY-MM-DD; "" for what is not a day. */
+export function dayPlus(day: string, days: number): string {
+  const parts = dayParts(day);
+  return parts ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days)).toISOString().slice(0, 10) : "";
+}
+
+/** The first instant of a Cairo calendar day, in ISO 8601, whatever the browser's zone; "" for what is not a day. */
+export function cairoDayStart(day: string): string {
+  const parts = dayParts(day);
+  if (!parts) return "";
+  const midnight = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  // Cairo is 2 or 3 hours ahead, and changes at midnight: the start is where the day before ends
+  const start = [3, 2].map((hours) => midnight - hours * 3_600_000).find((at) => cairoDayOf(new Date(at).toISOString()) === day);
+  return start === undefined ? "" : new Date(start).toISOString();
+}
+
 /** One hour after `now`, as Cairo's day and "HH:MM" (what "Snooze 1 h" sends to the reschedule endpoint). */
 export function cairoPlusHour(now: Date = new Date()): { due_on: string; due_time: string } {
   const later = new Date(now.getTime() + 3_600_000);
@@ -147,6 +163,12 @@ export function formatRelativeDay(day: string | null | undefined, today: string 
 const AR_LONG_DAY = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const EN_PARTS = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
+/** 0 (Sunday) to 6 of a calendar day. */
+export function weekdayOf(day: string): number {
+  const parts = dayParts(day);
+  return parts ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay() : 0;
+}
+
 /**
  * A page's date line for a Cairo calendar day (YYYY-MM-DD): "Thu 17 Dec 2026" (the page's CSS makes it upper case) or
  * "الخميس، 17 ديسمبر 2026", Western digits in both. Null for a value that is not a day.
@@ -182,6 +204,14 @@ export function formatDayIn(day: string | null | undefined, language: "en" | "ar
   return parts ? AR_DAY.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : "—";
 }
 
+const AR_PLURAL = new Intl.PluralRules("ar");
+
+/** A count of a unit in Arabic: "يوم", "يومين", "3 أيام", "14 يوم". */
+function arCount(count: number, [one, two, few]: [string, string, string]): string {
+  const rule = AR_PLURAL.select(count);
+  return rule === "one" ? one : rule === "two" ? two : `${count} ${rule === "few" ? few : one}`;
+}
+
 /** `formatRelative` in the panel's language; Arabic is Egyptian ("من 14 ساعة", "دلوقتي") with Latin digits. */
 export function formatRelativeIn(value: string | null | undefined, now: string | Date, language: "en" | "ar"): string {
   if (language !== "ar") return formatRelative(value, now);
@@ -192,8 +222,9 @@ export function formatRelativeIn(value: string | null | undefined, now: string |
   const seconds = Math.abs(reference - at) / 1000;
   const future = at > reference;
   if (seconds < 60) return "دلوقتي";
-  const [count, unit] = seconds < 5400 ? [Math.round(seconds / 60), "دقيقة"] : seconds < 172_800 ? [Math.round(seconds / 3600), "ساعة"] : [Math.round(seconds / 86400), "يوم"];
-  return `${future ? "بعد" : "من"} ${count} ${unit}`;
+  const length = seconds < 5400 ? arCount(Math.round(seconds / 60), ["دقيقة", "دقيقتين", "دقايق"])
+    : seconds < 172_800 ? arCount(Math.round(seconds / 3600), ["ساعة", "ساعتين", "ساعات"]) : arCount(Math.round(seconds / 86400), ["يوم", "يومين", "أيام"]);
+  return `${future ? "بعد" : "من"} ${length}`;
 }
 
 const AR_DAY_SHORT = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", day: "numeric", month: "long" });
@@ -206,10 +237,43 @@ export function formatDayShortIn(day: string | null | undefined, language: "en" 
   return language === "ar" ? AR_DAY_SHORT.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : formatDayShort(day!);
 }
 
+const AR_WEEKDAY = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "UTC", weekday: "long" });
+
+/** `formatWeekday` ("Wednesday", a Cairo calendar day) in the panel's language: "الأربعاء" in Arabic. */
+export function formatWeekdayIn(day: string, language: "en" | "ar"): string {
+  const parts = dayParts(day);
+  return parts && language === "ar" ? AR_WEEKDAY.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12))) : formatWeekday(day);
+}
+
 /** `formatInstantDayShort` ("7 Dec": an instant's Cairo day) in the panel's language. */
 export function formatInstantDayShortIn(value: string, language: "en" | "ar"): string {
   const parts = cairoParts(value);
   return parts ? formatDayShortIn(`${parts.year}-${two(parts.month)}-${two(parts.day)}`, language) : "—";
+}
+
+/**
+ * How long ago something was done, on Cairo's calendar: minutes and hours for today, "Yesterday", then whole days
+ * ("3 days ago", "من 3 أيام"). Two in the afternoon of the day before is yesterday, not "22 h ago".
+ */
+export function formatDaysAgoIn(value: string, now: Date, language: "en" | "ar"): string {
+  const [day, today] = [cairoDayOf(value), cairoDayOf(now.toISOString())];
+  if (!day) return "—";
+  const days = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000);
+  if (days < 0) return formatRelativeIn(value, now, language);
+  if (days === 1) return language === "ar" ? "امبارح" : "Yesterday";
+  if (days > 1) return language === "ar" ? `من ${arCount(days, ["يوم", "يومين", "أيام"])}` : `${days} days ago`;
+  const minutes = Math.floor((now.getTime() - Date.parse(value)) / 60_000);
+  if (language !== "ar") return formatRelative(value, now);
+  if (minutes < 1) return "دلوقتي";
+  return `من ${minutes < 60 ? arCount(minutes, ["دقيقة", "دقيقتين", "دقايق"]) : arCount(Math.round(minutes / 60), ["ساعة", "ساعتين", "ساعات"])}`;
+}
+
+/** A Cairo time of day ("14:30:00") as the panel says it: "2:30 PM", "2:30 م". "" for none. */
+export function formatDayTimeIn(time: string | null | undefined, language: "en" | "ar"): string {
+  const match = /^(\d{2}):(\d{2})/.exec(time ?? "");
+  if (!match) return "";
+  const hour = Number(match[1]);
+  return `${hour % 12 || 12}:${match[2]} ${language === "ar" ? (hour < 12 ? "ص" : "م") : hour < 12 ? "AM" : "PM"}`;
 }
 
 /** `formatMonth` ("Dec 2026", a month as YYYY-MM) in the panel's language: "ديسمبر 2026" in Arabic. */
@@ -240,6 +304,13 @@ export function formatFeedTimeIn(value: string, now: string | Date, language: "e
   if (gap === 1) return language === "ar" ? "امبارح" : "Yesterday";
   if (at.year !== today.year) return formatInstantDayIn(value, language);
   return formatInstantDayShortIn(value, language);
+}
+
+/** A list row's time: "Today 15:55", "Yesterday 22:10", then the day alone ("17 Dec"), on Cairo's calendar; Arabic: "النهارده 15:55". */
+export function formatRowTimeIn(value: string, now: string | Date, language: "en" | "ar"): string {
+  const text = formatFeedTimeIn(value, now, language);
+  if (/^\d\d:\d\d$/.test(text)) return `${language === "ar" ? "النهارده" : "Today"} ${text}`;
+  return text === "Yesterday" || text === "امبارح" ? `${text} ${formatClock(value)}` : text;
 }
 
 const AR_MONTH_NAME = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", month: "long" });

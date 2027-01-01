@@ -79,9 +79,9 @@ function arabicMinutes(n: number): string {
 /** What a spent contact budget says: when to try again, in the screen's language (PreferencesProvider sets it on <html>). */
 function contactWaitText(seconds: number | undefined): string {
   const arabic = document.documentElement.lang === "ar";
-  if (!seconds) return arabic ? "طلبات كتير على بيانات التواصل. جرّب تاني بعد شوية." : CRM_REFUSAL_TEXT.throttled!;
+  if (!seconds) return arabic ? "طلبات كتير على بيانات التواصل. حاول تاني بعد شوية." : CRM_REFUSAL_TEXT.throttled!;
   const n = Math.ceil(seconds / 60);
-  return arabic ? `طلبات كتير على بيانات التواصل. جرّب تاني بعد ${arabicMinutes(n)}.` : `Too many contact requests. Try again in ${n} min.`;
+  return arabic ? `طلبات كتير على بيانات التواصل. حاول تاني بعد ${arabicMinutes(n)}.` : `Too many contact requests. Try again in ${n} min.`;
 }
 
 /** The sentence for a refusal of a CRM request: the CRM's own words first, then the panel's usual ones. */
@@ -93,6 +93,21 @@ export function crmErrorText(error: unknown): string {
 
 export function isStale(error: unknown): boolean {
   return (error as Partial<ApiError> | null)?.code === "stale_version";
+}
+
+/** A refused write on a follow-up: the stale sentence names the follow-up, which has already been reloaded. */
+export function followUpErrorText(error: unknown): string {
+  return isStale(error) ? "Someone else changed this follow-up meanwhile. It has been reloaded: try again." : crmErrorText(error);
+}
+
+/**
+ * Whether the write was refused because a colleague had already closed the follow-up. The server checks the version
+ * first, so that usually answers as stale with the closed row in `current`.
+ */
+export function closedMeanwhile(error: unknown): boolean {
+  const refusal = error as Partial<ApiError> | null;
+  const current = refusal?.current as { done_at?: string | null; cancelled_at?: string | null } | undefined;
+  return refusal?.code === "followup_closed" || (isStale(error) && !!(current?.done_at || current?.cancelled_at));
 }
 
 /** A follow-up's derived status (backend crm/models.py UPCOMING, DUE, OVERDUE, DONE, CANCELLED). */
@@ -133,7 +148,7 @@ export const OUTCOME_TEXT: Record<string, string> = {
   held: "Held",
   no_show: "No show",
   rescheduled: "Rescheduled",
-  cancelled: "Cancelled",
+  cancelled: "Cancelled · state",
   call_back_later: "Call back later",
   interested: "Interested",
   not_interested: "Not interested",

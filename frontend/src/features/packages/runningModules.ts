@@ -22,6 +22,18 @@ export function runningOf(deliveries: Deliveries | undefined, files: FeatureFile
   return { state: untouched ? "none" : "unknown" };
 }
 
+/**
+ * The modules that only a newer file has: signed or sent after the confirmed one, still valid, and not confirmed. A
+ * server may run it already or get it next, so taking such a module out of the set takes it away too.
+ */
+export function comingOf(deliveries: Deliveries | undefined, files: FeatureFile[] | undefined): string[] {
+  if (!deliveries || !files) return [];
+  const since = deliveries.confirmed?.version ?? -1;
+  const confirmed = files.find((one) => one.id === deliveries.confirmed?.file)?.enabled ?? [];
+  const newer = files.filter((file) => (file.state === "signed" || file.state === "delivered") && file.version > since && Date.parse(file.expires_at) > Date.now());
+  return [...new Set(newer.flatMap((file) => file.enabled))].filter((key) => key !== CONTROL && !confirmed.includes(key));
+}
+
 /** The part of a running set that a person may choose; without the catalog (features.sign only) nothing is chosen here. */
 export const choosableOf = (modules: string[], catalog: CatalogFeature[] | undefined) =>
   catalog ? catalog.filter((feature) => feature.choosable && modules.includes(feature.key)).map((feature) => feature.key) : modules;

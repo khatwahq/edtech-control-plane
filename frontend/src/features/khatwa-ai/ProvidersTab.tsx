@@ -141,7 +141,7 @@ function ProviderCard({ provider, wallets }: { provider: AiProvider; wallets?: A
         <Line label={tx("Region")}>{provider.region ? <Mono className={code}>{REGION[provider.region] ?? provider.region}</Mono> : "—"}</Line>
         {speech
           ? <Line label={tx("Service")}><Mono className={code}>{provider.prosody ? "Speech to Text + prosody" : "Speech to Text"}</Mono></Line>
-          : <Line label={tx("Model")}>{provider.model ? <Mono className={code}>{MODEL[provider.model] ?? provider.model}</Mono> : "—"}</Line>}
+          : <Line label={tx("Model · control")}>{provider.model ? <Mono className={code}>{MODEL[provider.model] ?? provider.model}</Mono> : "—"}</Line>}
       </dl>
       {wallet && wallets && <WalletBlock wallet={wallet} wallets={wallets} name={NAME[provider.id]} />}
       <div className="flex flex-col gap-3 border-t border-line pt-3.5">

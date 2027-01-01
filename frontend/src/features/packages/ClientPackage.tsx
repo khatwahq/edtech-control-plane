@@ -6,7 +6,8 @@ import { DialogFooter } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
-import { describeApiError, fieldErrors } from "@/lib/api/errorMessages";
+import { ManageListLink } from "@/features/lists/ManageListLink";
+import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
@@ -19,6 +20,8 @@ import {
   useReapplyPackageMutation,
 } from "./packagesApi";
 import { TakesAway } from "./TakesAway";
+import { useRunsNow } from "./useRunsNow";
+import { packageErrorText } from "./words";
 
 export const CUSTOM = "__custom__";
 
@@ -42,17 +45,19 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
   const [version, setVersion] = useState(data.version);
   const [choose, saving] = useChoosePackageMutation();
   const [error, setError] = useState<unknown>(null);
+  const now = useRunsNow(clientId);
   const fill = useFilledBoardText();
   const fields = fieldErrors(error);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving.isLoading || !choice) return;
+    if (saving.isLoading || now.checking || !choice) return;
     setError(null);
     const body = choice === CUSTOM ? { features } : { package: choice };
     const result = await choose({ clientId, version, reason, ...body });
     if (result.error) {
       setError(result.error);
+      now.recheck();
       const latest = staleVersion(result.error);
       if (latest !== undefined) setVersion(latest);
       return;
@@ -62,8 +67,8 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <Field label={fill("Package")}>
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <Field label={fill("Package")} manage={<ManageListLink list="packages" />}>
         <SelectField
           value={choice}
           onValueChange={setChoice}
@@ -75,18 +80,23 @@ export function ChooseForm({ clientId, data, onDone, initial }: {
           ]}
         />
       </Field>
+      {/* above the modules, and in view while a long list scrolls under it (sticky needs a column, not a grid row); the strip over it hides the list too */}
+      {choice && (
+        <div className="sticky -top-2 z-10 -mb-2 flex flex-col gap-2 bg-raised pb-2 before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-raised empty:hidden">
+          <TakesAway now={now} catalog={catalog} features={choice === CUSTOM ? features : packages.find((item) => item.id === choice)?.features} />
+        </div>
+      )}
       {choice === CUSTOM && <FeaturePicker catalog={catalog} value={features} onChange={setFeatures} legend={fill("Modules")} />}
       {choice && choice !== CUSTOM && (
         <FeatureBadges catalog={catalog} features={packages.find((item) => item.id === choice)?.features ?? []} />
       )}
-      {choice && <TakesAway clientId={clientId} catalog={catalog} features={choice === CUSTOM ? features : packages.find((item) => item.id === choice)?.features} />}
       <Field label={fill("Reason")} hint={fill("Why this client gets this set. It is kept with the choice.")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
       <FormError message={fields.reason?.join(" ")} />
-      <FormError message={error && !fields.reason ? describeApiError(error) : null} />
+      <FormError message={error && !fields.reason ? fill(packageErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !choice || !reason.trim()}>{fill("Confirm and record")}</Button>
+        <Button type="submit" loading={saving.isLoading} disabled={now.checking || !choice || !reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );
@@ -100,15 +110,17 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
   const [version, setVersion] = useState(data.version);
   const [reapply, saving] = useReapplyPackageMutation();
   const [error, setError] = useState<unknown>(null);
+  const now = useRunsNow(clientId);
   const fill = useFilledBoardText();
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving.isLoading) return;
+    if (saving.isLoading || now.checking) return;
     setError(null);
     const result = await reapply({ clientId, version, reason });
     if (result.error) {
       setError(result.error);
+      now.recheck();
       const latest = staleVersion(result.error);
       if (latest !== undefined) setVersion(latest);
       return;
@@ -119,13 +131,18 @@ export function ReapplyForm({ clientId, data, onDone }: { clientId: string; data
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <TakesAway clientId={clientId} catalog={catalog} features={newer} />
+      {data.chosen_package?.package && (
+        <p className="m-0 text-[13px] leading-[1.65] text-t2">
+          {fill("This client has version {old} of {name}. It moves to version {new}.", { old: data.chosen_package.package_version ?? "", name: data.chosen_package.package.name, new: data.chosen_package.package.version })}
+        </p>
+      )}
+      <TakesAway now={now} catalog={catalog} features={newer} />
       <Field label={fill("Reason")}>
         <Textarea required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
-      <FormError message={error ? describeApiError(error) : null} />
+      <FormError message={error ? fill(packageErrorText(error)) : null} />
       <DialogFooter>
-        <Button type="submit" disabled={saving.isLoading || !reason.trim()}>{fill("Confirm and record")}</Button>
+        <Button type="submit" loading={saving.isLoading} disabled={now.checking || !reason.trim()}>{fill("Confirm and record")}</Button>
       </DialogFooter>
     </form>
   );

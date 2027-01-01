@@ -42,6 +42,14 @@ describe("Client hub", () => {
     expect(tabs).toEqual(["Overview", "Platform", "Features", "People & support"]);
   });
 
+  it.each([["en", "since 2 Dec 2026"], ["ar", "من 2 ديسمبر 2026"]] as const)("in %s, the release, the dot and the date wrap as one piece", async (language, since) => {
+    renderApp("/clients/c1", { ...meWith("clients.view"), language }, serve);
+    const piece = (await screen.findByText(since)).parentElement!;
+    expect(piece).toHaveTextContent(`v1.3.1·${since}`);
+    expect(piece).toHaveClass("whitespace-nowrap");
+    expect(within(within(piece).getByTitle("v1.3.1")).getByText("v1.3.1")).toHaveClass("truncate"); // the text itself is cut with its ellipsis; the whole of it on hover
+  });
+
   it("Money is a tab of the hub, in the board's place after Features, for a finance reader only", async () => {
     renderApp("/clients/c1", meWith("clients.view", "servers.view", "features.manage", "finance.view"), serve);
     expect(await screen.findByRole("tab", { name: "Money" })).toBeVisible();
@@ -148,6 +156,19 @@ describe("Client hub", () => {
     await userEvent.setup().click(screen.getByRole("tab", { name: "نظرة عامة" }));
     const card = (await screen.findByRole("heading", { name: "الدعم والعقد" })).closest("section")!;
     expect((card.textContent ?? "").replace("client-a", "").match(/[A-Za-z']{2,}/g)).toBeNull();
+  });
+
+  it.each([["uat", "تجربة"], ["live", "لايف"]] as const)("in Arabic the stage and the server's environment are Arabic (%s)", async (stage, word) => {
+    const answer = (request: Request, url: URL) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json({ ...CLIENT, stage }) : serve(request, url));
+    renderApp("/clients/c1", { ...meWith("clients.view", "servers.view", "servers.manage"), language: "ar" }, answer);
+    // the page's header and the Overview card
+    await waitFor(() => expect(screen.getAllByText(word).length).toBeGreaterThanOrEqual(2));
+    expect(document.body.textContent).not.toMatch(/\b(UAT|Live|Staging|Production)\b/);
+    await userEvent.setup().click(screen.getByRole("tab", { name: "المنصة" }));
+    expect(await screen.findByText("دومين الإنتاج")).toBeVisible();
+    expect(screen.getByText("عنوان سيرفر التجربة")).toBeVisible();
+    expect(screen.getAllByText(stage === "live" ? "إنتاج" : "تجربة").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/\b(UAT|Live|Staging|Production)\b/);
   });
 
   it("the People tab lists the contacts; Add person only with clients.manage", async () => {
@@ -289,7 +310,7 @@ describe("hub activity text", () => {
     expect(activityText({ action: "x.unknown_event", action_label: "Words" }, "ar")).toBe("Words");
   });
   it("a deployment event is Egyptian Arabic by key, never the English label", () => {
-    expect(activityText({ action: "deployment.verified", action_label: "Deployment verified against the reported version" }, "ar")).toBe("deploy اتأكّد على الإصدار اللي السيرفر بلّغ بيه");
+    expect(activityText({ action: "deployment.verified", action_label: "Deployment verified against the reported version" }, "ar")).toBe("النشر اتأكّد على الإصدار اللي السيرفر بلّغ بيه");
   });
   it("a client edit names what changed (field names only, known ones, never a value)", () => {
     const event = { action: "clients.updated", action_label: "Client edited", details: { fields: ["domain", "notes", "unknown_field", 5], support_whatsapp: "set" } };

@@ -44,15 +44,14 @@ describe("Business numbers", () => {
   it("a business role opens the list and a client's page without any server access", async () => {
     const user = userEvent.setup();
     const { fetch, router } = renderApp("/business", meWith("clients.business_metrics"), serve());
-    expect(await screen.findByRole("heading", { name: "Business numbers", level: 2 })).toBeInTheDocument(); // the sidebar no longer lists it: the command search does (shell.test)
+    expect(await screen.findByRole("heading", { name: "Business numbers", level: 1 })).toBeVisible(); // the sidebar no longer lists it: the command search does (shell.test)
     // the owner's one-line explanation of the page (F5b): it stays in the Workspace group
-    expect(screen.getByRole("heading", { name: "Business numbers", level: 2 }).closest("header"))
-      .toHaveTextContent("Daily students, orders and sales per client, from each platform's reports");
+    expect(screen.getByText("Daily students, orders and sales per client, from each platform's reports")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Servers" })).toBeNull();
     await user.click(await screen.findByRole("link", { name: "Client A" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/clients/c1/business"));
     expect(await screen.findByRole("group", { name: "Total students: 1,200" })).toBeVisible();
-    expect(screen.getByRole("group", { name: "Orders: 5" })).toHaveTextContent("3 · 147.00 EUR; 2 · 50.50 EGP");
+    expect(screen.getByRole("group", { name: "Orders: 5" })).toHaveTextContent(/EGP 50\.50 earned.*EUR 147\.00 earned/); // each currency on its own
     expect(screen.getByRole("group", { name: "Watch hours: 310.5" })).toBeVisible();
     expect(requestsOf(fetch).filter((line) => line.includes("/api/servers"))).toEqual([]);
   });
@@ -65,63 +64,62 @@ describe("Business numbers", () => {
     expect(items).toHaveLength(30);
     expect(items[0]).toHaveTextContent("no data");
     expect(items[29]).toHaveTextContent("7");
-    await user.click(screen.getByRole("tab", { name: "12 months" }));
+    await user.click(screen.getByRole("radio", { name: "12 months" }));
     const months = await screen.findByRole("figure", { name: "New registrations" });
     expect(within(months).getAllByRole("listitem")).toHaveLength(12);
     expect(within(months).getAllByRole("listitem")[11]).toHaveTextContent("44");
     expect(screen.getAllByText("No numbers in this period.").length).toBeGreaterThan(0);
   });
 
-  it("shows the days relative to Cairo's today with the exact day on focus, and charts with unambiguous day and month labels", async () => {
+  it("says the latest day against Cairo's today with its date, and charts with unambiguous day and month labels", async () => {
     const user = userEvent.setup();
     renderApp("/clients/c1/business", meWith("clients.business_metrics"),
       serve({ ...BUSINESS, today: "2027-03-31" }));
-    const heading = await screen.findByRole("heading", { name: /Latest day/ });
-    expect(heading).toHaveTextContent("Latest day: yesterday");
-    const day = within(heading).getByText("yesterday");
-    expect(day).toHaveAttribute("datetime", "2027-03-30");
-    day.focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("30 Mar 2027");
-    await user.keyboard("{Escape}");
+    expect(await screen.findByRole("heading", { name: /^Yesterday/ })).toHaveTextContent("Yesterday · 30 Mar");
     const chart = await screen.findByRole("figure", { name: "New registrations" }, { timeout: 5000 });
     const items = within(chart).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("1 Mar no data");
     expect(items[29]).toHaveTextContent("30 Mar 7");
-    await user.click(screen.getByRole("tab", { name: "12 months" }));
+    await user.click(screen.getByRole("radio", { name: "12 months" }));
     const months = within(await screen.findByRole("figure", { name: "New registrations" }));
     expect(months.getAllByRole("listitem")[11]).toHaveTextContent("Dec 2026 44");
     expect(document.body.textContent).not.toMatch(/\d{1,2}\/\d{1,2}\/\d{2,4}/);
   });
 
-  it("lists each client's last day with numbers as an exact day on focus", async () => {
+  it("lists each client's last day with numbers as an exact day", async () => {
     renderApp("/business", meWith("clients.business_metrics"), serve());
-    const cell = (await screen.findByRole("link", { name: "Client A" })).closest("tr")!;
-    const time = cell.querySelector("time")!;
+    const time = (await screen.findByRole("link", { name: "Client A" })).closest("tr")!.querySelector("time")!;
     expect(time).toHaveAttribute("datetime", "2027-03-30");
-    time.focus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("30 Mar 2027");
+    expect(time).toHaveTextContent("30 Mar 2027");
   });
 
-  it("has the v3 page header: a 34 px title and no banner picture", async () => {
-    renderApp("/business", meWith("clients.business_metrics"), serve());
-    const title = await screen.findByRole("heading", { name: "Business numbers", level: 2 });
-    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
-    expect(title.closest("header")!.querySelector("img")).toBeNull();
+  it("tells a day with no orders from a day whose orders were not measured", async () => {
+    const days = DAYS.map((day, index) => (index === 27 ? { ...day, orders: [], orders_known: true } : index === 28 ? { ...day, orders: [], orders_known: false } : day));
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve({ ...BUSINESS, days, latest: { ...BUSINESS.latest!, orders: [], orders_known: true } }));
+    const items = within(await screen.findByRole("figure", { name: "Orders" })).getAllByRole("listitem");
+    expect(items[27]).toHaveTextContent(/^28 Mar 0$/);
+    expect(items[28]).toHaveTextContent("29 Mar no data");
+    expect(screen.getByRole("group", { name: "Orders: 0" })).toBeVisible();
   });
 
-  it.each(["/business", "/clients/c1/business"])("%s sits in the page container of the other pages, not to the screen edge", async (path) => {
-    renderApp(path, meWith("clients.business_metrics"), serve());
-    const banner = (await screen.findByRole("heading", { name: /Business numbers|Client A: business/, level: 2 })).closest("header")!;
-    // the same container as the clients, servers and fleet status pages: full width with the CRM's 1rem side padding
-    expect(banner.parentElement).toHaveClass("container", "min-w-0");
-    expect(await screen.findByRole("link", { name: path === "/business" ? "Client A" : "All clients" })).toBeVisible();
-    expect(banner.parentElement!.querySelector(".container")).toBeNull();
+  it("names the client as the page's title, with the way back to the list", async () => {
+    renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve());
+    expect(await screen.findByRole("heading", { name: "Client A", level: 1 })).toBeVisible();
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Business numbers" })).toHaveAttribute("href", "/business");
+  });
+
+  it.each(["/business", "/clients/c1/business"])("%s has no English sentence left in Arabic", async (path) => {
+    renderApp(path, { ...meWith("clients.business_metrics"), language: "ar" }, serve());
+    await screen.findAllByText("Client A");
+    await screen.findByText(path === "/business" ? "آخر يوم فيه أرقام" : "السجل");
+    const text = screen.getByRole("main").textContent ?? "";
+    expect(text.replaceAll("Client A", "").match(/[A-Za-z']{3,} [A-Za-z']{2,}/g)).toBeNull();
   });
 
   it("says why there are no numbers yet", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve(NOTHING));
     expect(await screen.findByText("No business numbers yet")).toBeVisible();
-    expect(screen.getByText(/has not reported business numbers yet/)).toBeVisible();
+    expect(screen.getByText(/has not reported numbers yet/)).toBeVisible();
   });
 
   it("says when the client has no business source server", async () => {
@@ -131,20 +129,20 @@ describe("Business numbers", () => {
 
   it("warns when the client has several servers in service and no business source, numbers or not", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve({ ...NOTHING, source_set: false, source_missing: true }));
-    expect(await screen.findByText("No business source.")).toBeVisible();
+    expect(await screen.findByText(/^No business source:/)).toBeVisible();
     expect(screen.getByText(/more than one server in service and none is chosen yet/)).toBeVisible();
   });
 
   it("keeps the warning above the numbers already recorded", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve({ ...BUSINESS, source_set: false, source_missing: true }));
-    expect(await screen.findByText("No business source.")).toBeVisible();
+    expect(await screen.findByText(/^No business source:/)).toBeVisible();
     expect(screen.getByRole("group", { name: "Total students: 1,200" })).toBeVisible();
   });
 
   it("shows no warning when a source is set", async () => {
     renderApp("/clients/c1/business", meWith("clients.business_metrics"), serve());
     await screen.findByRole("group", { name: "Total students: 1,200" });
-    expect(screen.queryByText("No business source.")).toBeNull();
+    expect(screen.queryByText(/^No business source/)).toBeNull();
   });
 
   it("is closed to a server and client reader without the permission, and requests nothing", async () => {
@@ -171,13 +169,13 @@ describe("Business numbers", () => {
     const { fetch } = renderApp("/clients/c1/business", meWith("clients.business_metrics"),
       (_request, url) => (url.pathname === "/api/clients/c1/business/" ? Response.json(url.search ? answer : BUSINESS) : undefined));
     expect(await screen.findByRole("radio", { name: "Last 30 days / 12 months" })).toBeChecked();
-    expect(screen.getByRole("tab", { name: "12 months" })).toBeVisible();
-    await user.click(screen.getByRole("radio", { name: label }));
+    expect(screen.getByRole("radio", { name: "12 months" })).toBeVisible();
+    await user.click(within(screen.getByRole("radiogroup", { name: "Period" })).getByRole("radio", { name: label }));
     const chart = await screen.findByRole("figure", { name: "New registrations" }, { timeout: 5000 });
     await waitFor(() => expect(within(chart).getAllByRole("listitem")).toHaveLength(7));
     expect(requestsOf(fetch).filter((line) => line.includes("/business/"))).toEqual(["GET /api/clients/c1/business/", `GET /api/clients/c1/business/${query}`]);
     // the 30 days / 12 months switch is the default window's; a period replaces it
-    expect(screen.queryByRole("tab", { name: "12 months" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "12 months" })).toBeNull();
     expect(screen.getByText("24 to 30 Mar 2027")).toBeVisible();
   });
 

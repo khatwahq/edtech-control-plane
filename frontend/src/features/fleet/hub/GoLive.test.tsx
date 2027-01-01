@@ -141,14 +141,14 @@ describe("Go live: step-up, waiver and refusals", () => {
         if (url.pathname === "/api/clients/c1/go-live/" && request.method === "POST") return apiError(409, "golive_server_unproven");
         return serve(true)(request, url);
       });
-      await user.click(await screen.findByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }));
+      await user.click(await screen.findByRole("button", { name: language === "ar" ? "انقل للايف" : "Go live" }));
       const dialog = within(await screen.findByRole("dialog"));
       await dialog.findByRole("list");
-      await user.type(dialog.getByRole("textbox", { name: /slug|الـ slug/ }), "client-a");
+      await user.type(dialog.getByRole("textbox", { name: /slug|الرابط المختصر/ }), "client-a");
       await user.type(dialog.getAllByRole("textbox")[0]!, "x");
-      await user.click(dialog.getByRole("button", { name: language === "ar" ? "تاريخ موافقة الـ UAT" : "UAT sign-off date" }));
+      await user.click(dialog.getByRole("button", { name: language === "ar" ? "تاريخ موافقة التجربة" : "UAT sign-off date" }));
       await chooseDay(user, "2026-12-15");
-      await user.click(dialog.getAllByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }).at(-1)!);
+      await user.click(dialog.getAllByRole("button", { name: language === "ar" ? "انقل للايف" : "Go live" }).at(-1)!);
       expect(await dialog.findByRole("alert")).toHaveTextContent(text);
     });
 });
@@ -180,19 +180,19 @@ describe("Go live: the button and the form", () => {
     expect(dialog.getByRole("button", { name: "Go live" })).toBeDisabled();
   });
 
-  it.each([["server_busy", "استنى لما تخلص"], ["host_hold", "أقل من ساعة"], ["golive_running", "بتمسح الداتا التجريبية"], ["reader_required", "تشوف العملاء والسيرفرات"]])(
+  it.each([["server_busy", "استنى لما تخلص"], ["host_hold", "أقل من ساعة"], ["golive_running", "بتمسح البيانات التجريبية"], ["reader_required", "تشوف العملاء والسيرفرات"]])(
     "the refusal %s reads in Arabic", async (code, text) => {
       const user = userEvent.setup();
       renderApp("/clients/c1", { ...ME("clients.go_live"), language: "ar" }, async (request, url) => (
         url.pathname === "/api/clients/c1/go-live/" && request.method === "POST" ? apiError(409, code) : serve(true)(request, url)));
-      await user.click(await screen.findByRole("button", { name: "ابدأ التشغيل الفعلي" }));
+      await user.click(await screen.findByRole("button", { name: "انقل للايف" }));
       const dialog = within(await screen.findByRole("dialog"));
       await dialog.findByRole("list");
-      await user.type(dialog.getByRole("textbox", { name: /slug/ }), "client-a");
+      await user.type(dialog.getByRole("textbox", { name: /الرابط المختصر/ }), "client-a");
       await user.type(dialog.getAllByRole("textbox")[0]!, "x");
-      await user.click(dialog.getByRole("button", { name: "تاريخ موافقة الـ UAT" }));
+      await user.click(dialog.getByRole("button", { name: "تاريخ موافقة التجربة" }));
       await chooseDay(user, "2026-12-15");
-      await user.click(dialog.getByRole("button", { name: "ابدأ التشغيل الفعلي" }));
+      await user.click(dialog.getByRole("button", { name: "انقل للايف" }));
       expect(await dialog.findByRole("alert")).toHaveTextContent(text);
     });
 });
@@ -382,13 +382,13 @@ describe("Go live: the demo data", () => {
   /** A server's part of an attempt, as backend deployments.purge.data gives it. */
   const ROW = (label: string, extra: object = {}) => ({ server: label, label, state: "failed", failure_code: "", planned: {}, deleted: {}, kept: 0, backup_id: "", may_have_removed: false, ...extra });
   const APPLIED = ROW("srv-a", { state: "done", deleted: { "courses.course": 3 }, backup_id: "b1" });
-  const STOPPED = { en: "The last go-live stopped. The client is still in UAT, and you can try again.", ar: "آخر محاولة وقفت. العميل لسه في UAT، وتقدر تحاول تاني." };
+  const STOPPED = { en: "The last go-live stopped. The client is still in UAT, and you can try again.", ar: "آخر محاولة وقفت. العميل لسه في التجربة، وتقدر تحاول تاني." };
 
   /** The headline and each server's line of a failed attempt, without the invisible direction marks. */
   async function failure(language: "en" | "ar", code: string, servers: object[], demo_data_removed?: string) {
     const purge = { ...RUNNING, state: "failed", failure_code: code, servers };
     renderApp("/clients/c1", { ...ME("clients.go_live"), language }, serveRun({}, 0, { ...STATE(true), demo_data_removed, demo_purge: purge }).handler);
-    await userEvent.setup().click(await screen.findByRole("button", { name: language === "ar" ? "ابدأ التشغيل الفعلي" : "Go live" }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: language === "ar" ? "انقل للايف" : "Go live" }));
     const alert = await screen.findByRole("alert");
     const plain = (node: Element) => node.textContent!.replace(/[\u2066-\u2069\u200f\u2060]/g, "");
     return { headline: plain(alert.querySelector("p")!), rows: within(alert).queryAllByRole("listitem").map(plain) };
@@ -397,25 +397,25 @@ describe("Go live: the demo data", () => {
   it.each([
     ["one server fails before anything", "backup_failed", [ROW("srv-a", { failure_code: "backup_failed" })], "no",
       "No demo data was removed.", ["srv-aThe database backup failed, so this attempt deleted nothing on this server."],
-      "مفيش داتا تجريبية اتمسحت.", ["srv-aالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
+      "مفيش بيانات تجريبية اتمسحت.", ["srv-aالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
     ["one removed its data, the other failed", "backup_failed", [APPLIED, ROW("srv-b", { failure_code: "backup_failed" })], "yes",
       "This attempt removed demo data from: srv-a.", ["srv-aDemo data removed", "srv-bThe database backup failed, so this attempt deleted nothing on this server."],
-      "المحاولة دي مسحت الداتا التجريبية من: srv-a.", ["srv-aالداتا التجريبية اتمسحت", "srv-bالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
+      "المحاولة دي مسحت البيانات التجريبية من: srv-a.", ["srv-aالبيانات التجريبية اتمسحت", "srv-bالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
     ["one may have removed it, the other failed", "lost", [ROW("srv-a", { failure_code: "lost", may_have_removed: true }), ROW("srv-b", { failure_code: "backup_failed" })], "maybe",
       "This attempt may have removed demo data from: srv-a. The panel cannot be sure.", ["srv-aThe SSH session with this server was lost. Asking for go-live again checks it first.", "srv-bThe database backup failed, so this attempt deleted nothing on this server."],
-      "المحاولة دي يمكن تكون مسحت الداتا التجريبية من: srv-a. اللوحة مش قادرة تتأكد.", ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
+      "المحاولة دي يمكن تكون مسحت البيانات التجريبية من: srv-a. اللوحة مش قادرة تتأكد.", ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bالنسخة الاحتياطية لقاعدة البيانات فشلت، فالمحاولة دي ما حذفتش حاجة من السيرفر ده."]],
     ["one removed it, the other may have", "lost", [APPLIED, ROW("srv-b", { failure_code: "lost", may_have_removed: true })], "yes",
       "This attempt removed demo data from: srv-a. It may also have removed demo data from: srv-b.", ["srv-aDemo data removed", "srv-bThe SSH session with this server was lost. Asking for go-live again checks it first."],
-      "المحاولة دي مسحت الداتا التجريبية من: srv-a. ويمكن تكون مسحتها كمان من: srv-b.", ["srv-aالداتا التجريبية اتمسحت", "srv-bاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول."]],
+      "المحاولة دي مسحت البيانات التجريبية من: srv-a. ويمكن تكون مسحتها كمان من: srv-b.", ["srv-aالبيانات التجريبية اتمسحت", "srv-bاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول."]],
     ["an earlier attempt removed it, this one stopped at the checks", "unreachable", [ROW("srv-a", { failure_code: "aborted" }), ROW("srv-b", { failure_code: "unreachable" })], "yes",
       "This attempt removed no demo data, but an earlier one already removed it from at least one server.", ["srv-aNot finished on this server: the go-live stopped before its turn.", "srv-bThe server could not be reached."],
-      "المحاولة دي ما مسحتش داتا تجريبية، بس محاولة قبلها مسحتها من سيرفر واحد على الأقل.", ["srv-aما كملش على السيرفر ده: المحاولة وقفت قبل دوره.", "srv-bمقدرناش نوصل للسيرفر."]],
+      "المحاولة دي ما مسحتش بيانات تجريبية، بس محاولة قبلها مسحتها من سيرفر واحد على الأقل.", ["srv-aما كملش على السيرفر ده: المحاولة وقفت قبل دوره.", "srv-bمقدرناش نوصل للسيرفر."]],
     ["a server refuses because of real usage", "real_usage", [ROW("srv-a", { failure_code: "real_usage" })], "no",
       "No demo data was removed.", ["srv-aRemoving the demo data would also delete something a real person did on this server, so the server refused the removal."],
-      "مفيش داتا تجريبية اتمسحت.", ["srv-aمسح البيانات التجريبية كان هيمسح معاه حاجة عملها شخص حقيقي على السيرفر ده، فالسيرفر رفض الحذف."]],
+      "مفيش بيانات تجريبية اتمسحت.", ["srv-aمسح البيانات التجريبية كان هيمسح معاه حاجة عملها شخص حقيقي على السيرفر ده، فالسيرفر رفض الحذف."]],
     ["the client's servers changed after one removed its data", "servers_changed", [APPLIED, ROW("srv-b", { state: "done" })], "yes",
       "The client's servers changed during the go-live. Ask for go-live again. This attempt removed demo data from: srv-a.", ["srv-aDemo data removed", "srv-bNo demo data on it"],
-      "سيرفرات العميل اتغيرت أثناء المحاولة. اطلب الانتقال للايف تاني. المحاولة دي مسحت الداتا التجريبية من: srv-a.", ["srv-aالداتا التجريبية اتمسحت", "srv-bمفيش عليه داتا تجريبية"]],
+      "سيرفرات العميل اتغيرت أثناء المحاولة. اطلب الانتقال للايف تاني. المحاولة دي مسحت البيانات التجريبية من: srv-a.", ["srv-aالبيانات التجريبية اتمسحت", "srv-bمفيش عليه بيانات تجريبية"]],
   ] as const)("a failed attempt: %s", async (_case, code, servers, overall, en, enRows, ar, arRows) => {
     expect(await failure("en", code, [...servers], overall)).toEqual({ headline: `${STOPPED.en} ${en}`, rows: enRows });
     cleanup();
@@ -425,16 +425,16 @@ describe("Go live: the demo data", () => {
   const HALF = [ROW("srv-a", { state: "done", marked_live: "yes" }), ROW("srv-b", { failure_code: "unreachable", marked_live: "no" })];
   it.each([
     ["one of two is live", HALF, "Servers live: 1 of 2. The client stays in UAT until the rest are live too. Press “Continue” to finish: a live server is not changed again.", ["srv-aMarked live", "srv-bThe server could not be reached."],
-      "السيرفرات اللي بقت لايف: 1 من 2. العميل هيفضل في UAT لحد ما الباقي يبقى لايف. دوس «كمّل» علشان تخلّص: السيرفر اللي بقى لايف مش هيتغيّر تاني.", ["srv-aبقى لايف", "srv-bمقدرناش نوصل للسيرفر."]],
+      "السيرفرات اللي بقت لايف: 1 من 2. العميل هيفضل في التجربة لحد ما الباقي يبقى لايف. دوس «كمّل» علشان تخلّص: السيرفر اللي بقى لايف مش هيتغيّر تاني.", ["srv-aبقى لايف", "srv-bمقدرناش نوصل للسيرفر."]],
     ["both are live, the client is not", [HALF[0]!, ROW("srv-b", { state: "done", marked_live: "yes" })], "The servers of the last go-live are live, but the client is still in UAT. Press “Continue” to check all of the client's servers and finish.", ["srv-aMarked live", "srv-bMarked live"],
-      "السيرفرات اللي كانت في آخر محاولة بقت لايف، بس العميل لسه في UAT. دوس «كمّل» علشان نفحص كل سيرفرات العميل ونخلّص.", ["srv-aبقى لايف", "srv-bبقى لايف"]],
+      "السيرفرات اللي كانت في آخر محاولة بقت لايف، بس العميل لسه في التجربة. دوس «كمّل» علشان نفحص كل سيرفرات العميل ونخلّص.", ["srv-aبقى لايف", "srv-bبقى لايف"]],
     ["live since an earlier attempt, though this one stopped before its turn", [ROW("srv-a", { failure_code: "aborted", marked_live: "yes" }), HALF[1]!], "Servers live: 1 of 2.", ["srv-aMarked live", "srv-bThe server could not be reached."],
       "السيرفرات اللي بقت لايف: 1 من 2.", ["srv-aبقى لايف", "srv-bمقدرناش نوصل للسيرفر."]],
     ["a live server is what stopped the retry, and it says why", [ROW("srv-a", { failure_code: "scripts_too_old", marked_live: "yes" }), ROW("srv-b", { failure_code: "aborted", marked_live: "no" })], "Servers live: 1 of 2.",
       [`srv-aMarked live${describePurgeCode("scripts_too_old", "en")}`, "srv-bNot finished on this server: the go-live stopped before its turn."],
       "السيرفرات اللي بقت لايف: 1 من 2.", [`srv-aبقى لايف${describePurgeCode("scripts_too_old", "ar")}`, "srv-bما كملش على السيرفر ده: المحاولة وقفت قبل دوره."]],
     ["nobody knows whether one is live", [ROW("srv-a", { failure_code: "lost", marked_live: "maybe" }), HALF[1]!], "The last go-live stopped. The client is still in UAT. Press “Continue” to check the servers again and finish. Not sure yet whether these are live: srv-a.", ["srv-aThe SSH session with this server was lost. Asking for go-live again checks it first.", "srv-bThe server could not be reached."],
-      "آخر محاولة وقفت. العميل لسه في UAT. دوس «كمّل» علشان نفحص السيرفرات تاني ونخلّص. لسه مش مؤكد إذا كانت دي بقت لايف: srv-a.", ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bمقدرناش نوصل للسيرفر."]],
+      "آخر محاولة وقفت. العميل لسه في التجربة. دوس «كمّل» علشان نفحص السيرفرات تاني ونخلّص. لسه مش مؤكد إذا كانت دي بقت لايف: srv-a.", ["srv-aاتقطع اتصال الـ SSH بالسيرفر ده. لما تطلب الانتقال تاني هيتفحص الأول.", "srv-bمقدرناش نوصل للسيرفر."]],
   ])("half done: %s, and the button continues", async (_case, servers, en, enRows, ar, arRows) => {
     const first = await failure("en", "unreachable", servers, "yes");
     expect(first.headline.startsWith(en)).toBe(true);

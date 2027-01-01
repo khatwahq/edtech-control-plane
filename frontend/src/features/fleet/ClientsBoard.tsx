@@ -4,9 +4,11 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Link, useNavigate } from "react-router";
-import { AlertTriangle, Lock, RefreshCw, Search, Users } from "lucide-react";
+import { AlertTriangle, Lock, RefreshCw, Search, Server, Users } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
+import { countedAr } from "@/components/crm/countedNoun";
+import { spokenColumnDrag } from "@/components/crm/spokenDrag";
 import { Num } from "@/components/ds/Num";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,7 +25,7 @@ import { useT } from "@/i18n";
 import { formatInstantDayIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { Mono } from "@/pages/designV2/Board";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { SUSPENSION_STATE_TEXT } from "./suspensionCodes";
 import { useGetSuspensionQuery } from "./suspensionApi";
@@ -58,8 +60,8 @@ function Soon({ children, className }: { children: ReactNode; className?: string
 
 const ICON = { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, className: "shrink-0" } as const;
 export const DownloadIcon = () => <svg {...ICON}><path d="M12 4v11M7 11l5 5 5-5M4 20h16" /></svg>;
-const FilterIcon = () => <svg {...ICON}><path d="M4 5h16l-6 8v6l-4-2v-4z" /></svg>;
-const ColumnsIcon = () => <svg {...ICON}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>;
+export const FilterIcon = () => <svg {...ICON}><path d="M4 5h16l-6 8v6l-4-2v-4z" /></svg>;
+export const ColumnsIcon = () => <svg {...ICON}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>;
 const MoreIcon = () => <svg {...ICON}><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>;
 const GripIcon = () => <svg {...ICON}><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" /></svg>;
 
@@ -92,8 +94,10 @@ export function StatusTabs({ tabs, value, onChange, label, dim }: {
 }
 
 /** The search box: a 280 px field with the "/" key cap. It searches as you type (300 ms), or on Enter; "/" focuses it. */
-export function SearchBox({ value, onSearch, label, placeholder, className }: {
+export function SearchBox({ value, onSearch, label, placeholder, className, mayType = () => true }: {
   value: string; onSearch: (value: string) => void; label: string; placeholder: string; className?: string;
+  /** Whether this text may be searched while it is typed; other text waits for Enter (the start of a phone number). */
+  mayType?: (text: string) => boolean;
 }) {
   const [text, setText] = useState(value);
   const input = useRef<HTMLInputElement>(null);
@@ -128,7 +132,7 @@ export function SearchBox({ value, onSearch, label, placeholder, className }: {
           const next = event.target.value;
           setText(next);
           clearTimeout(timer.current);
-          if (next.trim() !== value) timer.current = setTimeout(() => send(next.trim()), 300);
+          if (next.trim() !== value && mayType(next)) timer.current = setTimeout(() => send(next.trim()), 300);
         }}
         className="h-auto min-w-0 flex-1 appearance-none rounded-none border-0 bg-transparent p-0 text-[13.5px] ar:text-[14px] text-t1 shadow-none placeholder:text-t3 focus-visible:ring-0 [&::-webkit-search-cancel-button]:hidden" />
       <Kbd>/</Kbd>
@@ -235,6 +239,7 @@ export function ColumnsMenu({ order, shown, onOrder, onShown }: {
   order: ColumnId[]; shown: ColumnId[]; onOrder: (next: ColumnId[]) => void; onShown: (next: ColumnId[]) => void;
 }) {
   const tx = useBoardText();
+  const fill = useFilledBoardText();
   const [open, setOpen] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   function dragEnd({ active, over }: DragEndEvent) {
@@ -251,7 +256,7 @@ export function ColumnsMenu({ order, shown, onOrder, onShown }: {
           <span className="text-[14px] font-semibold text-t1">{tx("Columns")}</span>
           <span className="ms-auto text-[12px] text-t3">{shown.length} {tx("of · rule")} {ALL_IDS.length} {tx("shown")}</span>
         </div>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
+        <DndContext accessibility={spokenColumnDrag(fill, (id) => fill(byId(id as ColumnId).menu), order)} sensors={sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
           <SortableContext items={order} strategy={verticalListSortingStrategy}>
             {order.map((id) => (
               <ColumnItem key={id} id={id} shown={shown.includes(id)}
@@ -274,7 +279,7 @@ export function BoardSelectionBar({ count, onClear, children }: { count: number;
   const tx = useBoardText();
   if (!count) return null;
   return (
-    <div role="region" aria-label="Selected rows" className="flex min-h-[46px] flex-wrap items-center gap-3 rounded-lg border border-blue-tint-edge bg-blue-tint px-3.5 py-1.5">
+    <div role="region" aria-label={tx("Selected rows")} className="flex min-h-[46px] flex-wrap items-center gap-3 rounded-lg border border-blue-tint-edge bg-blue-tint px-3.5 py-1.5">
       <span className="text-[13.5px] ar:text-[14px] font-semibold text-primary-text"><Num>{count}</Num> {tx("selected · rule")}</span>
       <span className="ms-2 inline-flex flex-wrap gap-2 max-sm:ms-0">
         <SoonButton size="compact">{tx("Send reminder")}</SoonButton>
@@ -393,7 +398,7 @@ export function ClientsTableHead({ order, shown, selectable, all, onAll, sort, s
   const tx = useBoardText();
   return (
     <div role="row" className={cn(GRID, "gap-x-3 border-b border-line px-3.5 py-2.5 max-[640px]:hidden")} style={gridOf(order, shown, selectable)}>
-      {selectable && <div className="flex items-center"><Checkbox checked={all} onCheckedChange={(next) => onAll(next === true)} aria-label="Select all rows on this page" /></div>}
+      {selectable && <div className="flex items-center"><Checkbox checked={all} onCheckedChange={(next) => onAll(next === true)} aria-label={tx("Select all rows on this page")} /></div>}
       {order.filter((id) => shown.includes(id)).map((id) => {
         const column = byId(id);
         const text = tx(column.head);
@@ -458,7 +463,7 @@ export function ClientRow({ client, order, shown, selectable, selected, onSelect
   return (
     <div role="row" onClick={open} aria-selected={selectable ? selected : undefined} className={cn(GRID, "cursor-pointer hover:bg-soft min-h-[52px] items-center gap-x-3 rounded-lg px-3.5 max-[1180px]:py-2.5", selected && "bg-blue-tint")}
       style={gridOf(order, shown, selectable)}>
-      {selectable && <div className="flex items-center"><Checkbox checked={selected} onCheckedChange={(next) => onSelect(next === true)} aria-label={`Select ${client.name}`} /></div>}
+      {selectable && <div className="flex items-center"><Checkbox checked={selected} onCheckedChange={(next) => onSelect(next === true)} aria-label={tx("Select {name}").replace("{name}", client.name)} /></div>}
       {order.filter((id) => shown.includes(id)).map((id) => <div key={id} role="cell" className={cn("flex min-w-0 items-center [&>*]:min-w-0", dropped(id))}>{cells[id]}</div>)}
       <div role="cell" className="flex min-w-0 items-center justify-end">
         <DropdownMenu modal={false}>
@@ -503,12 +508,13 @@ function pageItems(current: number, total: number): (number | "…")[] {
 export function TableFooter({ page, pageSize, rows, count, hasPrevious, hasNext, onPage, onPageSize }: {
   onPageSize: (size: string) => void; page: number; pageSize: number; rows: number; count: number; hasPrevious: boolean; hasNext: boolean; onPage: (page: number) => void;
 }) {
+  const { language } = useT();
   const tx = useBoardText();
   const total = Math.max(1, Math.ceil(count / pageSize));
   const first = rows ? (page - 1) * pageSize + 1 : 0;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-3 text-[12.5px] text-t3">
-      <span>{first}–{first + Math.max(0, rows - 1)} {tx("of · rule")} {count} {tx(count === 1 ? "client" : "clients · rule")}</span>
+      <span>{first}–{first + Math.max(0, rows - 1)} {tx("of · rule")} {(language === "ar" && countedAr("clients", count)) || `${count} ${tx(count === 1 ? "client" : "clients · rule")}`}</span>
       <span className="ms-auto inline-flex flex-wrap items-center gap-2.5">
         <SelectField aria-label={tx("Rows per page")} value={String(pageSize)} onValueChange={onPageSize} className="h-8 w-[132px] ar:w-[152px] rounded-md border-line-panel text-[13.5px]"
           options={PAGE_SIZES.map((size) => ({ value: size, label: `${size} ${tx("per page")}` }))} />
@@ -530,8 +536,8 @@ export function TableFooter({ page, pageSize, rows, count, hasPrevious, hasNext,
 /* ------------------------------------------------------------------ states */
 
 /** "No clients yet" and "No client matches": a dashed box with an icon tile, a title, a sentence and the way out. */
-export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "search"; title: string; text: string; actions: ReactNode }) {
-  const Icon = icon === "users" ? Users : Search;
+export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "search" | "server"; title: string; text: string; actions: ReactNode }) {
+  const Icon = { users: Users, search: Search, server: Server }[icon];
   return (
     <div className="rounded-xl border border-dashed border-line-panel">
       <div className="flex flex-col items-center gap-3 px-5 py-[34px] text-center">
@@ -545,14 +551,14 @@ export function ClientsEmpty({ icon, title, text, actions }: { icon: "users" | "
 }
 
 /** The list could not be loaded: the board's red card with the way to try again; the last good rows stay under it, dimmed. */
-export function ClientsError({ detail, retry }: { detail: string; retry: () => void }) {
+export function ClientsError({ title, text, detail, retry }: { title?: string; /** What to say when it is not a connection problem. */ text?: string; detail: string; retry: () => void }) {
   const tx = useBoardText();
   return (
     <div role="alert" className="flex items-start gap-3.5 rounded-lg bg-bad-tint p-4">
       <span aria-hidden="true" className="flex size-8 flex-none items-center justify-center rounded-[9px] bg-bad-tint text-bad"><AlertTriangle strokeWidth={1.75} className="size-[18px]" /></span>
       <div className="flex flex-1 flex-col gap-[5px]">
-        <span className="text-[14.5px] font-semibold text-bad">{tx("We could not load clients")}</span>
-        <span className="text-[12.5px] leading-[1.65] text-t2">{tx("Your data is safe. This is a connection problem on our side.")}</span>
+        <span className="text-[14.5px] font-semibold text-bad">{title ?? tx("We could not load clients")}</span>
+        <span className="text-[12.5px] leading-[1.65] text-t2">{text ?? tx("Your data is safe. This is a connection problem on our side.")}</span>
         {detail ? <span className="text-[12px] text-t3">{detail}</span> : null}
       </div>
       <Button type="button" size="compact" onClick={retry}><RefreshCw aria-hidden="true" strokeWidth={1.75} className="size-3" />{tx("Try again")}</Button>

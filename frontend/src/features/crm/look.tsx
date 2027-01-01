@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock, XCircle, type LucideIcon } from "lu
 import { cn } from "@/lib/utils";
 
 import { FOLLOWUP_STATUS_TEXT, textOf } from "./codes";
-import type { FollowUpStatus, Stage, StageColor } from "./crmApi";
+import type { FollowUpStatus } from "./crmApi";
 
 /** The Deal CRM's status tones (components/leads/activity/ActivityCard.tsx TONE_PILL), plus its soft blue for info. */
 export type Tone = "success" | "warning" | "danger" | "neutral" | "info" | "primary";
@@ -17,16 +17,6 @@ const TONE_PILL: Record<Tone, string> = {
   primary: "bg-primary/10 text-primary-text ring-primary/20",
 };
 
-/** A stage's colour (one of the panel's status tones, never a free value: crm/models.py Color) as a tone. */
-const STAGE_TONE: Record<StageColor, Tone> = {
-  neutral: "neutral",
-  info: "info",
-  primary: "primary",
-  warning: "warning",
-  success: "success",
-  danger: "danger",
-};
-
 /** The Deal CRM's pill: a rounded chip with a ring, in a tone. */
 export function TonePill({ tone, icon: Icon, children, className }: {
   tone: Tone; icon?: LucideIcon; children: React.ReactNode; className?: string;
@@ -37,12 +27,6 @@ export function TonePill({ tone, icon: Icon, children, className }: {
       {children}
     </span>
   );
-}
-
-/** A prospect's stage as its coloured badge; the slug itself when the stage is unknown to the options. */
-export function StageBadge({ slug, stages }: { slug: string; stages: Stage[] | undefined }) {
-  const stage = stages?.find((candidate) => candidate.slug === slug);
-  return <TonePill tone={stage ? STAGE_TONE[stage.color] ?? "neutral" : "neutral"}>{stage?.name ?? slug}</TonePill>;
 }
 
 const STATUS_LOOK: Record<FollowUpStatus, { tone: Tone; icon: LucideIcon }> = {

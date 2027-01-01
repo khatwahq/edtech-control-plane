@@ -28,7 +28,7 @@ export function ActivityTab({ client }: { client: ClientDetail }) {
           <span className="min-w-0 text-meta text-t3">{tx(hint)}</span>
         </div>
       )}
-      {view === "business" ? <BusinessView client={client} /> : <ChangesView client={client} />}
+      {view === "business" ? <BusinessView clientId={client.id} /> : <ChangesView client={client} />}
     </div>
   );
 }

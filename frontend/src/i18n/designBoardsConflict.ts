@@ -2,7 +2,7 @@
 export const CONFLICT_AR: Record<string, string> = {
   "Resolve conflict": "حل التعارض", "Needs a decision": "محتاج قرار", "Resolved": "اتحل",
   "Kept report": "التقرير المحفوظ", "Candidate {n}": "التقرير المختلف {n}", "Counts now": "هو المحسوب دلوقتي", "Superseded by a newer version": "فيه نسخة أحدث منه",
-  "Not used": "مش مستخدم", "Waiting for a decision": "مستني قرار", "Field": "البيان", "Differs": "مختلف",
+  "Not used": "مش مستخدم", "Waiting for a decision": "مستني قرار", "Field · section": "البيان", "Differs": "مختلف",
   "Received (Cairo)": "وصل (توقيت القاهرة)", "Signed by key": "مفتاح التوقيع", "Content fingerprint": "بصمة المحتوى", "{amount} ({n} paid)": "{amount} (عدد المدفوعات {n})",
   "Side by side": "مقارنة التقارير", "Scroll sideways to see every report and its button.": "حرّك الجدول بالعرض عشان تشوف كل تقرير والزرار بتاعه.", "Reports side by side": "التقارير جنب بعض", "1 difference": "اختلاف واحد", "{n} differences": "الاختلافات: {n}",
   "{client} · {month} · version {n}": "{client} · {month} · النسخة {n}", "Loading the conflict…": "بنحمّل التعارض…",
@@ -17,7 +17,7 @@ export const CONFLICT_AR: Record<string, string> = {
   "This conflict does not exist": "التعارض ده مش موجود", "Could not load this conflict": "معرفناش نحمّل التعارض ده",
 
   // the choice
-  "Use this version": "استخدم النسخة دي", "Use this version?": "تستخدم النسخة دي؟", "What choosing this report changes": "اختيار التقرير ده هيغيّر إيه", "What happens": "إيه اللي هيحصل", "Resolving…": "بنحل التعارض…",
+  "Use this version": "استخدم النسخة دي", "Use this version?": "تستخدم النسخة دي؟", "What choosing this report changes": "اختيار التقرير ده هيغيّر إيه", "What happens · section": "إيه اللي هيحصل", "Resolving…": "بنحل التعارض…",
   "The kept report stays the one that counts for this month.": "التقرير المحفوظ هيفضل هو المحسوب للشهر ده.",
   "This report ({sha}) becomes the one that counts for this version. The kept report is marked as not used and stays stored.": "التقرير ده ({sha}) هيبقى هو المحسوب للنسخة دي. التقرير المحفوظ هيتعلّم إنه مش مستخدم، بس مش هيتمسح.",
   "The other reports are marked as not used and stay stored.": "باقي التقارير هتتعلّم إنها مش مستخدمة، بس مش هتتمسح.",

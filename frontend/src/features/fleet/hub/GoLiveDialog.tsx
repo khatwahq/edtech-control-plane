@@ -91,7 +91,7 @@ const total = (counts: Record<string, number> | undefined) => Object.values(coun
 function serverState(row: DemoPurgeServer, fill: FilledText): string {
   if (row.marked_live === "yes") return fill("Marked live");
   if (row.state === "ready" && total(row.planned) > 0) return fill("Checked. Demo rows to remove: {n}", { n: total(row.planned) });
-  return fill(SERVER_STATE[row.state] ?? "Working");
+  return fill(SERVER_STATE[row.state] ?? "Working · state");
 }
 
 /** A go-live that stopped half way: some of its servers are live and the client is not. */
@@ -151,7 +151,7 @@ function PurgeFailure({ purge, overall, fresh }: { purge: DemoPurge; overall?: s
               {row.marked_live === "yes" && <span className="text-t2">{fill("Marked live")}</span>}
               {row.marked_live === "yes" && (!row.failure_code || row.failure_code === NOT_RUN) ? null : (
                 <span className={row.failure_code ? "" : "text-t2"}>
-                  {row.failure_code ? describePurgeCode(row.failure_code, language) : fill(dataOn(row) === "removed" ? "Demo data removed" : row.state === "done" ? "No demo data on it" : SERVER_STATE[row.state] ?? "Working")}
+                  {row.failure_code ? describePurgeCode(row.failure_code, language) : fill(dataOn(row) === "removed" ? "Demo data removed" : row.state === "done" ? "No demo data on it" : SERVER_STATE[row.state] ?? "Working · state")}
                 </span>
               )}
             </li>
@@ -275,7 +275,7 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="w-[560px] max-w-full rounded-[14px] border border-line-panel bg-raised p-6">
         <DialogHeader>
-          <DialogTitle className="text-[16px] font-semibold text-t1">{tx("Go live")} · {client.name}</DialogTitle>
+          <DialogTitle className="text-[16px] font-semibold text-t1 [overflow-wrap:anywhere]">{tx("Go live")} · <span dir="auto">{client.name}</span></DialogTitle>
           <DialogDescription className="text-[13px] leading-[1.6] text-t3">
             {tx("This moves the client from UAT to Live. It happens once and is recorded in the audit log.")}
           </DialogDescription>
@@ -286,10 +286,10 @@ function GoLiveDialog({ client, state, onClose }: { client: ClientDetail; state:
             {latest?.state === "failed" && <PurgeFailure purge={latest} overall={state.currentData.demo_data_removed} fresh={state.fresh} />}
             <ul aria-label={tx("Checks")} className="m-0 flex list-none flex-col rounded-lg bg-soft p-0 px-3.5">
               {checks.map((check, index) => (
-                <li key={check.code} className={`flex min-h-[38px] items-center gap-2.5 text-[13px] ${index ? "border-t border-line" : ""}`}>
+                <li key={check.code} className={`flex min-h-[38px] items-center gap-2.5 py-[9px] text-[13px] ${index ? "border-t border-line" : ""}`}>
                   {check.ok
-                    ? <Check aria-label={tx("Passed")} strokeWidth={1.75} className="size-3.5 text-ok-text" />
-                    : <X aria-label={tx("Failed")} strokeWidth={1.75} className="size-3.5 text-bad" />}
+                    ? <Check aria-label={tx("Passed")} strokeWidth={1.75} className="size-3.5 shrink-0 text-ok-text" />
+                    : <X aria-label={tx("Failed")} strokeWidth={1.75} className="size-3.5 shrink-0 text-bad" />}
                   <span className={check.ok ? "text-t2" : "text-t1"}>{tx(CHECKS[check.code] ?? check.code)}</span>
                 </li>
               ))}

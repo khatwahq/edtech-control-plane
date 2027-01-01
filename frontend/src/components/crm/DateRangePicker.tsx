@@ -2,8 +2,11 @@ import { format } from "date-fns";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { useId } from "react";
 
+import { useT } from "@/i18n";
+import { formatDayIn } from "@/lib/datetime";
 import { focusCalendarDay, parseDay } from "@/lib/day";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { Button } from "../ui/button";
 import { Calendar } from "../ui/calendar";
@@ -21,6 +24,9 @@ export function DateRangePicker({ label, from, to, onSelect }: {
   onSelect: (from: string, to: string) => void;
 }) {
   const id = useId();
+  const { language } = useT();
+  const tx = useBoardText();
+  const day = (date: Date) => (language === "ar" ? formatDayIn(format(date, "yyyy-MM-dd"), "ar") : format(date, "LLL dd, y"));
   const range = { from: parseDay(from), to: parseDay(to) };
   return (
     <div className="mb-2 space-y-1.5">
@@ -31,9 +37,9 @@ export function DateRangePicker({ label, from, to, onSelect }: {
             <CalendarIcon className="me-2 h-4 w-4" />
             {range.from || range.to ? (
               range.from && range.to ? (
-                <>{format(range.from, "LLL dd, y")} - {format(range.to, "LLL dd, y")}</>
-              ) : format((range.from ?? range.to)!, "LLL dd, y")
-            ) : <span>Pick a date</span>}
+                <>{day(range.from)} - {day(range.to)}</>
+              ) : day((range.from ?? range.to)!)
+            ) : <span>{tx("Pick a date")}</span>}
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="start" onOpenAutoFocus={focusCalendarDay}>

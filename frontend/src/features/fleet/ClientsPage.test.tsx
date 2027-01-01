@@ -43,6 +43,25 @@ const openClient = (user: ReturnType<typeof userEvent.setup>) => openClientHub(u
 /** Opens the client's page on its People tab. */
 const openContacts = (user: ReturnType<typeof userEvent.setup>) => openClientHub(user, /^People/);
 
+it.each([
+  ["ar", 2, "امسح الفلاتر علشان تشوف كل العملاء."], ["ar", 5, "امسح الفلاتر علشان تشوف الـ 5 عملاء."], ["ar", 14, "امسح الفلاتر علشان تشوف الـ 14 عميل."],
+  ["en", 2, "Clear the filters to see every client."], ["en", 14, "Clear the filters to see all 14 clients."],
+] as const)("in %s, a search with no match says how many clients there are (%i)", async (language, all, text) => {
+  renderApp("/clients?search=north", { ...meWith("clients.view"), language }, (_request, url) => {
+    if (url.pathname === "/api/clients/counts/") return Response.json({ all, uat: 0, live: all, stopped: 0, archived: 0 });
+    return url.pathname.startsWith("/api/clients/") ? Response.json({ count: 0, next: null, previous: null, results: [] }) : undefined;
+  });
+  expect(await screen.findByText((shown) => shown.endsWith(text))).toBeVisible();
+});
+
+it.each([[5, "1–1 من 5 عملاء"], [14, "1–1 من 14 عميل"]])("the footer counts %i clients in Arabic", async (count, text) => {
+  renderApp("/clients", { ...VIEW, language: "ar" as const }, serve(async (request, url) => {
+    if (url.pathname !== "/api/clients/summary/") return undefined;
+    return Response.json({ ...await (await serve()(request, url))!.json() as object, count });
+  }));
+  expect(await screen.findByText(text)).toBeVisible();
+});
+
 describe("Clients page: gating", () => {
   it("without a clients permission: no link and no data, even on a direct URL", async () => {
     const { fetch } = renderApp("/clients", meWith("servers.view"), serve());
@@ -100,6 +119,17 @@ describe("Clients page: a row opens the client's page", () => {
 });
 
 describe("Clients page: the contract line", () => {
+  it.each([
+    ["en", "2026-01-01", null, "ContractFrom 1 Jan 2026, with no end date"],
+    ["en", null, "2026-12-31", "ContractUntil 31 Dec 2026, with no start date"],
+    ["ar", "2026-01-01", null, "العقدمن 1 يناير 2026، من غير تاريخ نهاية"],
+  ])("says in words which end of the contract is missing (%s, %s, %s)", async (language, contract_start, contract_end, line) => {
+    renderApp(`/clients/${CLIENT.id}`, { ...meWith("clients.view"), language: language as "en" | "ar" },
+      serve((request, url) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json({ ...CLIENT, contract_start, contract_end }) : undefined)));
+    const label = await screen.findByText(language === "ar" ? "العقد" : "Contract", { selector: "dt, span" });
+    expect(label.parentElement!.textContent!.replace(/[\u2068\u2069]/g, "")).toBe(line);
+  });
+
   const NO_CONTRACT = { ...CLIENT, contract_start: null, contract_end: null };
   const noContract = serve((request, url) => (url.pathname === "/api/clients/c1/" && request.method === "GET" ? Response.json(NO_CONTRACT) : undefined));
 

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { Num } from "@/components/ds/Num";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 /**
  * The three page headers of the Panel v2 shell (design DS-4): Home (the approved Today header), List and Detail.
@@ -22,11 +23,12 @@ export function HomeHeader({ eyebrow, title, lead, actions, className }: { eyebr
   );
 }
 
-export function ListHeader({ title, count, actions, className }: { title: ReactNode; count?: number; actions?: ReactNode; className?: string }) {
+export function ListHeader({ title, count, note, actions, className }: { title: ReactNode; count?: number; /** A few words beside the title. */ note?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-3.5", className)}>
       <h1 className="m-0 text-[28px] ar:text-[26px] font-semibold leading-[1.3] en:tracking-[-0.03em] text-t1">{title}</h1>
       {count !== undefined && <Num className="font-mono text-[14px] text-t3">{count}</Num>}
+      {note && <span className="text-[12.5px] text-t3">{note}</span>}
       {actions && <div className="ms-auto flex items-center gap-2">{actions}</div>}
     </div>
   );
@@ -41,9 +43,10 @@ export function DetailHeader({ crumbs, avatar, title, meta, actions, tabs, class
   tabs?: ReactNode;
   className?: string;
 }) {
+  const tx = useBoardText();
   return (
     <div className={cn("flex flex-col gap-4", className)}>
-      <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[12.5px] leading-[normal] text-t3">
+      <nav aria-label={tx("Breadcrumb")} className="flex items-center gap-1.5 text-[12.5px] leading-[normal] text-t3">
         {crumbs.map((crumb, index) => (
           <span key={crumb.label} className="flex items-center gap-1.5">
             {index > 0 && <ChevronRight aria-hidden="true" strokeWidth={1.75} className="size-3 rtl:rotate-180" />}

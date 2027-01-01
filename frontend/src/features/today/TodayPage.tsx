@@ -21,8 +21,10 @@ import { useCompleteFollowUpMutation, useRescheduleFollowUpMutation } from "@/fe
 import { useGetFleetStatusQuery } from "@/features/status/statusApi";
 import { formatMinor } from "@/features/finance/format";
 import { useT } from "@/i18n";
+import { alertTextAr } from "@/i18n/alertText";
 import { cairoPlusHour, cairoToday, formatClock, formatLongDay } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { buildItems, type Filter, type Item, listed, type Kind, openedMs, stampOf, totals } from "./model";
 import { fleetFigures } from "./fleet";
@@ -57,6 +59,9 @@ const KEY_OF: Record<Action, string> = { done: "d", snooze: "s", acknowledge: "a
 const LABEL = {
   done: "today.action.done", snooze: "today.action.snooze", acknowledge: "today.action.acknowledge", open: "today.action.open",
 } as const;
+
+/** The wizard's step an onboarding waits at: the server sends its English name. As a name "Create server" is not the button's word. */
+const stepText = (name: string, tx: (en: string) => string) => tx(name === "Create server" ? "Create server · section" : name);
 
 /** The actions of a row, the person's permissions applied (the server decides again on every write). */
 function actionsOf(item: Item, canAct: Record<Kind, boolean>): Action[] {
@@ -226,7 +231,6 @@ export function TodayPage() {
         <section className="flex flex-col items-start gap-3">
           <h2 className="m-0 text-section font-semibold text-t1">{t("today.none.title")}</h2>
           <p className="m-0 max-w-[60ch] text-meta text-t3">{t("today.none.body")}</p>
-          <Button asChild variant="secondary"><Link to="/overview">{t("today.none.overview")}</Link></Button>
         </section>
       </div>
     );
@@ -314,7 +318,8 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
   props: ReturnType<ReturnType<typeof useListKeys>["rowProps"]>;
   now: Date;
 }) {
-  const { t, tc } = useT();
+  const { t, tc, language } = useT();
+  const tx = useBoardText();
   let title: ReactNode;
   let meta: ReactNode;
   if (item.kind === "followUp") {
@@ -332,10 +337,12 @@ function Row({ item, actions, busy, error, selected, onRun, props, now }: {
       t("today.meta.overdueBy", { dur: days(tc, row.days_overdue) }),
     ]} />;
   } else if (item.kind === "alert") {
-    title = item.rows.length > 1 ? <><Iso>{item.rows[0]!.text}</Iso> <Num className="font-normal text-t3">×{item.rows.length}</Num></> : <Iso>{item.rows[0]!.text}</Iso>;
+    // an Arabic sentence stands bare, so that the row reads its direction from it and cuts a long one at its end
+    const arabic = language === "ar" ? alertTextAr(item.rows[0]!.text) : null;
+    title = <>{arabic ?? <Iso>{item.rows[0]!.text}</Iso>}{item.rows.length > 1 && <> <Num className="font-normal text-t3">×{item.rows.length}</Num></>}</>;
     meta = t("today.meta.opened", { dur: duration(tc, now.getTime() - openedMs(item.rows)) });
   } else {
-    title = <Msg text={t("today.onboarding.waiting")} values={{ client: <Iso>{item.row.client.name}</Iso>, step: <Iso>{item.row.current_step}</Iso> }} />;
+    title = <Msg text={t("today.onboarding.waiting")} values={{ client: <Iso>{item.row.client.name}</Iso>, step: <Iso>{stepText(item.row.current_step, tx)}</Iso> }} />;
     meta = <Joined parts={[
       t("today.meta.steps", { done: item.row.steps_done, total: item.row.steps_total }),
       t("today.meta.saved", { dur: duration(tc, now.getTime() - Date.parse(item.row.updated_at)) }),

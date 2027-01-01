@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/when";
 import { useGetClientDeploymentsQuery } from "@/features/deployments/deploymentsApi";
-import { DeploymentsTable } from "@/features/deployments/DeploymentsPage";
+import { DeploymentsTable } from "@/features/deployments/DeploymentsTable";
 import { useGetClientRunningQuery } from "@/features/fleet/fleetApi";
 import { ATTENTION_TEXT, SERVER_STATUS_LABELS, STAGE_LABELS } from "@/features/fleet/labels";
 import { StateBadge } from "@/features/status/parts";
@@ -65,7 +65,7 @@ export function ServersTab({ clientId }: { clientId: string }) {
         <TableHeader>
           <TableRow>
             <TableHead>{tx("Server")}</TableHead><TableHead>{tx("Stage")}</TableHead><TableHead>{tx("Status")}</TableHead><TableHead>{tx("Release")}</TableHead>
-            <TableHead>{tx("Health")}</TableHead><TableHead>{tx("Last report")}</TableHead>
+            <TableHead>{tx("Health · section")}</TableHead><TableHead>{tx("Last report")}</TableHead>
             {costs && <TableHead>{tx("Monthly cost")}</TableHead>}
           </TableRow>
         </TableHeader>
@@ -158,9 +158,8 @@ function History({ clientId }: { clientId: string }) {
   const rows = (data.currentData?.results ?? []).flatMap((job) => job.deployments);
   return (
     <section aria-labelledby="releases-history" className="space-y-3">
-      <h3 id="releases-history" className="text-base font-semibold">{tx("Deploy history")}</h3>
+      <h3 id="releases-history" className="text-base font-semibold">{tx("Deployment history")}</h3>
       <DeploymentsTable
-        compact
         rows={rows}
         loading={!data.currentData && !data.isError}
         fetching={data.isFetching}
