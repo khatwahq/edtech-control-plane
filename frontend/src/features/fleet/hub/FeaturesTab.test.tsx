@@ -615,7 +615,7 @@ describe("Client hub Features tab, a recorded choice that is not on the server",
   it("is in Arabic on the Arabic panel", async () => {
     renderApp(URL_FEATURES, { ...MANAGER, language: "ar" }, serve({ files: [RUNS], chosen: set(["interactive_questions", "exams"]) }));
     expect(await screen.findByText("الاختيار المتسجّل مش على السيرفر. لو اتطبّق هيشيل: \u2068التقارير\u2069.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "ارجع للي شغال دلوقتي" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "ارجع للي شغّال دلوقتي" })).toBeVisible();
   });
 });
 

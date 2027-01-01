@@ -2,7 +2,7 @@ import { useT } from "@/i18n";
 import { useGrabScroll } from "@/lib/useGrabScroll";
 import { edgeAttributes, useScrollEdges } from "@/lib/useScrollEdges";
 import { cn } from "@/lib/utils";
-import { useBoardText } from "@/pages/designV2/useBoardText";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 import {
   closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSensor, useSensor, useSensors,
 } from "@dnd-kit/core";
@@ -21,6 +21,7 @@ import { Skeleton } from "../ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { countedAr } from "./countedNoun";
 import { NumberedPagination } from "./NumberedPagination";
+import { spokenColumnDrag } from "./spokenDrag";
 import { STICKY_END, STICKY_HEAD } from "./stickyColumn";
 
 import { Button } from "../ui/button";
@@ -154,6 +155,7 @@ export function CrmDataTable<T>({
 }) {
   const { language } = useT();
   const tx = useBoardText();
+  const fill = useFilledBoardText();
   const [ownSorting, setSorting] = useState<SortingState>([]);
   const sorting = serverSorting ?? ownSorting;
   const [visibility, setVisibility] = useState<VisibilityState>(() => initialVisibility(columns));
@@ -247,7 +249,7 @@ export function CrmDataTable<T>({
             <div ref={scroller} className="scroll-x-visible flex-1 overflow-auto max-h-[70vh]">
               <Table aria-label={label} className="relative" overflow={false}>
                 <TableHeader className="sticky top-0 bg-surface z-20 border-b border-line">
-                  <DndContext accessibility={{ container: document.body }} sensors={sensors} collisionDetection={closestCenter}
+                  <DndContext accessibility={{ container: document.body, ...spokenColumnDrag(fill, (id) => tx(table.getColumn(id)?.columnDef.meta?.label ?? id), leaves.map((column) => column.id)) }} sensors={sensors} collisionDetection={closestCenter}
                     onDragStart={({ active }) => setDragging(String(active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
                     <SortableContext items={movable} strategy={horizontalListSortingStrategy}>
                       {table.getHeaderGroups().map((group) => (

@@ -31,7 +31,7 @@ export const AUDIT_AR: Record<string, string> = {
   "Older": "الأقدم",
   "Pages": "الصفحات",
   "We could not load the audit log": "سجل المراجعة محمّلش",
-  "These filters do not work together. Clear them and try again.": "الفلاتر دي مش ماشية مع بعض. امسحها وجرّب تاني.",
+  "These filters do not work together. Clear them and try again.": "الفلاتر دي مش ماشية مع بعض. امسحها وحاول تاني.",
   "Write a longer word": "اكتب كلمة أطول",
   "Too many kinds of events have this word in them.": "الكلمة دي موجودة في أنواع أحداث كتير قوي.",
   "Nothing happened here": "مفيش حاجة حصلت هنا",

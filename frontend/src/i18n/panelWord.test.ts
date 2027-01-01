@@ -14,9 +14,9 @@ const words = Object.entries({ ...FINANCE_PAGE_AR, ...AI_AR, ...BOARD_AR });
 const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}"], { eager: true, query: "?raw", import: "default" });
 
 describe("one Arabic word for one thing", () => {
-  it("the dropped words do not come back: «لايف», «المزايا», «سجل النشر» and «اللوحة» stand in every file", () => {
+  it("the dropped words do not come back: «لايف», «المزايا», «سجل النشر», «اللوحة», «حاول تاني», «نسخة احتياطية» and the rest stand in every file", () => {
     expect(Object.keys(sources).length).toBeGreaterThan(300);
-    const dropped = /تشغيل الفعلي|فعليًا|شغّال فعلي|مميزات|تاريخ عمليات النشر|بانل|سجل التدقيق/g;
+    const dropped = /تشغيل الفعلي|فعليًا|شغّال فعلي|مميزات|تاريخ عمليات النشر|بانل|سجل التدقيق|جرّ?ب تاني|باك أب|داتا تجريبية|الداتا التجريبية|بيانات (?:ال)?ديمو|بيانات التجربة|النقل للايف|الـ slug|(?<!ان)شغال|"Deploy history"/g;
     expect(Object.entries(sources).flatMap(([file, text]) => [...text.matchAll(dropped)].map(([word]) => `${file}: ${word}`))).toEqual([]);
   });
 

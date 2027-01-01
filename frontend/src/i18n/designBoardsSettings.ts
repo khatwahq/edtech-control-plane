@@ -126,7 +126,7 @@ export const SETTINGS_AR: Record<string, string> = {
   "You need to be able to see clients and servers to send the file.": "لازم يكون مسموح لك تشوف العملاء والسيرفرات علشان تبعت الملف.",
   "This client has no server in service to send the file to.": "العميل ده مفيش عنده سيرفر شغّال نبعت له الملف.",
   "Every server already has this file, or is receiving it now.": "كل السيرفرات عندها الملف ده، أو بتستلمه دلوقتي.",
-  "Another job is running on the server. Try again when it ends.": "فيه شغل تاني على السيرفر دلوقتي. جرّب تاني لما يخلص.",
+  "Another job is running on the server. Try again when it ends.": "فيه شغل تاني على السيرفر دلوقتي. حاول تاني لما يخلص.",
   "Recorded. Nothing was sent to the client's server.": "اتسجّل. مفيش حاجة اتبعتت لسيرفر العميل.",
   "{name} (version {version})": "{name} (نسخة {version})",
   "Why this client gets this set. It is kept with the choice.": "ليه العميل ده هياخد المزايا دي. بيتحفظ مع الاختيار.",

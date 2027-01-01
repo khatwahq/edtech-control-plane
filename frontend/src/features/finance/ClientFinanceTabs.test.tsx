@@ -247,7 +247,7 @@ describe("The Releases tab", () => {
     expect(tabNames()).toEqual(["Contract", "Plan", "Releases", "Transactions", "Invoices", "Payments"]);
     expect(rowsOf("What each server runs")).toEqual(["web-1v1.9.01 Dec 2026", "web-2Not recorded—"]);
     expect(screen.queryByRole("link", { name: "web-1" })).toBeNull(); // the status page needs a server reader
-    expect(screen.queryByRole("heading", { name: "Deploy history" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Deployment history" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/monitoring/") || line.includes("/deployments/"))).toEqual([]);
   });
 
@@ -256,7 +256,7 @@ describe("The Releases tab", () => {
     expect(await screen.findByRole("table", { name: "What each server runs" })).toBeVisible();
     expect(rowsOf("What each server runs")[0]).toContain("v1.9.0");
     expect(screen.getByRole("link", { name: "web-1" })).toHaveAttribute("href", "/fleet/servers/s1/status");
-    expect(await screen.findByRole("heading", { name: "Deploy history" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Deployment history" })).toBeVisible();
     expect(await screen.findByRole("link", { name: "v1.9.0" })).toHaveAttribute("href", "/deployments/d1");
   });
 
@@ -266,12 +266,15 @@ describe("The Releases tab", () => {
     const table = (await screen.findByRole("link", { name: "v1.9.0" })).closest("table")!;
     const labels = [...table.querySelectorAll("thead [aria-label]")].map((one) => one.getAttribute("aria-label"));
     expect(labels).toEqual(["حرّك عمود الإصدار والسيرفر", "رتّب حسب الإصدار والسيرفر", "حرّك عمود الحالة", "رتّب حسب الحالة"]);
+    // how to move a column by the keyboard, and never the library's own English words
+    const grip = table.querySelector("thead [aria-describedby]")!;
+    expect(document.getElementById(grip.getAttribute("aria-describedby")!)).toHaveTextContent(/^دوس مسافة عشان تشيل العمود/);
   });
 
   it("has no deploy history without a deployments reader, and never asks for it", async () => {
     const { fetch } = open("?tab=releases", "finance.view", "servers.view");
     expect(await screen.findByRole("table", { name: "What each server runs" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Deploy history" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Deployment history" })).toBeNull();
     expect(requestsOf(fetch).filter((line) => line.includes("/deployments/"))).toEqual([]);
   });
 });

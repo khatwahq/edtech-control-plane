@@ -30,7 +30,8 @@ export const LISTS_AR: Record<string, string> = {
   "Read only. Changing the pipeline needs the permission to configure it.": "للعرض بس. تغيير مراحل البيع محتاج صلاحية ضبطها.",
   "Order saved.": "الترتيب اتحفظ.",
   "Add the first one to offer it on leads.": "ضيف أول واحد عشان يظهر في العملاء المحتملين.",
-  "Press Space to pick the row up, the arrows to move it, Space again to put it down, and Escape to leave it where it was.": "دوس مسافة عشان تشيل السطر، والأسهم عشان تحركه، ومسافة تاني عشان تحطه، و Escape عشان يفضل مكانه.",
+  "Press Space to pick the row up, the arrows to move it, Space again to put it down, and Escape to leave it where it was.": "دوس مسافة عشان تشيل السطر، والأسهم عشان تحركه، ومسافة تاني عشان تحطه، وزرار Escape عشان يفضل مكانه.",
+  "Press Space to pick the column up, the arrows to move it, Space again to put it down, and Escape to leave it where it was.": "دوس مسافة عشان تشيل العمود، والأسهم عشان تحركه، ومسافة تاني عشان تحطه، وزرار Escape عشان يفضل مكانه.",
   "Picked up {name}.": "شلت {name}.",
   "{name} is at place {place}.": "{name} في المكان رقم {place}.",
   "{name} was put at place {place}.": "{name} اتحط في المكان رقم {place}.",
@@ -101,5 +102,5 @@ export const LISTS_AR: Record<string, string> = {
   "The pipeline needs at least one active open stage: activate another one first.": "لازم تفضل مرحلة مفتوحة واحدة شغّالة على الأقل: شغّل واحدة تانية الأول.",
   "At least one lost reason must stay active: activate another one first.": "لازم يفضل سبب خسارة واحد شغّال على الأقل: شغّل واحد تاني الأول.",
   "The list changed while you were moving it. It has been reloaded: move it again.": "القايمة اتغيّرت وإنت بتحرّك. اتحمّلت من جديد: حرّك تاني.",
-  "Someone else changed this meanwhile, so nothing was saved. It has been reloaded: check it and try again.": "حد تاني غيّر ده في نفس الوقت، فمفيش حاجة اتحفظت. اتحمّل من جديد: راجعه وجرّب تاني.",
+  "Someone else changed this meanwhile, so nothing was saved. It has been reloaded: check it and try again.": "حد تاني غيّر ده في نفس الوقت، فمفيش حاجة اتحفظت. اتحمّل من جديد: راجعه وحاول تاني.",
 };

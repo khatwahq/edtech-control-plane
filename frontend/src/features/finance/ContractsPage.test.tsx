@@ -486,7 +486,7 @@ describe("Contracts", () => {
 
     const WORDS = {
       en: { add: "New contract", save: "Record contract", plan: "Plan", none: "There are no packages. Add one from the lists.", link: "Manage this list", off: "It cannot be saved: there is no package to choose.", failed: "Could not load the packages.", wait: "It cannot be saved until the packages load.", again: "Try again" },
-      ar: { add: "عقد جديد", save: "سجّل العقد", plan: "الباقة", none: "مفيش باقات، ضيف من القوايم", link: "إدارة القايمة", off: "مينفعش يتسجّل: مفيش باقة تختارها.", failed: "ما قدرناش نحمّل الباقات.", wait: "مينفعش يتسجّل لحد ما الباقات تتحمّل.", again: "جرّب تاني" },
+      ar: { add: "عقد جديد", save: "سجّل العقد", plan: "الباقة", none: "مفيش باقات، ضيف من القوايم", link: "إدارة القايمة", off: "مينفعش يتسجّل: مفيش باقة تختارها.", failed: "ما قدرناش نحمّل الباقات.", wait: "مينفعش يتسجّل لحد ما الباقات تتحمّل.", again: "حاول تاني" },
     };
     /** The new contract's form, for a client whose only contract has ended. */
     async function openNew(language: "en" | "ar", packages: () => Response) {

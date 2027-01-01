@@ -6,7 +6,7 @@ export const CLIENT_SHEET_AR: Record<string, string> = {
   "Each client comes back as active, with its servers and contacts as they were.": "كل عميل بيرجع نشط، بسيرفراته وجهات اتصاله زي ما كانوا.",
   "Archived clients are kept for history and hidden from the default list. Nothing is deleted, and each can be restored.": "العملاء المؤرشفين بيفضلوا محفوظين للتاريخ وبيختفوا من القايمة العادية. مفيش حاجة بتتمسح، وتقدر ترجّع أي واحد.",
   "Each one is sent on its own, on the version shown in the list. A client someone changed meanwhile is left unchanged.": "كل عميل بيتبعت لوحده، زي ما هو ظاهر في القايمة. لو حد عدّل عميل في الوقت ده، هيفضل زي ما هو.",
-  "Someone else changed it meanwhile, so it was left as it is. Look at it, then try again.": "حد تاني عدّله في الوقت ده، فاتساب زي ما هو. بص عليه وجرّب تاني.",
+  "Someone else changed it meanwhile, so it was left as it is. Look at it, then try again.": "حد تاني عدّله في الوقت ده، فاتساب زي ما هو. بص عليه وحاول تاني.",
   "No business source.": "مفيش سيرفر بنحسب منه الأرقام.",
   "This client has more than one server in service (ready or in maintenance) and none is chosen to count its business numbers, so no new numbers are counted. Staff who manage servers can choose one on that server's sheet.": "العميل ده عنده أكتر من سيرفر في الخدمة (جاهز أو في صيانة) ومفيش واحد متحدد نحسب منه أرقام البيزنس، فمفيش أرقام جديدة بتتحسب. اللي بيدير السيرفرات يقدر يحدد واحد من تفاصيل السيرفر.",
   "Slug · section": "الرابط المختصر",

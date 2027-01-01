@@ -68,7 +68,7 @@ export const TEAM_AR: Record<string, string> = {
   "This user is not deactivated.": "الحساب ده مش موقوف.",
   "A staff user with this email already exists.": "فيه حد في الفريق بالإيميل ده.",
   "A role with this name already exists.": "فيه دور بالاسم ده.",
-  "A role was changed meanwhile. Reload and try again.": "فيه دور اتغيّر في نفس الوقت. حدّث الصفحة وجرّب تاني.",
+  "A role was changed meanwhile. Reload and try again.": "فيه دور اتغيّر في نفس الوقت. حدّث الصفحة وحاول تاني.",
   "To widen a dangerous permission, remove it, save, then add it again (it waits 24 hours).": "علشان توسّع صلاحية حساسة، شيلها واحفظ، وبعدين ضيفها تاني (بتستنى 24 ساعة).",
   // Roles
   "CRM · section": "CRM",

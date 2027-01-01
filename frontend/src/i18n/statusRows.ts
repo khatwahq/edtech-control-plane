@@ -15,8 +15,8 @@ export const STATUS_NAMES_AR: Record<string, string> = {
   // infrastructure
   "CPU usage": "استخدام المعالج", "Memory usage": "استخدام الميموري", "Disk usage (fullest mount)": "استخدام التخزين (أكتر قسم مليان)",
   "Inodes (fullest mount)": "عدد الملفات inodes (أكتر قسم مليان)", "Disk busy (top disk)": "انشغال الديسك (أكتر ديسك)",
-  "Network traffic (in + out)": "حركة الشبكة (داخل + خارج)", "Load per core": "الضغط على كل كور", "Server uptime": "السيرفر شغال من",
-  "Operating system": "نظام التشغيل", "Platform containers running": "الـ containers الشغالة", "Container restarts (24 h)": "إعادة تشغيل الـ containers (24 ساعة)",
+  "Network traffic (in + out)": "حركة الشبكة (داخل + خارج)", "Load per core": "الضغط على كل كور", "Server uptime": "السيرفر شغّال من",
+  "Operating system": "نظام التشغيل", "Platform containers running": "الـ containers الشغّالة", "Container restarts (24 h)": "إعادة تشغيل الـ containers (24 ساعة)",
   "Container memory (closest to its limit)": "ميموري الـ containers (الأقرب لحده)", "Docker disk use": "تخزين Docker",
   // database
   "Unapplied migrations": "تحديثات قاعدة بيانات متنفذتش", "Database connection": "الاتصال بقاعدة البيانات", "Response time": "زمن الرد",
@@ -42,9 +42,9 @@ export const STATUS_NAMES_AR: Record<string, string> = {
   Redis: "Redis", nginx: "nginx", "Certificate renewal timer": "مؤقت تجديد الشهادة", "Clock offset": "فرق الساعة", Maintenance: "الصيانة",
   // the rules of the Alert limits tab
   CPU: "المعالج", Memory: "الميموري", "Disk (fullest mount)": "التخزين (أكتر قسم مليان)", "Disk busy": "انشغال الديسك",
-  "Containers not running": "containers مش شغالة", "Container memory of its limit": "ميموري الـ container من حده", "Database not connected": "قاعدة البيانات مش متصلة",
+  "Containers not running": "containers مش شغّالة", "Container memory of its limit": "ميموري الـ container من حده", "Database not connected": "قاعدة البيانات مش متصلة",
   "Database response": "زمن رد قاعدة البيانات", "Database connections of max": "اتصالات قاعدة البيانات من الحد الأقصى", "Database cache hit ratio": "نسبة كاش قاعدة البيانات",
-  "Backup role not dedicated": "النسخ الاحتياطي مالوش مستخدم خاص", "Backup session running": "جلسة النسخ الاحتياطي شغالة", "Backup session past its ceiling": "جلسة النسخ الاحتياطي عدّت حدها",
+  "Backup role not dedicated": "النسخ الاحتياطي مالوش مستخدم خاص", "Backup session running": "جلسة النسخ الاحتياطي شغّالة", "Backup session past its ceiling": "جلسة النسخ الاحتياطي عدّت حدها",
   "5xx share (last hour)": "نسبة أخطاء 5xx (آخر ساعة)", "Timeouts and cancelled (last hour)": "طلبات وقفت أو اتلغت (آخر ساعة)", "Celery tasks failed (last hour)": "مهام فشلت (آخر ساعة)",
   "Unexpected public port": "بورت مفتوح مش متوقع",
 };
@@ -56,7 +56,7 @@ const PHRASES: [en: string, ar: string][] = [
   ["not checked yet", "لسه متراجعش"], ["could not be read", "مقدرناش نقراها"], ["{n} days left", "باقي {n} يوم"], ["no report yet", "لسه مفيش تقرير"],
   ["not recorded", "مش متسجّل"], ["not reported", "مبلّغش بيه"], ["passed", "فات ميعاده"], ["today", "النهارده"], ["tomorrow", "بكرة"], ["yesterday", "امبارح"], ["in {n} days", "بعد {n} يوم"],
   ["none open", "مفيش مفتوح"], ["none reported", "مفيش تقارير"], ["none", "مفيش"], ["unknown", "مش معروف"], ["yes", "أيوه"], ["no", "لأ"],
-  ["not connected", "مش متصل"], ["connected", "متصل"], ["inactive", "مقفول"], ["active", "شغال"], ["up", "شغال"], ["down", "واقف"], ["enabled", "شغال"], ["disabled", "مقفول"],
+  ["not connected", "مش متصل"], ["connected", "متصل"], ["inactive", "مقفول"], ["active", "شغّال"], ["up", "شغّال"], ["down", "واقف"], ["enabled", "شغّال"], ["disabled", "مقفول"],
   ["{t} ago (failed)", "من {t} (فشلت)"], ["{t} ago", "من {t}"], ["{n} s ahead", "سابقة بـ {n} ثانية"], ["{n} s behind", "متأخرة بـ {n} ثانية"],
   ["{n} failures", "{n} مرات فشل"], ["{n} req/min", "{n} طلب في الدقيقة"], ["not in maintenance", "مش في الصيانة"], ["in maintenance", "في الصيانة"], ["valid", "ساري"], ["expired", "مدته خلصت"], ["missing", "مش موجود"], ["invalid", "مش صالح"],
   // detail lines
@@ -70,12 +70,12 @@ const PHRASES: [en: string, ar: string][] = [
   ["images {s}", "الـ images {s}"], ["volumes {s}", "الـ volumes {s}"], ["build cache {s}", "كاش البناء {s}"],
   ["checked after each deploy's verify window (rule with 3d)", "بتتراجع بعد كل نشر"], ["a fixed SELECT 1", "استعلام ثابت: SELECT 1"],
   ["idle in transaction {n}", "واقفة جوه عملية {n}"], ["idle {n}", "ساكنة {n}"], ["active {n}", "نشطة {n}"],
-  ["running longer than 30 s (backup sessions left out)", "شغالة أكتر من 30 ثانية (من غير جلسات النسخ الاحتياطي)"], ["reads served from memory", "قراءات من الميموري"],
+  ["running longer than 30 s (backup sessions left out)", "شغّالة أكتر من 30 ثانية (من غير جلسات النسخ الاحتياطي)"], ["reads served from memory", "قراءات من الميموري"],
   ["backup sessions left out", "من غير جلسات النسخ الاحتياطي"], ["{n} requests in the last hour", "{n} طلب في آخر ساعة"], ["signed-in users now", "المستخدمين الداخلين دلوقتي"],
   ["{n} of {m} requests", "{n} من {m} طلب"], ["timed out {n}", "وقفت {n}"], ["cancelled by the user {n}", "لغاها المستخدم {n}"], ["shown, never alerted", "للعرض بس، من غير تنبيه"],
   ["the level counts the days they have been pending", "المستوى بيتحسب بعدد أيام الانتظار"], ["the level counts the days it has been required", "المستوى بيتحسب بعدد الأيام من وقت ما بقى مطلوب"],
   ["expected: {x}", "المتوقع: {x}"], ["counts only", "أعداد بس"], ["{n} dump entries", "{n} عنصر في النسخة"], ["last good {d}", "آخر نسخة سليمة {d}"], ["recorded {d}", "اتسجّل {d}"],
-  ["differs from the panel's record (rule with 3d)", "مختلف عن المتسجّل في اللوحة"], ["version {n}", "نسخة {n}"], ["no expiry", "من غير تاريخ انتهاء"], ["{n} features enabled", "{n} ميزة شغالة"],
+  ["differs from the panel's record (rule with 3d)", "مختلف عن المتسجّل في اللوحة"], ["version {n}", "نسخة {n}"], ["no expiry", "من غير تاريخ انتهاء"], ["{n} features enabled", "{n} ميزة شغّالة"],
   ["memory {s}", "الميموري {s}"], ["the server's clock against the panel's, from the last live report", "ساعة السيرفر قصاد ساعة اللوحة، من آخر تقرير مباشر"],
   ["until {d}", "لحد {d}"], ["alerts muted", "التنبيهات مكتومة"], ["{n} of {m}", "{n} من {m}"], ["{x}: {s} of {t}", "{x}: {s} من {t}"],
 ];
