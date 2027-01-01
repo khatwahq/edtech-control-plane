@@ -48,12 +48,12 @@ export function FinanceFrame({ current, paused, children }: { current: "contract
 }
 
 /** One figure of the strip: 12.5 px label, 26 px value, a 12.5 px line. */
-export function Kpi({ label, sub, tone, children }: { label: string; sub: ReactNode; tone?: "ok" | "bad"; children: ReactNode }) {
+export function Kpi({ label, sub, tone, children }: { label: string; sub: ReactNode; tone?: "ok" | "warn" | "bad"; children: ReactNode }) {
   return (
     <div role="group" aria-label={label} className="flex min-w-0 flex-1 flex-col items-start gap-1.5 py-3.5">
       <span className="text-[12.5px] font-medium text-t3">{label}</span>
       <span className="flex min-h-[29px] flex-col items-start gap-1 text-[26px] font-semibold leading-[1.1] text-t1">{children}</span>
-      <span className={cn("text-[12.5px]", tone === "ok" ? "text-ok-text" : tone === "bad" ? "text-bad" : "text-t3")}>{sub}</span>
+      <span className={cn("text-[12.5px]", tone === "ok" ? "text-ok-text" : tone === "warn" ? "text-warn-text" : tone === "bad" ? "text-bad" : "text-t3")}>{sub}</span>
     </div>
   );
 }

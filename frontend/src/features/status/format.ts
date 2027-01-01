@@ -1,4 +1,6 @@
-import { formatExact, formatRelative } from "@/lib/datetime";
+import type { Language } from "@/i18n/core";
+import { statusText } from "@/i18n/statusRows";
+import { formatExact, formatExactIn, formatRelative } from "@/lib/datetime";
 
 import type { AlertCounts, Badge, ChartRange, HealthState, Limits, Source, StatusTab, ValueRow } from "./statusApi";
 
@@ -44,11 +46,13 @@ export const ago = formatRelative;
 export const SOURCES: Record<Source, string> = { probe: "external probe", agent: "server agent", panel: "panel records" };
 
 /** "limits: warning 80, critical 95 (lower is worse)", or "" when the value has no limit. */
-export function LIMITS_TEXT(limits: Limits): string {
+export function LIMITS_TEXT(limits: Limits, language: Language = "en"): string {
   const unit = limits.unit === "%" ? "" : limits.unit === "count" || limits.unit === "flag" || limits.unit === "ratio" ? "" : ` ${limits.unit}`;
   const parts = [];
-  if (limits.warning !== null) parts.push(`warning ${limits.warning}${unit}`);
-  if (limits.critical !== null) parts.push(`critical ${limits.critical}${unit}`);
+  const arabic = language === "ar";
+  if (limits.warning !== null) parts.push(`${arabic ? "تحذير" : "warning"} ${statusText(`${limits.warning}${unit}`, language)}`);
+  if (limits.critical !== null) parts.push(`${arabic ? "حرج" : "critical"} ${statusText(`${limits.critical}${unit}`, language)}`);
+  if (arabic) return parts.length ? `الحدود: ${parts.join("، ")}${limits.lower_is_worse ? " (الأقل أسوأ)" : ""}` : "";
   return parts.length ? `limits: ${parts.join(", ")}${limits.lower_is_worse ? " (lower is worse)" : ""}` : "";
 }
 
@@ -102,6 +106,9 @@ export function when(value: string | null): string {
   return formatExact(value);
 }
 
+/** The client's stage; its own words here, as the finance page keeps "UAT" in Arabic too. */
+export const STAGE_TEXT: Record<string, string> = { uat: "UAT · state", live: "Live" };
+
 // --- money ---------------------------------------------------------------------------------------------------------
 
 /** "USD 1,234.50": an amount the server sent as a decimal string, with its currency first. */
@@ -140,3 +147,8 @@ export function totalsByCurrency(items: { amount: string; currency: string }[]):
 }
 
 export const PERIOD_LABELS: Record<string, string> = { month: "monthly", year: "yearly" };
+
+/** A features file's version: the signer numbers a file with the second it was signed, so it is shown as that Cairo time. */
+export function fileVersion(version: number, language: Language): string {
+  return version > 1_000_000_000 ? formatExactIn(new Date(version * 1000).toISOString(), language) : String(version);
+}

@@ -1,4 +1,5 @@
 import { ConfirmAction } from "@/components/ui/confirm-action";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { type Server, useSetBusinessSourceMutation } from "./fleetApi";
 
@@ -10,23 +11,23 @@ import { type Server, useSetBusinessSourceMutation } from "./fleetApi";
  * The numbers themselves are never shown here: they need clients.business_metrics (decision 21).
  */
 export function BusinessSource({ server, canManage }: { server: Server; canManage: boolean }) {
+  const fill = useFilledBoardText();
   const [setSource] = useSetBusinessSourceMutation();
   const usable = !server.archived_at && server.status !== "decommissioned";
   const clientId = server.client;
   const clientVersion = server.client_version;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span>{server.business_source ? "Counted from this server" : "Not counted from this server"}</span>
+      <span>{fill(server.business_source ? "Counted from this server" : "Not counted from this server")}</span>
       {canManage && clientId && clientVersion != null && !server.business_source && usable && (
         <ConfirmAction
           trigger="Count from this server"
-          title={`Count ${server.client_name ?? "the client"}'s business numbers from ${server.label}?`}
+          title={fill("Count the business numbers of {client} from {server}?", { client: server.client_name ?? fill("the client"), server: server.label })}
           confirmLabel="Count from this server"
           success="Business source changed."
           description={
             <p>
-              From the next report, this server's business numbers count for the client, and the current source's stop
-              counting. Days already recorded stay as they are.
+              {fill("From the next report, this server's business numbers count for the client, and the current source's stop counting. Days already recorded stay as they are.")}
             </p>
           }
           version={clientVersion}

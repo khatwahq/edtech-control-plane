@@ -1,8 +1,13 @@
 import { Check, ChevronDown, Lock, Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { CurrenciesUnread } from "@/features/catalogs/CurrenciesUnread";
+import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
+import { useCurrencies } from "@/features/catalogs/currencies";
+import { UsualCurrency } from "@/features/catalogs/UsualCurrency";
+import { ManageListLink } from "@/features/lists/ManageListLink";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -20,6 +25,8 @@ import { cn } from "@/lib/utils";
 import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { Amount, Mono, Soon, VendorAvatar } from "./bits";
+import { fieldErrors } from "@/lib/api/errorMessages";
+
 import { expenseErrorKey } from "./codes";
 import { HOME, amountDigits, currencyWord } from "./expenseMath";
 import { type ExpenseInput, type Service, SERVICES, type Vendor, useAddReceiptMutation, useCreateVendorMutation, useGetExpenseCategoriesQuery, useGetVendorsQuery, useRecordExpenseMutation } from "./expensesApi";
@@ -30,7 +37,6 @@ import { useClientOptions } from "./useExpenseData";
 import { categoryName, serviceName } from "./helpers";
 import { EXPENSES_PATH } from "./paths";
 
-const BASE_CURRENCIES = ["EUR", "USD", "EGP"];
 const NEW_CARD = "__new__";
 
 function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, error }: {
@@ -46,7 +52,7 @@ function VendorPicker({ vendors, value, onPick, onCreate, canCreate, invalid, er
   const matches = typed ? vendors.filter((vendor) => vendor.name.toLowerCase().includes(typed.toLowerCase())) : vendors;
   const exact = vendors.some((vendor) => vendor.name.toLowerCase() === typed.toLowerCase());
   return (
-    <V2Field label={tx("Vendor")} required error={error} htmlFor="expense-vendor">
+    <V2Field label={tx("Vendor")} required manage={<ManageListLink list="vendors" />} error={error} htmlFor="expense-vendor">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverAnchor asChild>
           <div ref={field} className={cn(FIELD, open && "border-primary shadow-field-focus", invalid && "border-bad")}>
@@ -106,13 +112,17 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const [record, saving] = useRecordExpenseMutation();
   const [createVendor] = useCreateVendorMutation();
 
-  const [vendor, setVendor] = useState<Vendor | null>(null);
+  const [pickedVendor, setVendor] = useState<Vendor | null>(null);
+  const vendor = vendors.currentData?.results.find((row) => row.id === pickedVendor?.id) ?? pickedVendor;
   const [spentOn, setSpentOn] = useState(cairoToday());
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
-  const [currency, setCurrency] = useState("EGP");
-  const [rate, setRate] = useState("");
-  const [rateTyped, setRateTyped] = useState(false);
+  const rateNote = useId();
+  // a hidden currency only for a vendor whose own it is, or that was billed in it (expenses/services.py billed_in)
+  const currencies = useCurrencies(vendor?.currency, ...(vendor?.billed_in ?? []));
+  const money = useAmountCurrency({ list: currencies, amount, automatic: vendor?.currency ? currencies.offered(vendor.currency) : currencies.preselect });
+  const { currency } = money;
+  const foreign = currency !== "" && currency !== HOME;
   const [mode, setMode] = useState<"company" | "service" | "client">("company");
   const [clientId, setClientId] = useState("");
   const [service, setService] = useState<string>("");
@@ -130,30 +140,33 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
   const list = useMemo(() => vendors.currentData?.results ?? [], [vendors.currentData]);
   const picked = useRef(false);
   function pick(next: Vendor) {
+    fillFrom(next);
+    if (next.currency) money.refill();
+  }
+  function fillFrom(next: Vendor) {
     setVendor(next);
     if (next.category) setCategoryId(next.category.id);
-    if (next.currency) setCurrency(next.currency);
     if (next.paid_from) { setPaidFrom(next.paid_from); setNewCard(false); }
     setProblems((current) => ({ ...current, vendor: "" }));
   }
   useEffect(() => {
     if (picked.current || !vendorId || !list.length) return;
     const match = list.find((row) => row.id === vendorId);
-    if (match) { picked.current = true; pick(match); }
+    if (match) { picked.current = true; fillFrom(match); }
   }, [vendorId, list]);
 
   const monthKey = spentOn.slice(0, 7);
   const automatic = useMemo(() => {
-    if (currency === HOME) return null;
+    if (!foreign) return null;
     const found = (rates.currentData?.results ?? []).find((row) => row.current && row.month.slice(0, 7) === monthKey && row.from_currency === currency && row.to_currency === HOME);
     return found?.rate ?? null;
-  }, [rates.currentData, currency, monthKey]);
-  useEffect(() => { if (!rateTyped) setRate(automatic ? String(Number(automatic)).replace(/^(\d+)$/, "$1.00") : ""); }, [automatic, rateTyped]);
+  }, [rates.currentData, currency, foreign, monthKey]);
+  const rateTyped = money.rate !== null;
+  const rate = money.rate ?? (automatic ? String(Number(automatic)).replace(/^(\d+)$/, "$1.00") : "");
 
   const parsed = parseAmount(amount, currency);
-  const rateValue = currency === HOME ? null : rateString(rate);
+  const rateValue = foreign ? rateString(rate) : null;
   const pounds = parsed.minor && rateValue ? worthInEgp(parsed.minor, currency, rateValue) : null;
-  const currencies = [...new Set([...BASE_CURRENCIES, ...(vendor?.currency ? [vendor.currency] : [])])];
   const paidOptions = [...new Set([...list.map((row) => row.paid_from), paidFrom].filter(Boolean))].sort();
 
   function validate(): Record<string, string> {
@@ -161,10 +174,11 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
     if (!vendor) found.vendor = "Choose a vendor.";
     if (!categoryId) found.category = "Choose a category.";
     if (!parsed.minor) found.amount = parsed.error ? parsed.error : "Write how much you paid.";
+    if (!currency) found.currency = "Choose a currency.";
     if (!paidFrom.trim()) found.paidFrom = "Choose where the money came from.";
     if (mode === "client" && !clientId) found.client = "Choose a client.";
     if (mode === "service" && !service) found.service = "Choose a service.";
-    if (currency !== HOME && rate.trim() && !rateValue) found.rate = rate.includes(",") ? "Write the rate with a dot before any decimals, like 48.5, and no commas." : "Write the exchange rate as a number above zero.";
+    if (foreign && rate.trim() && !rateValue) found.rate = rate.includes(",") ? "Write the rate with a dot before any decimals, like 48.5, and no commas." : "Write the exchange rate as a number above zero.";
     return found;
   }
 
@@ -177,10 +191,17 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
     const body: ExpenseInput = {
       spent_on: spentOn, vendor: vendor!.id, category: categoryId, amount_minor: parsed.minor!, currency, paid_from: paidFrom.trim(), note: note.trim(),
       recurring: repeats, ...(repeats ? { cycle } : {}), allocations: lines,
-      ...(currency !== HOME && rateValue ? { fx_rate: rateValue, fx_currency: HOME } : {}),
+      ...(rateValue ? { fx_rate: rateValue, fx_currency: HOME } : {}),
     };
     const result = await record(body);
-    if ("error" in result) { setFailure(tx(expenseErrorKey(result.error))); return; }
+    if ("error" in result) {
+      const words = expenseErrorKey(result.error);
+      const named = fieldErrors(result.error);
+      if (named.currency) setProblems({ currency: words });
+      else if (named.fx_currency) setProblems({ rate: words });
+      else setFailure(tx(words));
+      return;
+    }
     const saved = result.data;
     // the expense is recorded now whatever happens to the file: saving again would record it twice
     const attached = receipt ? await addReceipt({ id: saved.id, file: receipt }) : null;
@@ -212,7 +233,7 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
           <p className="m-0 flex items-start gap-2.5 text-[12.5px] leading-[1.6] text-t2"><Lock aria-hidden="true" strokeWidth={1.75} className="mt-[3px] size-3 flex-none text-t3" />{tx("After you save, this expense cannot be edited. If something is wrong, you reverse it and add a new one.")}</p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" size="large" onClick={() => onOpenChange(false)}>{tx("Cancel")}</Button>
-            <Button size="large" loading={saving.isLoading || attaching.isLoading} onClick={() => void submit()}>{tx("Save expense")}</Button>
+            <Button size="large" loading={saving.isLoading || attaching.isLoading} disabled={money.blocked} onClick={() => void submit()}>{tx("Save expense")}</Button>
           </div>
         </div>
       )}>
@@ -222,43 +243,45 @@ export function AddExpenseSheet({ open, onOpenChange, vendorId }: { open: boolea
           if ("error" in result) setFailure(tx(expenseErrorKey(result.error)));
           else pick(result.data);
         }} />
-      {vendor && <p className="-mt-3 m-0 text-[12.5px] leading-[1.5] text-t3">{tx("Category, currency and card were filled from this vendor.")}</p>}
+      {vendor && !money.asks && (!vendor.currency || vendor.currency === currency) && <p className="-mt-3 m-0 text-[12.5px] leading-[1.5] text-t3">{tx("Category, currency and card were filled from this vendor.")}</p>}
 
       <div className="grid grid-cols-2 gap-3.5">
         <V2Field label={tx("Date")} required>
           <DatePicker aria-label={tx("Date")} value={spentOn} display={(day) => formatDayIn(day, language)} onChange={(day) => day && setSpentOn(day)} className="h-8 flex-row-reverse justify-between rounded-md border-line-panel px-2.5 text-[13.5px] text-t1 shadow-none [&_svg]:size-3.5 [&_svg]:text-t3" />
         </V2Field>
-        <V2Field label={tx("Category")} required error={errors.category ? tx(errors.category) : null}>
+        <V2Field label={tx("Category")} required manage={<ManageListLink list="categories" />} error={errors.category ? tx(errors.category) : null}>
           <V2Select label={tx("Category")} value={categoryId} onValueChange={setCategoryId} invalid={Boolean(errors.category)} placeholder={tx("Choose")}
             options={(categories.currentData?.results ?? []).map((category) => ({ value: category.id, label: categoryName(category, language) }))} />
         </V2Field>
       </div>
 
-      <div className="grid grid-cols-2 items-start gap-3.5">
+      <div className="grid grid-cols-[2fr_3fr] items-start sm:grid-cols-2 gap-3.5">
         <V2Field label={tx("Amount")} required error={errors.amount ? tx(errors.amount) : null} htmlFor="expense-amount">
           <V2Input id="expense-amount" mono inputMode="decimal" dir="ltr" placeholder="0.00" value={amount} aria-invalid={Boolean(errors.amount) || undefined}
             onChange={(event) => setAmount(event.target.value)} />
         </V2Field>
-        <V2Field label={tx("Currency")} required>
-          <SegmentedControl label={tx("Currency")} value={currency} onValueChange={setCurrency} options={currencies.map((code) => ({ value: code, label: language === "ar" ? currencyWord(code, language) : code }))} className="self-start" />
+        <V2Field label={tx("Currency")} required manage={<ManageListLink list="currencies" />} error={money.asks ? tx(ASK_CURRENCY) : errors.currency ? tx(errors.currency) : null}>
+          <V2Select label={tx("Currency")} value={currency} onValueChange={(next) => { money.choose(next); setProblems((current) => ({ ...current, currency: "", rate: "" })); }} placeholder={tx(currencies.loading ? "Loading" : "Choose")} invalid={money.asks || Boolean(errors.currency)} options={currencies.options} />
+          <UsualCurrency usual={vendor?.currency} amount={amount} currency={currency} />
+          <CurrenciesUnread from={currencies} />
         </V2Field>
       </div>
 
-      {currency !== HOME && (
+      {foreign && (
         <div className="flex flex-col gap-1.5">
           <span className="text-[12.5px] font-medium text-t2">{tx("Exchange rate on {day}").replace("{day}", formatDayShortIn(spentOn, language))}</span>
           <div className="flex items-center gap-2.5">
             <span className="flex items-center gap-2 text-[13.5px] text-t2">{language === "ar" ? <bdi>{`1 ${currencyWord(currency, language)} =`}</bdi> : <Mono>{`1 ${currency} =`}</Mono>}</span>
             <div className={cn(FIELD, "w-[124px] flex-none", errors.rate && "border-bad")}>
-              <input aria-label={tx("Exchange rate")} dir="ltr" inputMode="decimal" placeholder="0.00" value={rate}
-                onChange={(event) => { setRate(event.target.value); setRateTyped(true); }}
+              <input aria-label={tx("Exchange rate")} aria-invalid={Boolean(errors.rate) || undefined} aria-describedby={rateNote} dir="ltr" inputMode="decimal" placeholder="0.00" value={rate}
+                onChange={(event) => money.typeRate(event.target.value)}
                 className="min-w-0 flex-1 border-0 bg-transparent p-0 font-mono text-[13.5px] tabular-nums text-t1 outline-none placeholder:text-t3" />
               <span className="text-[12.5px] text-t3">{currencyWord(HOME, language)}</span>
             </div>
             {automatic && !rateTyped && <span className="inline-flex h-5 items-center rounded-sm border border-blue-tint-edge bg-blue-tint px-[7px] text-[11.5px] font-medium text-primary-text">{tx("Automatic")}</span>}
             <span className="ms-auto">{pounds !== null ? <Amount minor={pounds} currency={HOME} whole={false} className="text-[15px] font-semibold text-t1" /> : null}</span>
           </div>
-          <p className={cn("m-0 text-[12.5px] leading-[1.5]", errors.rate ? "text-bad" : "text-t3")}>
+          <p id={rateNote} className={cn("m-0 text-[12.5px] leading-[1.5]", errors.rate ? "text-bad" : "text-t3")}>
             {errors.rate ? tx(errors.rate) : automatic && !rateTyped ? tx("Change it only if the bank charged a different rate.") : tx("No rate was entered for this month. Type it from your bank statement.")}
           </p>
         </div>

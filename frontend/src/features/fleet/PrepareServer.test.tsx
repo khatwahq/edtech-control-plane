@@ -29,6 +29,7 @@ const VIEW: PrepareView = {
   provisioning_key: { public_key: PUBLIC, fingerprint: "SHA256:" + "k".repeat(43), expires_at: "2026-12-17T10:00:00Z" },
   edtech_ops_key: { fingerprint: "SHA256:" + "o".repeat(43) },
   from_configured: true,
+  blockers: [],
   releases: [{ id: "r1", tag: "v1.3.0" }],
   refused_releases: [],
   host_commands: {
@@ -63,7 +64,6 @@ function serve(view: () => PrepareView, extra: Handler = () => undefined, server
 }
 
 async function openPrepare(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "fresh-box" }));
   const sheet = within(await screen.findByRole("dialog", { name: "fresh-box" }));
   await user.click(await sheet.findByRole("button", { name: "Prepare server" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Prepare fresh-box" }));
@@ -72,22 +72,29 @@ async function openPrepare(user: ReturnType<typeof userEvent.setup>) {
   return dialog;
 }
 
-const STEP_MARKS = /^(1\. Add the panel|Confirm the server|Run the setup$|Reading the server|Running the setup|Running the server baseline|Creating the deploy user|Removing the panel|.* is prepared\.$|The prepare failed\.$|The setup worked)/;
+const STEP_MARKS = /^(First add this one line|The panel's setup key for this server was not made|The server showed this fingerprint|Release .* sets the server up|The one-hour wait|Reading the server|The files$|Prepare did not finish\.$|The server is set up, but)/;
+
+/** What each stage says of itself, in their order. */
+const stagesOf = (dialog: ReturnType<typeof within>) => within(dialog.getByRole("list", { name: "Stages" })).getAllByRole("listitem").map((item) => item.lastElementChild!.textContent);
+
+const waiting = (count: number) => Array<string>(count).fill("not started");
+
+/** The values a script reported, by their name. */
+function reported(dialog: ReturnType<typeof within>, script: "Base system" | "Server user and folders" | "The platform's files"): Record<string, string | null> {
+  const terms = [...dialog.getByLabelText(script, { selector: "dl" }).querySelectorAll("dt")];
+  return Object.fromEntries(terms.map((term) => [term.textContent, term.nextElementSibling!.textContent]));
+}
 
 describe("Prepare server", () => {
   it("is offered to an Owner only, on a planned or provisioned server", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view", "servers.manage", "servers.set_host_key"), serve(() => VIEW));
-    await user.click(await screen.findByRole("button", { name: "fresh-box" }));
+    renderApp("/servers?server=s1", meWith("servers.view", "servers.manage", "servers.set_host_key"), serve(() => VIEW));
     const sheet = within(await screen.findByRole("dialog", { name: "fresh-box" }));
     await sheet.findByText("Address and SSH host key");
     expect(sheet.queryByRole("button", { name: "Prepare server" })).toBeNull();
   });
 
   it("is not offered on a ready server", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => VIEW, undefined, { ...SERVER, status: "ready" }));
-    await user.click(await screen.findByRole("button", { name: "fresh-box" }));
+    renderApp("/servers?server=s1", OWNER, serve(() => VIEW, undefined, { ...SERVER, status: "ready" }));
     const sheet = within(await screen.findByRole("dialog", { name: "fresh-box" }));
     await sheet.findByText("Address and SSH host key");
     expect(sheet.queryByRole("button", { name: "Prepare server" })).toBeNull();
@@ -99,7 +106,7 @@ describe("Prepare server", () => {
     const proofs: unknown[] = [];
     let current = VIEW;
     let proven = false;
-    renderApp("/servers", OWNER, serve(() => current, async (request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => current, async (request, url) => {
       if (url.pathname === "/api/auth/step-up/") {
         proofs.push(await request.json());
         proven = true;
@@ -116,51 +123,51 @@ describe("Prepare server", () => {
     const dialog = await openPrepare(user);
     expect(dialog.getByText(PUBLIC)).toBeVisible();
     expect(dialog.getByText("Before you start: a fresh Ubuntu 24.04 server, with root key login on.")).toBeVisible();
-    expect(dialog.getByText(/first runs the platform's server baseline/)).toBeVisible();
-    expect(dialog.getByText(/Add this one line to/)).toHaveTextContent("/root/.ssh/authorized_keys");
+    expect(dialog.getByText(/The panel installs Docker and the packages/)).toBeVisible();
+    expect(dialog.getByText(/First add this one line to/)).toHaveTextContent("/root/.ssh/authorized_keys");
     expect(dialog.queryByRole("button", { name: /copy/i })).toBeNull(); // decision 22: no copy button
-    const submit = dialog.getByRole("button", { name: "Read the host key" });
+    const submit = dialog.getByRole("button", { name: "Read the fingerprint" });
     expect(submit).toBeDisabled();
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-bo");
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-bo");
     expect(submit).toBeDisabled();
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "x");
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "x");
     await user.click(submit);
     const stepUp = await screen.findByRole("dialog", { name: "Confirm it is you" });
     expect(stepUp).toHaveTextContent("Prepare a new server: run the platform's baseline and setup as root, then remove the panel's root key");
     await user.type(within(stepUp).getByLabelText("Authenticator code"), "123456");
     await user.click(within(stepUp).getByRole("button", { name: "Confirm" }));
-    expect(await dialog.findByText("Reading the server's SSH host key (no login)…")).toBeVisible();
+    expect(await dialog.findByText("Reading the server's fingerprint, without logging in…")).toBeVisible();
     expect(bodies).toEqual([{ release: "r1", confirm: "fresh-box" }]);
     expect(proofs).toEqual([{ purpose: "deploy.provision", code: "123456" }]);
   });
 
   it("without a provisioning key shows the host command and does not start", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, edtech_ops_key: null, from_configured: false })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, edtech_ops_key: null, from_configured: false, blockers: ["not_configured", "no_provisioning_key", "no_edtech_ops_key"] })));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText("This server has no provisioning key yet.")).toBeVisible();
+    expect(dialog.getByText("The panel's setup key for this server was not made yet.")).toBeVisible();
     expect(dialog.getByText(VIEW.host_commands.provisioning_key)).toBeVisible();
     expect(dialog.getByText(VIEW.host_commands.edtech_ops_key)).toBeVisible();
-    expect(dialog.getByText(/REMOTE_PREPARE_FROM/)).toBeVisible();
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
-    expect(dialog.getByRole("button", { name: "Read the host key" })).toBeDisabled();
+    expect(dialog.getByText(/The panel's own address is not set/)).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-box");
+    expect(dialog.getByRole("button", { name: "Read the fingerprint" })).toBeDisabled();
   });
 
-  it("shows a refusal in the server's words", async () => {
+  it("shows a refusal in words", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => VIEW, (request, url) =>
+    renderApp("/servers?server=s1", OWNER, serve(() => VIEW, (request, url) =>
       url.pathname === "/api/servers/s1/prepare/" && request.method === "POST" ? apiError(409, "no_server_scripts") : undefined));
     const dialog = await openPrepare(user);
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
-    await user.click(dialog.getByRole("button", { name: "Read the host key" }));
-    expect(await dialog.findByText("no_server_scripts from the server")).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-box");
+    await user.click(dialog.getByRole("button", { name: "Read the fingerprint" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("No release can prepare a server yet.");
   });
 
   it("shows the presented fingerprint and confirms exactly it once compared", async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
     let current: PrepareView = { ...VIEW, prepare: run({ state: "host_key_shown", presented_fingerprint: PIN }) };
-    renderApp("/servers", OWNER, serve(() => current, async (request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => current, async (request, url) => {
       if (url.pathname === "/api/servers/s1/prepare/p1/confirm-host-key/") {
         sent.push(await request.json());
         current = {
@@ -179,9 +186,9 @@ describe("Prepare server", () => {
     await user.click(confirm);
     await waitFor(() => expect(sent).toEqual([{ fingerprint: PIN }]));
     // the hold: the setup cannot run before it ends
-    expect(await dialog.findByText("The 1-hour hold after pinning the host key is running.")).toBeVisible();
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
-    expect(dialog.getByRole("button", { name: "Run the setup" })).toBeDisabled();
+    expect(await dialog.findByText(/^The one-hour wait is running\. Prepare can start at 16 Dec 2026, 13:00\.$/)).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-box");
+    expect(dialog.getByRole("button", { name: "Start preparing" })).toBeDisabled();
   });
 
   it("runs the setup after the hold and shows it running", async () => {
@@ -191,7 +198,7 @@ describe("Prepare server", () => {
       ...VIEW, server: { ...VIEW.server, ssh_host_key_fingerprint: PIN },
       prepare: run({ state: "confirmed", presented_fingerprint: PIN, confirmed_fingerprint: PIN }),
     };
-    renderApp("/servers", OWNER, serve(() => current, async (request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => current, async (request, url) => {
       if (url.pathname === "/api/servers/s1/prepare/p1/run/") {
         sent.push(await request.json());
         current = { ...current, prepare: run({ state: "running", confirmed_fingerprint: PIN, deadline: "2026-12-16T12:20:00Z" }) };
@@ -200,14 +207,10 @@ describe("Prepare server", () => {
       return undefined;
     }));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText("/opt/edtech/client-a")).toBeVisible();
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
-    await user.click(dialog.getByRole("button", { name: "Run the setup" }));
-    expect(await dialog.findByText("Running the setup on the server as root…")).toBeVisible();
-    expect(dialog.getByText(/Fetch and check the scripts/)).toHaveTextContent("✓");
-    expect(dialog.getByText(/Server baseline/)).toHaveTextContent("✓");
-    expect(dialog.getByText(/Platform setup/)).toHaveTextContent("→");
-    expect(dialog.getByText(/Remove the panel's root key/)).toHaveTextContent("·");
+    expect(dialog.getByText("Release v1.3.0 sets the server up. It can take several minutes.")).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-box");
+    await user.click(dialog.getByRole("button", { name: "Start preparing" }));
+    await waitFor(() => expect(stagesOf(dialog)).toEqual(["done", "done", "running now", ...waiting(5)]));
     expect(sent).toEqual([{ confirm: "fresh-box" }]);
   });
 
@@ -218,13 +221,13 @@ describe("Prepare server", () => {
       result: { status: "ok", exit_code: 0, changed: 9, floor: "created", release_key: "not_pinned", reason: "" },
       log: "edtech-ops-setup: ok; changed: 9",
     });
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, prepare: done }), undefined, { ...SERVER, status: "provisioned" }));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, prepare: done }), undefined, { ...SERVER, status: "provisioned" }));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText("fresh-box is prepared.")).toBeVisible();
-    expect(dialog.getByText(/root no longer accepts the panel's key/)).toBeVisible();
-    expect(dialog.getByText("ok (exit code 0)")).toBeVisible();
-    expect(dialog.getByRole("link", { name: "Open Sample Client's deployments" })).toHaveAttribute("href", "/clients/c1?tab=platform");
-    expect(dialog.getByText(/First deploy with features file/)).toBeVisible();
+    expect(dialog.getByText("The server is prepared.")).toBeVisible();
+    expect(dialog.getByText(/no longer accepts the panel's setup key/)).toBeVisible();
+    expect(reported(dialog, "Server user and folders")).toEqual({ Result: "ok", "Exit code": "0", Release: "v1.3.0", "App folder": "/opt/edtech/client-a", "Release floor": "created", "Release signing key": "not_pinned", "Changes made": "9" });
+    expect(dialog.getByRole("link", { name: "Open the deployments of Sample Client" })).toHaveAttribute("href", "/clients/c1?tab=platform");
+    expect(dialog.getByText(/^Next: the first deploy, with the client's features file\./)).toBeVisible();
   });
 
   it("shows a failure in words with its result and log, and runs again", async () => {
@@ -234,18 +237,18 @@ describe("Prepare server", () => {
       result: { status: "failed", exit_code: 1, changed: 0, floor: "", release_key: "", reason: "missing docker" },
       log: "edtech-ops-setup: preflight\nmissing docker",
     });
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText("The prepare failed.")).toBeVisible();
+    expect(dialog.getByText("Prepare did not finish.")).toBeVisible();
     expect(dialog.getByText(PREPARE_FAILURE_TEXT.setup_failed!)).toBeVisible();
-    expect(dialog.getByText("failed (exit code 1)")).toBeVisible();
-    expect(dialog.getByText("missing docker", { selector: "dd" })).toBeVisible();
+    expect(reported(dialog, "Server user and folders")).toMatchObject({ Result: "failed", "Exit code": "1" });
+    expect(dialog.getByText(/^missing docker/)).toBeInTheDocument();
+    await user.click(dialog.getByText("Technical details"));
     expect(dialog.getByText(/edtech-ops-setup: preflight/)).toBeVisible();
     expect(dialog.queryByRole("link", { name: /deployments/ })).toBeNull(); // no first deploy after a failure
-    await user.click(dialog.getByRole("button", { name: "Run again" }));
-    expect(dialog.getByRole("button", { name: "Read the host key" })).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: "Back" }));
-    expect(dialog.getByText("The prepare failed.")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Start again" }));
+    expect(dialog.getByRole("button", { name: "Read the fingerprint" })).toBeVisible();
+    expect(dialog.getByText("Prepare did not finish.")).toBeVisible(); // the reason stays above the form
   });
 
   it("a key root still accepts: no first deploy, and Remove the key again", async () => {
@@ -254,7 +257,7 @@ describe("Prepare server", () => {
     let current: PrepareView = {
       ...VIEW, prepare: run({ state: "key_left", result: { status: "ok", exit_code: 0, changed: 9, floor: "created", release_key: "", reason: "" } }),
     };
-    renderApp("/servers", OWNER, serve(() => current, async (request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => current, async (request, url) => {
       if (url.pathname === "/api/servers/s1/prepare/p1/remove-key/") {
         sent.push(await request.json());
         current = { ...current, prepare: run({ state: "closing" }) };
@@ -263,18 +266,18 @@ describe("Prepare server", () => {
       return undefined;
     }, { ...SERVER, status: "provisioned" }));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText("The setup worked, but root still accepts the panel's key.")).toBeVisible();
+    expect(dialog.getByText("The server is set up, but it still accepts the panel's setup key.")).toBeVisible();
     expect(dialog.queryByRole("link", { name: /deployments/ })).toBeNull();
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
-    await user.click(dialog.getByRole("button", { name: "Remove the key again" }));
-    expect(await dialog.findByText("Removing the panel's root key from the server…")).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-box");
+    await user.click(dialog.getByRole("button", { name: "Remove the setup key" }));
+    await waitFor(() => expect(stagesOf(dialog)).toEqual(["done", "done", "done", "running now"]));
     expect(sent).toEqual([{ confirm: "fresh-box" }]);
   });
 
   it("cancels before the setup", async () => {
     const user = userEvent.setup();
     let cancelled = 0;
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "host_key_shown", presented_fingerprint: PIN }) }), (_request, url) => {
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "host_key_shown", presented_fingerprint: PIN }) }), (_request, url) => {
       if (url.pathname === "/api/servers/s1/prepare/p1/cancel/") {
         cancelled += 1;
         return Response.json({ ...VIEW, prepare: run({ state: "failed", failure_code: "cancelled" }) });
@@ -282,7 +285,7 @@ describe("Prepare server", () => {
       return undefined;
     }));
     const dialog = await openPrepare(user);
-    await user.click(dialog.getByRole("button", { name: "Cancel the prepare" }));
+    await user.click(dialog.getByRole("button", { name: "Stop this" }));
     await waitFor(() => expect(cancelled).toBe(1));
   });
 });
@@ -297,32 +300,32 @@ describe("Prepare server: the app folder, after the setup", () => {
 
   it("shows the step while it runs", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "app", stages: [started] }) })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "app", stages: [started] }) })));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText(/^Creating the deploy user and the app folder/)).toBeVisible();
-    expect(dialog.getByText(/Platform setup/)).toHaveTextContent("✓");
-    expect(dialog.getByText(/Deploy user and app folder/)).toHaveTextContent("→");
-    expect(dialog.getByText(/Remove the panel's root key/)).toHaveTextContent("·");
+    expect(dialog.getByText("The platform's files").closest("li")).toHaveAttribute("aria-current", "step");
+    expect(stagesOf(dialog)).toEqual(["done", "done", "done", "running now", ...waiting(4)]);
   });
 
   it("never says it was done for an older release that has no such step", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "closing" }) })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "closing" }) })));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText(/Platform setup/)).toHaveTextContent("✓");
-    expect(dialog.queryByText(/Deploy user and app folder/)).toBeNull();
+    expect(stagesOf(dialog)).toEqual(["done", "done", "done", "running now"]);
+    expect(dialog.queryByText("The platform's files")).toBeNull();
   });
 
   it("a failed step shows its reason and its log", async () => {
     const user = userEvent.setup();
     const reason = "uid 1000 is taken by ubuntu";
     const stage = { ...started, exit_status: 1, summary: { status: "failed", exit_code: 1, changed: 0, reason }, log: "server-app: stopped" };
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "failed", failure_code: "app_failed", stages: [stage] }) })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: run({ state: "failed", failure_code: "app_failed", stages: [stage] }) })));
     const dialog = await openPrepare(user);
     expect(dialog.getByText(PREPARE_FAILURE_TEXT.app_failed!)).toBeVisible();
-    expect(dialog.getByText(reason)).toBeVisible();
-    expect(dialog.getByRole("region", { name: "Deploy user and app folder log (the end, secrets removed)" })).toHaveTextContent("stopped");
-    expect(dialog.getByRole("button", { name: "Run again" })).toBeVisible();
+    expect(dialog.getByText(reason)).toBeVisible(); // in the open, not behind the details
+    await user.click(dialog.getByText("Technical details"));
+    expect(dialog.getByText("server-app: stopped")).toBeVisible();
+    expect(reported(dialog, "The platform's files")).toEqual({ Result: "failed", "Exit code": "1", "Changes made": "0" });
+    expect(dialog.getByRole("button", { name: "Start again" })).toBeVisible();
   });
 });
 
@@ -330,24 +333,18 @@ describe("Prepare server: the server baseline (GAP 4b)", () => {
   it("shows the baseline running before the platform setup", async () => {
     const user = userEvent.setup();
     const at = run({ state: "baseline", confirmed_fingerprint: PIN, deadline: "2026-12-16T12:25:00Z" });
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: at })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: at })));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText(/^Running the server baseline on the server as root/)).toBeVisible();
-    expect(dialog.getByText(/Fetch and check the scripts/)).toHaveTextContent("✓");
-    expect(dialog.getByText(/Server baseline/)).toHaveTextContent("→");
-    expect(dialog.getByText(/Platform setup/)).toHaveTextContent("·");
+    expect(stagesOf(dialog)).toEqual(["done", "running now", ...waiting(6)]);
+    expect(dialog.getByText("This stage stops by itself at 16 Dec 2026, 14:25 at the latest.")).toBeVisible();
   });
 
   it("shows the baseline's summary once it ended ok, while the setup runs", async () => {
     const user = userEvent.setup();
     const at = run({ state: "running", baseline: BASELINE_OK, baseline_exit_status: 0 });
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: at })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: at })));
     const dialog = await openPrepare(user);
-    const summary = within(dialog.getByRole("region", { name: "Server baseline" }));
-    expect(summary.getByText("ok (exit code 0)")).toBeVisible();
-    expect(summary.getByText("Packages installed").nextElementSibling).toHaveTextContent("3");
-    expect(summary.getByText("2.27.1")).toBeVisible();
-    expect(summary.getByText("created")).toBeVisible();
+    expect(reported(dialog, "Base system")).toMatchObject({ Result: "ok", "Exit code": "0", "Packages installed": "3", "Docker Compose": "2.27.1", Swap: "created" });
   });
 
   it("keeps the baseline's summary next to the setup's when the prepare is done", async () => {
@@ -356,11 +353,11 @@ describe("Prepare server: the server baseline (GAP 4b)", () => {
       state: "ok", root_line_removed: true, exit_status: 0, baseline: BASELINE_OK, baseline_exit_status: 0,
       result: { status: "ok", exit_code: 0, changed: 9, floor: "created", release_key: "", reason: "" },
     });
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, prepare: done }), undefined, { ...SERVER, status: "provisioned" }));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, provisioning_key: null, prepare: done }), undefined, { ...SERVER, status: "provisioned" }));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText("fresh-box is prepared.")).toBeVisible();
-    expect(dialog.getByRole("region", { name: "Server baseline" })).toHaveTextContent("Africa/Cairo");
-    expect(dialog.getByRole("region", { name: "Platform setup" })).toHaveTextContent("ok (exit code 0)");
+    expect(dialog.getByText("The server is prepared.")).toBeVisible();
+    expect(reported(dialog, "Base system")["Time zone"]).toBe("Africa/Cairo");
+    expect(reported(dialog, "Server user and folders")).toMatchObject({ Result: "ok", "Exit code": "0" });
   });
 
   it("a failed baseline shows its reason and log, no setup result, and runs again", async () => {
@@ -371,39 +368,38 @@ describe("Prepare server: the server baseline (GAP 4b)", () => {
       baseline: { ...BASELINE_OK, status: "failed", exit_code: 1, changed: 0, installed: 0, docker: "", compose: "", swap: "", reason },
       baseline_log: "server-baseline: lock held",
     });
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
     const dialog = await openPrepare(user);
-    expect(dialog.getByText("The prepare failed.")).toBeVisible();
+    expect(dialog.getByText("Prepare did not finish.")).toBeVisible();
     expect(dialog.getByText(PREPARE_FAILURE_TEXT.baseline_failed!)).toBeVisible();
-    expect(dialog.getByText(reason, { selector: "dd" })).toBeVisible();
-    expect(dialog.getByText("failed (exit code 1)")).toBeVisible();
-    expect(dialog.getByRole("region", { name: "Server baseline log (the end, secrets removed)" })).toHaveTextContent("lock held");
-    expect(dialog.queryByRole("region", { name: "Platform setup" })).toBeNull();
+    expect(dialog.getByText(new RegExp(`^${reason}`))).toHaveTextContent("lock held");
+    expect(reported(dialog, "Base system")).toMatchObject({ Result: "failed", "Exit code": "1" });
+    expect(dialog.queryByText("Server user and folders")).toBeNull(); // the setup never ran
     expect(dialog.queryByRole("link", { name: /deployments/ })).toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Run again" }));
-    expect(dialog.getByRole("button", { name: "Read the host key" })).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Start again" }));
+    expect(dialog.getByRole("button", { name: "Read the fingerprint" })).toBeVisible();
   });
 
   it("a garbled baseline line: the code in words, nothing invented", async () => {
     const user = userEvent.setup();
     const failed = run({ state: "failed", failure_code: "baseline_no_result", baseline_exit_status: 0, baseline_log: "{not json" });
-    renderApp("/servers", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
+    renderApp("/servers?server=s1", OWNER, serve(() => ({ ...VIEW, prepare: failed })));
     const dialog = await openPrepare(user);
     expect(dialog.getByText(PREPARE_FAILURE_TEXT.baseline_no_result!)).toBeVisible();
-    expect(dialog.queryByRole("region", { name: "Server baseline" })).toBeNull();
-    expect(dialog.queryByRole("region", { name: "Platform setup" })).toBeNull();
+    expect(dialog.queryByLabelText("Base system", { selector: "dl" })).toBeNull();
+    expect(dialog.queryByText("Server user and folders")).toBeNull();
   });
 
   it("an older release is not offered, and says why", async () => {
     const user = userEvent.setup();
-    const view = { ...VIEW, releases: [], refused_releases: [{ tag: "v1.2.9", code: "baseline_missing" }] };
-    renderApp("/servers", OWNER, serve(() => view));
+    const view = { ...VIEW, releases: [], blockers: ["no_usable_release"], refused_releases: [{ tag: "v1.2.9", code: "baseline_missing" }] };
+    renderApp("/servers?server=s1", OWNER, serve(() => view));
     const dialog = await openPrepare(user);
     const list = within(dialog.getByRole("list", { name: "Releases not offered" }));
     expect(list.getByRole("listitem")).toHaveTextContent("v1.2.9: This release has no server-baseline.sh. Prepare needs v1.3.0 or later.");
-    expect(dialog.getByText(/No verified release has the server baseline/)).toBeVisible();
-    await user.type(dialog.getByRole("textbox", { name: "Type fresh-box to confirm" }), "fresh-box");
-    expect(dialog.getByRole("button", { name: "Read the host key" })).toBeDisabled();
+    expect(dialog.getByText("No release can prepare a server yet.")).toBeVisible();
+    await user.type(dialog.getByRole("textbox", { name: "Type the server's name to confirm fresh-box" }), "fresh-box");
+    expect(dialog.getByRole("button", { name: "Read the fingerprint" })).toBeDisabled();
   });
 });
 

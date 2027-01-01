@@ -1,437 +1,214 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { apiError, chooseOption, meWith, optionsOf, page, requestsOf } from "@/test/api";
+import type { FleetRow, FleetStatus } from "@/features/status/statusApi";
+import { api } from "@/lib/api/api";
+import { apiError, chooseOption, meWith, page, requestsOf } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
 
-import { type ClientChoice, fleetApi, type Server } from "./fleetApi";
-import { holdActive, hostAccess, isOwner } from "./hostRules";
+import { agoOf, certificateOf, healthNote, healthOf, serversOf, specsOf } from "./serversBoardData";
 
-const LIVE: ClientChoice = { id: "c1", name: "Client A", kind: "customer", stage: "live", status: "active" };
-const OTHER: ClientChoice = { ...LIVE, id: "c2", name: "Client B", stage: "uat" };
-
-const SERVER: Server = {
-  id: "s1", label: "web-1", provider: "Provider X", region: "eu", address: "198.51.100.7", os: "Debian 13",
-  vcpu: 2, ram_mb: 4096, disk_gb: 80, status: "provisioned", renewal_date: null,
-  ssh_host_key_fingerprint: "SHA256:AAAAbbbbCCCCddddEEEEffffGGGGhhhhIIIIjjjjKKK", notes: "", client: "c1", provider_ref: "", plan: "", maintenance: null,
-  client_name: "Client A", installed_release: null, installed_release_tag: null, installed_recorded_at: null,
-  installed_attention: null, archived_at: null, version: 5, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+const NOW = "2026-12-27T18:00:00Z";
+const ROW: FleetRow = {
+  id: "s1", label: "client-01-prod", client_id: "c1", client_name: "Client One", stage: "live", provider: "Contabo", address: "198.51.100.7", vcpu: 8, ram_mb: 24576, disk_gb: 400,
+  status: "ready", state: "ok", since: null, version: "v1.3.1", cpu_pct: 1, mem_pct: 1, disk_pct: 1, p95_ms: 1, errors_5xx_pct: 0, uptime_30d: 100, last_report_at: "2026-12-27T17:58:00Z",
+  report_fresh: true, alerts: { critical: 0, warning: 0, info: 0 }, features_days_left: null, certificate_days_left: 62, renewal_date: null, worst: 0,
 };
-
-// A held change: the new address and fingerprint are in force from the hold's end; the prior ones are what a revert restores.
-const HELD: Server = {
-  ...SERVER, address: "198.51.100.8", ssh_host_key_fingerprint: "SHA256:ZZZZyyyyXXXXwwwwVVVVuuuuTTTTssssRRRRqqqqPPP",
-  host_hold_until: "2030-01-07T13:55:00Z", host_prior_address: SERVER.address, host_prior_fingerprint: SERVER.ssh_host_key_fingerprint,
-  version: 6,
+const ROWS: FleetRow[] = [
+  { ...ROW, id: "s2", label: "client-02-uat", client_name: "Client Two", stage: "uat", state: "down", version: null, last_report_at: "2026-12-26T17:00:00Z", certificate_days_left: -2 },
+  { ...ROW, id: "s3", label: "client-03-prod", client_name: "Client Three", alerts: { critical: 0, warning: 1, info: 0 }, provider: "Hetzner", certificate_days_left: 9 },
+  ROW,
+  { ...ROW, id: "s4", label: "spare-1", client_id: null, client_name: null, stage: null, status: "planned", state: "unknown", address: "203.0.113.9", vcpu: null, ram_mb: null, disk_gb: null, version: null, last_report_at: null, certificate_days_left: null },
+];
+const fleetOf = (rows: FleetRow[]) => ({ results: rows, providers: ["Contabo", "Hetzner"], clients: [], now: NOW, summary: { servers: rows.length, by_state: {}, critical_alerts: 0, warning_alerts: 0, renewing_soon: 0 } }) as unknown as FleetStatus;
+const serve = (rows = ROWS, more: (url: URL) => Response | undefined = () => undefined) => (_request: Request, url: URL) => {
+  const answer = more(url);
+  if (answer) return answer;
+  if (url.pathname === "/api/monitoring/fleet/") return Response.json(fleetOf(rows));
+  if (url.pathname === "/api/clients/choices/") return Response.json({ results: [], truncated: false });
+  if (url.pathname === "/api/servers/") return Response.json(page([]));
+  return undefined;
 };
-const OWNER = { ...meWith("servers.view", "servers.manage", "servers.set_host_key"), roles: [{ id: "r0", name: "Owner", is_system: true }] };
+const OLD = { id: "s9", label: "old-1", client: null, client_name: null, provider: "Contabo", address: "", vcpu: 4, ram_mb: 8192, disk_gb: 150, status: "ready", installed_release_tag: null, renewal_date: null, archived_at: "2026-12-01T09:00:00Z", version: 1 };
+const names = () => screen.getAllByRole("link").map((link) => link.getAttribute("title")).filter(Boolean);
+const VIEWER = meWith("servers.view");
 
-function serve(server: Server, overrides: (request: Request, url: URL) => Response | undefined | Promise<Response | undefined> = () => undefined) {
-  return async (request: Request, url: URL) => {
-    const answer = await overrides(request, url);
-    if (answer) return answer;
-    if (url.pathname === "/api/servers/" && request.method === "GET") return Response.json(page([server]));
-    if (url.pathname === "/api/servers/s1/" && request.method === "GET") return Response.json(server);
-    if (url.pathname === "/api/clients/choices/") return Response.json({ results: [LIVE, OTHER], truncated: false });
-    return undefined;
-  };
-}
-
-async function openServer(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "web-1" }));
-  return within(await screen.findByRole("dialog", { name: "web-1" }));
-}
-
-describe("Servers page: gating", () => {
+describe("Servers page", () => {
   it("without a servers permission: no link and no data on a direct URL", async () => {
-    const { fetch } = renderApp("/servers", meWith("clients.view"), serve(SERVER));
+    const { fetch } = renderApp("/servers", meWith("clients.view"), serve());
     expect(await screen.findByText("You don't have access to this page")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Servers" })).toBeNull();
-    expect(requestsOf(fetch).filter((line) => line.includes("/api/servers"))).toEqual([]);
+    expect(requestsOf(fetch).filter((line) => /servers|fleet/.test(line))).toEqual([]);
   });
 
-  it.each(["servers.view", "servers.manage", "servers.set_host_key"])("opens with %s", async (key) => {
-    const { fetch } = renderApp("/servers", meWith(key), serve(SERVER));
-    expect(await screen.findByRole("button", { name: "web-1" })).toBeVisible();
-    expect(within(screen.getByRole("region", { name: "Fleet" })).getByRole("link", { name: /^Servers/ })).toBeVisible();
-    // the client's name comes with the server (client_name), for every server reader; the full client list is never read
-    expect(screen.getByRole("row", { name: /web-1/ })).toHaveTextContent("Client A");
-    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/clients/choices/"));
-    expect(requestsOf(fetch).filter((line) => line.startsWith("GET /api/clients/?") || line === "GET /api/clients/")).toEqual([]);
+  it.each(["servers.view", "servers.manage", "servers.set_host_key"])("opens with %s; only servers.manage may create", async (key) => {
+    renderApp("/servers", meWith(key), serve());
+    expect(await screen.findByRole("row", { name: /client-01-prod/ })).toHaveTextContent("Client OneProductionv1.3.1ProductionRunninglast report 2 min ago8 vCPU · 24 GB · 400 GBv1.3.1in 62 days");
+    expect(screen.queryAllByRole("button", { name: "New server" })).toHaveLength(key === "servers.manage" ? 1 : 0);
   });
 
-  it("has the v3 page header: a 34 px title and no banner picture", async () => {
-    renderApp("/servers", meWith("servers.view"), serve(SERVER));
-    const title = await screen.findByRole("heading", { name: "Servers", level: 2 });
-    expect(title).toHaveClass("text-title", "font-semibold"); // the v3 page header: a 34 px title, with no banner and no picture
-    expect(title.closest("header")!.querySelector("img")).toBeNull();
+  it("keeps the server's order, and a row leads to the server page", async () => {
+    renderApp("/servers", VIEWER, serve());
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    expect(names()).toEqual(["client-02-uat", "client-03-prod", "client-01-prod", "spare-1"]);
+    expect(screen.getByRole("link", { name: "client-01-prod" })).toHaveAttribute("href", "/fleet/servers/s1/status");
+    expect(screen.getByText("4 of 4 servers · click a row to open the server page")).toBeVisible();
   });
-});
 
-describe("Servers page: wide table", () => {
-  it("scrolls the table sideways inside its card with a drawn scrollbar, and marks the side that hides columns", async () => {
-    renderApp("/servers", meWith("servers.view"), serve(SERVER));
-    await screen.findByRole("button", { name: "web-1" });
-    const table = screen.getByRole("table");
-    const scroller = table.closest(".scroll-x-visible") as HTMLElement;
-    expect(scroller).toHaveClass("overflow-auto");
-    const frame = scroller.parentElement!;
-    expect(frame).toHaveClass("scroll-x-frame");
-    expect(frame).not.toHaveAttribute("data-more-right");
-    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 1176 });
-    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 1150 });
-    fireEvent.scroll(scroller);
-    await waitFor(() => expect(frame).toHaveAttribute("data-more-right", "true"));
+  it("on a phone a long name wraps instead of being cut, and in Arabic the role is «إنتاج» or «تجربة»", async () => {
+    renderApp("/servers", { ...VIEWER, language: "ar" }, serve());
+    const uat = await screen.findByRole("row", { name: /client-02-uat/ });
+    expect(within(uat).getAllByText("تجربة").length).toBeGreaterThan(0);
+    expect(within(screen.getByRole("row", { name: /client-01-prod/ })).getAllByText("إنتاج").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/Production|Staging/);
+    for (const text of ["client-02-uat", "Client Two"]) expect(within(uat).getByText(text)).toHaveClass("max-[640px]:whitespace-normal", "max-[640px]:wrap-anywhere");
   });
-});
 
-describe("Servers page: filters", () => {
-  it("applies status, assigned, client and search to the URL and the request", async () => {
+  it("every pill's number is what a click on it shows, and All is their sum", async () => {
     const user = userEvent.setup();
-    const { router, fetch } = renderApp("/servers", meWith("servers.view", "clients.view"), serve(SERVER));
-    await screen.findByRole("button", { name: "web-1" });
-    await user.type(screen.getByRole("searchbox", { name: "Search servers" }), "web");
-    await waitFor(() => expect(router.state.location.search).toBe("?search=web"), { timeout: 3000 });
-    await user.click(screen.getByRole("button", { name: "Filter" }));
-    const drawer = within(await screen.findByRole("dialog", { name: "Filter" }));
-    for (const section of ["Status", "Assignment", "Client"]) await user.click(drawer.getByRole("button", { name: section }));
-    await chooseOption(user, drawer.getByRole("combobox", { name: "Status" }), "Ready");
-    await chooseOption(user, drawer.getByRole("combobox", { name: "Assigned" }), "Assigned to a client");
-    await chooseOption(user, drawer.getByRole("combobox", { name: "Client" }), "Client B");
-    await user.click(drawer.getByRole("button", { name: "Apply Filters" }));
-    await waitFor(() => expect(router.state.location.search).toBe("?search=web&status=ready&assigned=true&client=c2"));
-    await waitFor(() => expect(requestsOf(fetch)).toContain("GET /api/servers/?search=web&status=ready&assigned=true&client=c2"));
-    expect(screen.getByRole("row", { name: /web-1/ })).toHaveTextContent("Client A");
-  });
-});
-
-describe("Servers page: rules", () => {
-  it("offers only the next statuses, and not decommissioning while the client is live", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.manage", "clients.view"), serve(SERVER));
-    const panel = await openServer(user);
-    expect(panel.getByText("Client A is live: suspend or archive the client before unassigning this server.")).toBeVisible();
-    await user.click(panel.getByRole("button", { name: "Edit" }));
-    const form = within(screen.getByRole("dialog", { name: "Edit server web-1" }));
-    const status = await optionsOf(user, form.getByRole("combobox", { name: "Status" }));
-    expect(status.map((option) => option.name))
-      .toEqual(["Provisioned", "Ready", "Decommissioned (not while its client is live)"]);
-    expect(status.find((option) => option.name.startsWith("Decommissioned"))?.disabled).toBe(true);
+    const { router } = renderApp("/servers", VIEWER, serve());
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    const pills = within(screen.getByRole("group", { name: "Health" }));
+    expect(pills.getAllByRole("button").map((pill) => pill.textContent)).toEqual(["All4", "Running1", "Warning1", "Down1", "Maintenance0", "Unknown1"]);
+    await user.click(pills.getByRole("button", { name: /Down/ }));
+    expect(names()).toEqual(["client-02-uat"]);
+    expect(router.state.location.search).toBe("?health=down");
+    expect(pills.getByRole("button", { name: /All/ })).toHaveTextContent("All4");
   });
 
-  it("assigns only to a client that is not archived, naming the version", async () => {
+  it("filters by role and provider and searches the label, the client and the address", async () => {
     const user = userEvent.setup();
-    const sent: unknown[] = [];
-    const inventory = { ...SERVER, client: null };
-    renderApp("/servers", meWith("servers.manage", "clients.view"), serve(inventory, async (request, url) => {
-      if (url.pathname === "/api/servers/s1/" && request.method === "PATCH") {
-        sent.push(await request.json());
-        return Response.json({ ...inventory, client: "c2", version: 6 });
-      }
-      return undefined;
+    renderApp("/servers", VIEWER, serve());
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    await chooseOption(user, screen.getByRole("combobox", { name: "Role" }), "Production");
+    expect(names()).toEqual(["client-03-prod", "client-01-prod"]);
+    await chooseOption(user, screen.getByRole("combobox", { name: "Provider" }), "Hetzner");
+    expect(names()).toEqual(["client-03-prod"]);
+    await chooseOption(user, screen.getByRole("combobox", { name: "Role" }), "Role: any");
+    await chooseOption(user, screen.getByRole("combobox", { name: "Provider" }), "Provider: any");
+    await user.type(screen.getByRole("searchbox"), "203.0.113");
+    await waitFor(() => expect(names()).toEqual(["spare-1"]));
+    await user.clear(screen.getByRole("searchbox"));
+    await user.type(screen.getByRole("searchbox"), "client two");
+    await waitFor(() => expect(names()).toEqual(["client-02-uat"]));
+  });
+
+  it("says that nothing matches and clears the filters", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers?health=maintenance&search=prod", VIEWER, serve());
+    expect(await screen.findByText('Nothing matches Maintenance, "prod". Clear the filters to see all 4 servers.')).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(names()).toHaveLength(4);
+  });
+
+  it("no servers at all", async () => {
+    renderApp("/servers", VIEWER, serve([]));
+    expect(await screen.findByText("No servers yet")).toBeVisible();
+  });
+
+  it("a list that cannot be loaded says so and offers to try again", async () => {
+    renderApp("/servers", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/monitoring/fleet/" ? apiError(503, "unavailable") : undefined)));
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the servers");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(screen.queryByText("No servers yet")).toBeNull();
+  });
+
+  it("archived and decommissioned servers are one click away and open their details", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/servers/" && url.searchParams.get("archived") === "true" ? Response.json(page([OLD])) : undefined)));
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Servers4");
+    await user.click(screen.getByRole("button", { name: "Archived and decommissioned" }));
+    expect(await screen.findByRole("row", { name: /old-1/ })).toHaveTextContent("Archived");
+    expect(screen.getByRole("link", { name: "old-1" })).toHaveAttribute("href", "/servers?closed=true&server=s9");
+    // this view's own number, not the live list's
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Servers1");
+    expect(screen.getByText("1 of 1 server")).toBeVisible();
+  });
+
+  it("the archived view counts every server it holds when it lists only the first 100", async () => {
+    renderApp("/servers?closed=true", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/servers/" && url.searchParams.get("archived") === "true"
+      ? Response.json({ count: 130, next: "/api/servers/?page=2", previous: null, results: [OLD] }) : undefined)));
+    expect(await screen.findByText("1 of 130 servers")).toBeVisible();
+    expect(screen.getByText("Only the first 100 of each kind are listed here, by name.")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Servers130");
+  });
+
+  it.each(["Back", "the close button"])("a row of the archived view keeps the filters and adds one step to the history: %s", async (way) => {
+    const user = userEvent.setup();
+    const list = "?closed=true&search=old&provider=Contabo";
+    const { router } = renderApp("/", VIEWER, serve(ROWS, (url) => {
+      if (url.pathname === "/api/servers/s9/") return Response.json(OLD);
+      return url.pathname === "/api/servers/" && url.searchParams.get("archived") === "true" ? Response.json(page([OLD])) : undefined;
     }));
-    const panel = await openServer(user);
-    const choice = panel.getByRole("combobox", { name: "Assign to a client" });
-    expect((await optionsOf(user, choice)).map((option) => option.name)).toEqual(["Choose a client", "Client A", "Client B"]);
-    await chooseOption(user, choice, "Client B");
-    await user.click(panel.getByRole("button", { name: "Assign" }));
-    await waitFor(() => expect(sent).toEqual([{ version: 5, client: "c2" }]));
+    await act(() => router.navigate(`/servers${list}`));
+    await user.click(await screen.findByRole("link", { name: "old-1" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(router.state.location.search).toBe(`${list}&server=s9`);
+    if (way === "Back") await act(() => router.navigate(-1));
+    else await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(router.state.location.search).toBe(list);
+    await act(() => router.navigate(-1)); // the page before the list: nothing repeated in between
+    expect(router.state.location.pathname).toBe("/");
   });
 
-  it("assigns on the version seen when the client was chosen, not one that arrived meanwhile", async () => {
+  it("a server created on an empty list appears at once", async () => {
     const user = userEvent.setup();
-    const sent: unknown[] = [];
-    const inventory = { ...SERVER, client: null };
-    const { store } = renderApp("/servers", meWith("servers.manage", "clients.view"), serve(inventory, async (request, url) => {
-      if (url.pathname === "/api/servers/s1/" && request.method === "PATCH") {
-        sent.push(await request.json());
-        return apiError(409, "stale_version", { version: 6, current: { ...inventory, client: "c1", version: 6 } });
-      }
-      return undefined;
-    }));
-    const panel = await openServer(user);
-    await chooseOption(user, panel.getByRole("combobox", { name: "Assign to a client" }), "Client B");
-    // another operator assigned the server meanwhile; a refresh brings version 6
-    act(() => {
-      store.dispatch(fleetApi.util.upsertQueryData("getServer", "s1", { ...inventory, client: "c1", version: 6 }));
-    });
-    await user.click(panel.getByRole("button", { name: "Assign" }));
-    expect(await panel.findByRole("alert")).toHaveTextContent("Someone else changed this meanwhile");
-    expect(sent).toEqual([{ version: 5, client: "c2" }]);
-  });
-
-  it("shows the server's refusal when a live client's server is unassigned", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.manage", "clients.view"), serve(SERVER, (request, url) =>
-      url.pathname === "/api/servers/s1/" && request.method === "PATCH" ? apiError(409, "client_live") : undefined));
-    const panel = await openServer(user);
-    await user.click(panel.getByRole("button", { name: "Unassign" }));
-    const confirm = within(await screen.findByRole("alertdialog"));
-    await user.click(confirm.getByRole("button", { name: "Unassign" }));
-    expect(await confirm.findByRole("alert")).toHaveTextContent("This client is live: suspend or archive the client");
-  });
-});
-
-describe("Servers page: address and host key", () => {
-  it("hostAccess: the step-up action with servers.set_host_key at any status, else read only", () => {
-    const manage = meWith("servers.manage");
-    const hostKey = meWith("servers.set_host_key");
-    expect(hostAccess(manage, { ...SERVER, status: "planned" })).toBe("read_only");
-    expect(hostAccess(manage, SERVER)).toBe("read_only");
-    expect(hostAccess(hostKey, SERVER)).toBe("step_up");
-    expect(hostAccess(hostKey, { ...SERVER, status: "planned" })).toBe("step_up");
-    expect(hostAccess(hostKey, { ...SERVER, status: "decommissioned" })).toBe("read_only");
-    expect(hostAccess(hostKey, { ...SERVER, archived_at: "2026-02-01T00:00:00Z" })).toBe("read_only");
-    expect(hostAccess(meWith("servers.view"), { ...SERVER, status: "planned" })).toBe("read_only");
-  });
-
-  it("isOwner and holdActive", () => {
-    expect(isOwner(meWith("servers.set_host_key"))).toBe(false);
-    expect(isOwner({ ...meWith(), roles: [{ id: "r1", name: "Ops", is_system: false }] })).toBe(false);
-    expect(isOwner(OWNER)).toBe(true);
-    expect(holdActive(SERVER)).toBe(false);
-    expect(holdActive(HELD)).toBe(true);
-    expect(holdActive({ ...HELD, host_hold_until: "2020-01-01T00:00:00Z" })).toBe(false);
-    expect(holdActive({ ...HELD, host_hold_until: "not a date" })).toBe(false);
-  });
-
-  it.each(["planned", "provisioned"] as const)("servers.manage alone, %s server: read only in the panel and the edit form", async (status) => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.manage"), serve({ ...SERVER, status, client: null }));
-    const panel = await openServer(user);
-    expect(panel.getByText(SERVER.ssh_host_key_fingerprint)).toBeVisible(); // public, shown in full
-    expect(panel.getByText(/Read only: only someone with servers.set_host_key/)).toBeVisible();
-    expect(panel.queryByRole("button", { name: "Set address and host key" })).toBeNull();
-    await user.click(panel.getByRole("button", { name: "Edit" }));
-    const form = within(screen.getByRole("dialog", { name: "Edit server web-1" }));
-    expect(form.queryByRole("textbox", { name: "Address" })).toBeNull();
-    expect(form.queryByRole("textbox", { name: /fingerprint/ })).toBeNull();
-    expect(form.getByText(SERVER.ssh_host_key_fingerprint)).toBeVisible();
-    expect(form.getByText("198.51.100.7")).toBeVisible();
-    expect(form.getByText(/Read only. Only someone with servers.set_host_key can change them/)).toBeVisible();
-  });
-
-  it("a servers.set_host_key holder: read only in the edit form too, pointed at the separate action", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.manage", "servers.set_host_key"), serve({ ...SERVER, status: "planned", client: null }));
-    const panel = await openServer(user);
-    expect(panel.getByRole("button", { name: "Set address and host key" })).toBeVisible();
-    await user.click(panel.getByRole("button", { name: "Edit" }));
-    const form = within(screen.getByRole("dialog", { name: "Edit server web-1" }));
-    expect(form.queryByRole("textbox", { name: "Address" })).toBeNull();
-    expect(form.getByText(/Change them with “Set address and host key” on the server's page/)).toBeVisible();
-  });
-
-  it("the edit form never sends the address or fingerprint", async () => {
-    const user = userEvent.setup();
-    const sent: unknown[] = [];
-    renderApp("/servers", meWith("servers.manage", "servers.set_host_key"), serve({ ...SERVER, client: null }, async (request, url) => {
-      if (url.pathname === "/api/servers/s1/" && request.method === "PATCH") {
-        sent.push(await request.json());
-        return Response.json({ ...SERVER, client: null, notes: "racked", version: 6 });
-      }
-      return undefined;
-    }));
-    const panel = await openServer(user);
-    await user.click(panel.getByRole("button", { name: "Edit" }));
-    const form = within(screen.getByRole("dialog", { name: "Edit server web-1" }));
-    await user.type(form.getByRole("textbox", { name: /Notes/ }), "racked");
-    await user.click(form.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(sent).toEqual([{ version: 5, notes: "racked" }]));
-  });
-
-  it("the create form has no address or fingerprint field and never sends them", async () => {
-    const user = userEvent.setup();
-    const sent: unknown[] = [];
-    renderApp("/servers", meWith("servers.manage"), serve(SERVER, async (request, url) => {
+    let created = false;
+    renderApp("/servers", meWith("servers.view", "servers.manage"), (request, url) => {
       if (url.pathname === "/api/servers/" && request.method === "POST") {
-        sent.push(await request.json());
-        return Response.json({ ...SERVER, id: "s2", label: "web-2", status: "planned" }, { status: 201 });
+        created = true;
+        return Response.json({ ...OLD, id: "s1", label: "client-01-prod", archived_at: null }, { status: 201 });
       }
-      return undefined;
-    }));
-    await screen.findByRole("button", { name: "web-1" });
-    await user.click(screen.getByRole("button", { name: "Create server" }));
-    const form = within(await screen.findByRole("dialog", { name: "Create server" }));
-    expect(form.queryByRole("textbox", { name: "Address" })).toBeNull();
-    expect(form.queryByRole("textbox", { name: /fingerprint/ })).toBeNull();
-    expect(form.getByText(/Not set here: someone with servers.set_host_key sets them/)).toBeVisible();
-    await user.type(form.getByRole("textbox", { name: "Label" }), "web-2");
+      return serve(created ? [ROW] : [])(request, url);
+    });
+    await screen.findByText("No servers yet");
+    await user.click(screen.getAllByRole("button", { name: "New server" })[0]!);
+    const form = within(await screen.findByRole("dialog"));
+    await user.type(form.getByRole("textbox", { name: "Label" }), "client-01-prod");
     await user.click(form.getByRole("button", { name: "Create server" }));
-    await waitFor(() => expect(sent).toEqual([{ label: "web-2" }]));
+    expect(await screen.findByRole("row", { name: /client-01-prod/ })).toBeVisible();
+    expect(screen.queryByText("No servers yet")).toBeNull();
   });
 
-  it("servers.set_host_key: every change asks for a fresh code, then saves; nothing of it stays in the browser", async () => {
-    const user = userEvent.setup();
-    const changes: unknown[] = [];
-    const proofs: unknown[] = [];
-    const order: string[] = [];
-    let proven = false;
-    const { store, router, fetch } = renderApp("/servers", meWith("servers.set_host_key"), serve(SERVER, async (request, url) => {
-      if (url.pathname === "/api/auth/step-up/") {
-        order.push("step-up");
-        proofs.push(await request.json());
-        proven = true;
-        return new Response(null, { status: 204 });
-      }
-      if (url.pathname === "/api/servers/s1/host-key/") {
-        order.push(proven ? "host-key" : "host-key refused");
-        if (!proven) return apiError(403, "step_up_required", { purpose: "servers.set_host_key" });
-        proven = false; // single use, as on the server
-        changes.push(await request.json());
-        return Response.json({ ...SERVER, address: "198.51.100.8", version: SERVER.version + changes.length });
-      }
-      return undefined;
-    }));
-    const panel = await openServer(user);
-    expect(panel.getByText("These two fields decide where deployments go.")).toBeVisible();
-
-    for (const [code, address] of [["123456", "198.51.100.8"], ["654321", "198.51.100.9"]] as const) {
-      await user.click(panel.getByRole("button", { name: "Set address and host key" }));
-      const form = within(screen.getByRole("dialog", { name: "Set the address and host key of web-1" }));
-      expect(form.getByText("Saving starts a 1-hour hold.")).toBeVisible();
-      await user.clear(form.getByLabelText("Address"));
-      await user.type(form.getByLabelText("Address"), address);
-      await user.click(form.getByRole("button", { name: "Confirm and start the hold" }));
-      const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
-      expect(stepUp.getByText(/Change a server's address or SSH host key/)).toBeVisible();
-      await user.type(stepUp.getByLabelText("Authenticator code"), code);
-      await user.click(stepUp.getByRole("button", { name: "Confirm" }));
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: /Set the address/ })).toBeNull());
-    }
-    expect(order).toEqual(["host-key refused", "step-up", "host-key", "host-key refused", "step-up", "host-key"]);
-    expect(proofs).toEqual([{ purpose: "servers.set_host_key", code: "123456" }, { purpose: "servers.set_host_key", code: "654321" }]);
-    expect(changes).toEqual([{ version: 5, address: "198.51.100.8" }, { version: 5, address: "198.51.100.9" }]);
-    // the codes are nowhere: not in the store (mutation arguments included), the URL or any request URL
-    await act(async () => {});
-    const everything = JSON.stringify(store.getState()) + router.state.location.search + requestsOf(fetch).join("\n");
-    expect(everything).not.toContain("123456");
-    expect(everything).not.toContain("654321");
+  it.each(["Servers", "Clients"] as const)("a write that changes %s asks for the list again", async (tag) => {
+    const { fetch, store } = renderApp("/servers", VIEWER, serve());
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    const asked = () => requestsOf(fetch).filter((line) => line.includes("/api/monitoring/fleet/")).length;
+    const before = asked();
+    act(() => { store.dispatch(api.util.invalidateTags([tag])); });
+    await waitFor(() => expect(asked()).toBe(before + 1));
   });
 
-  it("during a hold the dialog says a new change starts a new hour", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.set_host_key"), serve(HELD));
-    const panel = await openServer(user);
-    await user.click(panel.getByRole("button", { name: "Set address and host key" }));
-    const form = within(screen.getByRole("dialog", { name: "Set the address and host key of web-1" }));
-    expect(form.getByText(/A hold is already running: this change starts a new hour/)).toBeVisible();
-  });
-
-  it.each([
-    ["permission_denied", "You don't have permission to do this."],
-    ["host_key_permission_required", "change only through “Set address and host key”"],
-  ])("a 403 %s is shown in the dialog, which keeps the edit", async (code, text) => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.set_host_key"), serve(SERVER, (_request, url) =>
-      url.pathname === "/api/servers/s1/host-key/" ? apiError(403, code) : undefined));
-    const panel = await openServer(user);
-    await user.click(panel.getByRole("button", { name: "Set address and host key" }));
-    const form = within(screen.getByRole("dialog", { name: "Set the address and host key of web-1" }));
-    await user.clear(form.getByLabelText("Address"));
-    await user.type(form.getByLabelText("Address"), "198.51.100.11");
-    await user.click(form.getByRole("button", { name: "Confirm and start the hold" }));
-    expect(await form.findByRole("alert")).toHaveTextContent(text);
-    expect(screen.queryByRole("dialog", { name: "Confirm it is you" })).toBeNull();
-    expect(form.getByLabelText("Address")).toHaveValue("198.51.100.11");
-  });
-
-  it("cancelling the code: nothing is saved, and the form keeps the edit", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.set_host_key"), serve(SERVER, (_request, url) =>
-      url.pathname === "/api/servers/s1/host-key/" ? apiError(403, "step_up_required", { purpose: "servers.set_host_key" }) : undefined));
-    const panel = await openServer(user);
-    await user.click(panel.getByRole("button", { name: "Set address and host key" }));
-    const form = within(screen.getByRole("dialog", { name: "Set the address and host key of web-1" }));
-    await user.clear(form.getByLabelText("Address"));
-    await user.type(form.getByLabelText("Address"), "198.51.100.10");
-    await user.click(form.getByRole("button", { name: "Confirm and start the hold" }));
-    await user.click(within(await screen.findByRole("dialog", { name: "Confirm it is you" })).getByRole("button", { name: "Cancel" }));
-    expect(await form.findByRole("alert")).toHaveTextContent("Confirmation with your authenticator is required");
-    expect(form.getByLabelText("Address")).toHaveValue("198.51.100.10");
-  });
-
-  it("shows the fingerprint in full and monospace, selectable in one click; no clipboard call, no export", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view"), serve(SERVER));
-    const panel = await openServer(user);
-    const value = panel.getByText(SERVER.ssh_host_key_fingerprint);
-    expect(value.tagName).toBe("CODE");
-    expect(value).toHaveClass("select-all", "font-mono", "break-all");
-    expect(panel.queryByRole("button", { name: /copy/i })).toBeNull();
+  it("the sidebar counts the servers the page lists, without the decommissioned ones", async () => {
+    renderApp("/servers", VIEWER, serve(ROWS, (url) => (url.pathname === "/api/servers/"
+      ? Response.json({ ...page([]), count: url.searchParams.get("status") === "decommissioned" ? 3 : 7 }) : undefined)));
+    await screen.findByRole("row", { name: /client-01-prod/ });
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /^Servers/ })[0]).toHaveTextContent("Servers4"));
   });
 });
 
-describe("Servers page: the host-key hold", () => {
-  it("no banner without a hold, or after it ended", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve({ ...HELD, host_hold_until: "2020-01-01T00:00:00Z" }));
-    const panel = await openServer(user);
-    expect(panel.queryByRole("region", { name: "Address or host key change on hold" })).toBeNull();
-    expect(panel.queryByRole("button", { name: "Revert" })).toBeNull();
+describe("a server's row in words", () => {
+  it("an open alert or a silent agent is a warning; maintenance wins over everything", () => {
+    expect(healthOf(ROW)).toBe("running");
+    expect(healthOf({ ...ROW, state: "silent" })).toBe("warning");
+    expect(healthOf({ ...ROW, alerts: { critical: 1, warning: 0, info: 0 } })).toBe("warning");
+    expect(healthOf({ ...ROW, probe_fresh: false })).toBe("unknown"); // an old "ok" proves nothing
+    expect(healthOf({ ...ROW, state: "down", status: "maintenance" })).toBe("maintenance");
   });
 
-  it("a non-Owner sees the banner: until when in Cairo time, new values against prior ones, and no Revert", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view", "servers.set_host_key"), serve(HELD));
-    const panel = await openServer(user);
-    const banner = within(panel.getByRole("region", { name: "Address or host key change on hold" }));
-    expect(banner.getByText("7 Jan 2030, 15:55")).toBeVisible(); // 13:55 UTC is 15:55 in Cairo
-    expect(banner.getByText(/An Owner can revert/)).toBeVisible();
-    const values = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("definition").map((value) => value.textContent);
-    const labels = (name: string) => within(banner.getByRole("group", { name })).getAllByRole("term").map((term) => term.textContent);
-    expect(labels("Address")).toEqual(["New (on hold)", "Before the hold (a revert restores)"]);
-    expect(values("Address")).toEqual(["198.51.100.8", "198.51.100.7"]);
-    expect(values("Host-key fingerprint")).toEqual([HELD.ssh_host_key_fingerprint, SERVER.ssh_host_key_fingerprint]);
-    expect(banner.queryByRole("button", { name: "Revert" })).toBeNull();
+  it("counts servers in words", () => {
+    expect([0, 1, 2, 3, 10, 11, 103].map((n) => serversOf(n, "ar"))).toEqual(["0 سيرفر", "سيرفر واحد", "سيرفرين", "3 سيرفرات", "10 سيرفرات", "11 سيرفر", "103 سيرفرات"]);
+    expect([1, 2].map((n) => serversOf(n, "en"))).toEqual(["1 server", "2 servers"]);
   });
 
-  it("an Owner reverts with a fresh code, on the version seen", async () => {
-    const user = userEvent.setup();
-    const order: string[] = [];
-    const sent: unknown[] = [];
-    let proven = false;
-    let current: Server = HELD;
-    renderApp("/servers", OWNER, serve(HELD, async (request, url) => {
-      if (url.pathname === "/api/servers/s1/" && request.method === "GET") return Response.json(current);
-      if (url.pathname === "/api/auth/step-up/") {
-        order.push("step-up");
-        proven = true;
-        return new Response(null, { status: 204 });
-      }
-      if (url.pathname === "/api/servers/s1/host-key/revert/") {
-        order.push(proven ? "revert" : "revert refused");
-        if (!proven) return apiError(403, "step_up_required", { purpose: "servers.set_host_key" });
-        sent.push(await request.json());
-        current = { ...SERVER, host_hold_until: null, version: 7 };
-        return Response.json(current);
-      }
-      return undefined;
-    }));
-    const panel = await openServer(user);
-    const banner = within(panel.getByRole("region", { name: "Address or host key change on hold" }));
-    expect(banner.getByText(/As an Owner you can revert/)).toBeVisible();
-    await user.click(banner.getByRole("button", { name: "Revert" }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Revert now" }));
-    const stepUp = within(await screen.findByRole("dialog", { name: "Confirm it is you" }));
-    await user.type(stepUp.getByLabelText("Authenticator code"), "246810");
-    await user.click(stepUp.getByRole("button", { name: "Confirm" }));
-    await waitFor(() => expect(sent).toEqual([{ version: 6 }]));
-    expect(order).toEqual(["revert refused", "step-up", "revert"]);
-    await waitFor(() => expect(panel.queryByRole("region", { name: "Address or host key change on hold" })).toBeNull());
-  });
-
-  it.each([
-    ["owner_required", "Only an Owner can revert a change of a server's address or host key."],
-    ["no_host_hold", "No change of this server's address or host key is on hold any more."],
-  ])("a refused revert (%s) is explained in the dialog", async (code, text) => {
-    const user = userEvent.setup();
-    renderApp("/servers", OWNER, serve(HELD, (_request, url) =>
-      url.pathname === "/api/servers/s1/host-key/revert/" ? apiError(code === "owner_required" ? 403 : 409, code) : undefined));
-    const panel = await openServer(user);
-    await user.click(within(panel.getByRole("region", { name: "Address or host key change on hold" })).getByRole("button", { name: "Revert" }));
-    const confirm = within(await screen.findByRole("alertdialog"));
-    await user.click(confirm.getByRole("button", { name: "Revert now" }));
-    expect(await confirm.findByRole("alert")).toHaveTextContent(text);
+  it("times and certificates in Egyptian Arabic", () => {
+    expect(healthNote(ROW, NOW, "ar")).toBe("آخر تقرير من دقيقتين");
+    expect(agoOf("2026-12-27T15:00:00Z", NOW, "ar")).toBe("من 3 ساعات");
+    expect(agoOf("2026-12-26T15:00:00Z", NOW, "en")).toBe("1 day ago");
+    expect([62, 9, 1, 0, -1, null].map((days) => certificateOf(days, "ar").text)).toEqual(["بعد 62 يوم", "بعد 9 أيام", "بعد يوم", "بتنتهي النهارده", "منتهية", "—"]);
+    expect([62, 14, 13, 0, -1].map((days) => certificateOf(days, "en").tone)).toEqual(["ok", "ok", "warn", "bad", "bad"]);
+    expect(specsOf({ vcpu: null, ram_mb: 1536, disk_gb: 40 })).toBe("1.5 GB · 40 GB");
   });
 });

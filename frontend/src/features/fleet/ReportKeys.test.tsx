@@ -1,5 +1,4 @@
 import { screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 
 import { meWith, page } from "@/test/api";
 import { renderApp } from "@/test/renderApp";
@@ -36,38 +35,34 @@ function serve(keys: ReportKey[], seen: string[] = []) {
   };
 }
 
-async function openServer(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "web-1" }));
+async function openServer() {
   return within(await screen.findByRole("dialog", { name: "web-1" }));
 }
 
 describe("Report-signing key on the Server sheet", () => {
   it("says a key the server's own Prepare server pinned was trusted from it", async () => {
-    const user = userEvent.setup();
     const seen: string[] = [];
-    renderApp("/servers", meWith("servers.view", "servers.secrets"), serve([KEY], seen));
-    const panel = await openServer(user);
+    renderApp("/servers?server=s1", meWith("servers.view", "servers.secrets"), serve([KEY], seen));
+    const panel = await openServer();
     expect(await panel.findByText("trusted from Prepare server")).toBeInTheDocument();
     expect(panel.getByText(FP_A)).toBeInTheDocument();
     expect(seen).toContain("?server=s1");
   });
 
   it("keeps a key nobody pinned pending for a person, and a person's trust says so", async () => {
-    const user = userEvent.setup();
     const pending: ReportKey = { ...KEY, id: "k2", fingerprint: FP_B, state: "pending", trusted_at: null, trusted_via: null };
     const person: ReportKey = { ...KEY, id: "k3", trusted_via: "person" };
-    renderApp("/servers", meWith("servers.view", "finance.view"), serve([pending, person]));
-    const panel = await openServer(user);
+    renderApp("/servers?server=s1", meWith("servers.view", "finance.view"), serve([pending, person]));
+    const panel = await openServer();
     expect(await panel.findByText("pending: waiting for a person to compare the fingerprint")).toBeInTheDocument();
     expect(panel.getByText("trusted by a person")).toBeInTheDocument();
     expect(panel.queryByText("trusted from Prepare server")).toBeNull();
   });
 
   it("is not shown to a server reader without finance or servers.secrets", async () => {
-    const user = userEvent.setup();
     const seen: string[] = [];
-    renderApp("/servers", meWith("servers.view"), serve([KEY], seen));
-    const panel = await openServer(user);
+    renderApp("/servers?server=s1", meWith("servers.view"), serve([KEY], seen));
+    const panel = await openServer();
     expect(await panel.findByText("Report token")).toBeInTheDocument();
     expect(panel.queryByText("Report-signing key")).toBeNull();
     expect(seen).toEqual([]);

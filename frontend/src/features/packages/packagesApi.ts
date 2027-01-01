@@ -3,6 +3,8 @@ import { api } from "@/lib/api/api";
 /** One key of the panel's copy of the platform's feature catalog (backend features/catalog.py). */
 export interface CatalogFeature {
   key: string;
+  /** A key of `Catalog.groups`: the heading the editor shows it under. */
+  group?: string;
   label: string;
   description: string;
   requires: string[];
@@ -17,6 +19,8 @@ export interface CatalogFeature {
 export interface Catalog {
   platform_source: string;
   platform_commit: string;
+  /** The headings of the editor, in its order. */
+  groups?: { key: string; label: string; label_ar: string }[];
   features: CatalogFeature[];
 }
 

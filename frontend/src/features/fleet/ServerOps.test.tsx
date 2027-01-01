@@ -25,8 +25,7 @@ function serve(server: Server, overrides: (request: Request, url: URL) => Respon
   };
 }
 
-async function openServer(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "web-1" }));
+async function openServer() {
   return within(await screen.findByRole("dialog", { name: "web-1" }));
 }
 
@@ -34,14 +33,14 @@ describe("Maintenance", () => {
   it("starts on a ready server with a reason and an end, on the version seen", async () => {
     const user = userEvent.setup();
     const sent: Record<string, unknown>[] = [];
-    renderApp("/servers", meWith("servers.manage"), serve(READY, async (request, url) => {
+    renderApp("/servers?server=s1", meWith("servers.manage"), serve(READY, async (request, url) => {
       if (url.pathname === "/api/servers/s1/maintenance/start/") {
         sent.push(await request.json());
         return Response.json({ ...READY, status: "maintenance", version: 6 });
       }
       return undefined;
     }));
-    const panel = await openServer(user);
+    const panel = await openServer();
     expect(panel.queryByRole("button", { name: "End maintenance" })).toBeNull();
     await user.click(panel.getByRole("button", { name: "Start maintenance" }));
     const form = within(await screen.findByRole("dialog", { name: "Start maintenance on web-1" }));
@@ -56,9 +55,9 @@ describe("Maintenance", () => {
 
   it("shows the server's refusal: re-entry within the hour is for an Owner", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.manage"), serve(READY, (_request, url) =>
+    renderApp("/servers?server=s1", meWith("servers.manage"), serve(READY, (_request, url) =>
       url.pathname === "/api/servers/s1/maintenance/start/" ? apiError(403, "owner_required") : undefined));
-    const panel = await openServer(user);
+    const panel = await openServer();
     await user.click(panel.getByRole("button", { name: "Start maintenance" }));
     const form = within(await screen.findByRole("dialog", { name: "Start maintenance on web-1" }));
     await user.type(form.getByRole("textbox", { name: "Reason" }), "again");
@@ -73,14 +72,14 @@ describe("Maintenance", () => {
       maintenance: { id: "w1", started_at: "2026-12-06T10:00:00Z", planned_end: "2026-12-06T12:00:00Z", ended_at: null, reason: "disk resize" },
     };
     const sent: unknown[] = [];
-    renderApp("/servers", meWith("servers.manage"), serve(inMaintenance, async (request, url) => {
+    renderApp("/servers?server=s1", meWith("servers.manage"), serve(inMaintenance, async (request, url) => {
       if (url.pathname === "/api/servers/s1/maintenance/end/") {
         sent.push(await request.json());
         return Response.json({ ...READY, version: 6 });
       }
       return undefined;
     }));
-    const panel = await openServer(user);
+    const panel = await openServer();
     expect(panel.getByText(/disk resize/)).toBeVisible();
     expect(panel.getByText(/disk resize/)).toHaveTextContent(/until 6 Dec 2026, 14:00$/); // Cairo time
     expect(panel.queryByRole("button", { name: "Start maintenance" })).toBeNull();
@@ -91,9 +90,8 @@ describe("Maintenance", () => {
   });
 
   it("is not offered to a reader", async () => {
-    const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.view"), serve(READY));
-    const panel = await openServer(user);
+    renderApp("/servers?server=s1", meWith("servers.view"), serve(READY));
+    const panel = await openServer();
     expect(panel.queryByRole("button", { name: "Start maintenance" })).toBeNull();
     expect(panel.queryByText("Cost")).toBeNull();
   });
@@ -104,29 +102,54 @@ describe("Cost", () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
     const priced = { ...READY, cost_amount: null, cost_currency: "", cost_period: "" as const };
-    renderApp("/servers", meWith("servers.view", "servers.costs"), serve(priced, async (request, url) => {
+    renderApp("/servers?server=s1", meWith("servers.view", "servers.costs"), serve(priced, async (request, url) => {
       if (url.pathname === "/api/servers/s1/cost/") {
         sent.push(await request.json());
         return Response.json({ ...priced, cost_amount: "24.50", cost_currency: "EUR", cost_period: "month", version: 6 });
       }
       return undefined;
     }));
-    const panel = await openServer(user);
+    const panel = await openServer();
     expect(panel.getByText("Cost")).toBeVisible();
     expect(panel.queryByRole("button", { name: "Start maintenance" })).toBeNull(); // servers.costs is not servers.manage
     await user.click(panel.getByRole("button", { name: "Edit cost" }));
     const form = within(await screen.findByRole("dialog", { name: "Cost of web-1" }));
     await user.type(form.getByRole("textbox", { name: "Amount" }), "24.50");
-    await user.type(form.getByRole("textbox", { name: /Currency/ }), "eur");
+    await chooseOption(user, form.getByRole("combobox", { name: /Currency/ }), "EUR");
     await chooseOption(user, form.getByRole("combobox", { name: "Period" }), "Per month");
     await user.click(form.getByRole("button", { name: "Save cost" }));
     await waitFor(() => expect(sent).toEqual([{ version: 5, cost_amount: "24.50", cost_currency: "EUR", cost_period: "month" }]));
   });
 
-  it("is not offered to a server manager without servers.costs", async () => {
+  it("says a wrong amount under its field, in Arabic, and sends nothing", async () => {
     const user = userEvent.setup();
-    renderApp("/servers", meWith("servers.manage"), serve(READY));
-    const panel = await openServer(user);
+    const priced = { ...READY, cost_amount: "24.50", cost_currency: "EUR", cost_period: "month" as const };
+    const { fetch } = renderApp("/servers?server=s1", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve(priced));
+    const panel = await openServer();
+    await user.click(panel.getByRole("button", { name: "عدّل التكلفة" }));
+    const dialog = await screen.findByRole("dialog", { name: /^تكلفة/ });
+    const form = within(dialog);
+    await user.clear(form.getByRole("textbox", { name: /المبلغ/ }));
+    await user.type(form.getByRole("textbox", { name: /المبلغ/ }), "24.505");
+    await user.click(form.getByRole("button", { name: "احفظ التكلفة" }));
+    expect(await form.findByText("اكتب مبلغ، بالكتير رقمين بعد العلامة.")).toBeVisible();
+    expect((dialog.textContent ?? "").replace(/web-1|EUR|USD|EGP|SAR|AED|GBP/g, "").match(/[A-Za-z]{2,}/g)).toBeNull();
+    expect(fetch.mock.calls.some(([request]) => (request as Request).url.includes("/cost/"))).toBe(false);
+  });
+
+  it("takes an amount typed in Arabic digits as the plain number", async () => {
+    const user = userEvent.setup();
+    renderApp("/servers?server=s1", { ...meWith("servers.view", "servers.costs"), language: "ar" }, serve({ ...READY, cost_amount: null, cost_currency: "", cost_period: "" }));
+    const panel = await openServer();
+    await user.click(panel.getByRole("button", { name: "عدّل التكلفة" }));
+    const amount = within(await screen.findByRole("dialog", { name: /^تكلفة/ })).getByRole("textbox", { name: /المبلغ/ });
+    await user.type(amount, "٢٤٫٥٠");
+    expect(amount).toHaveValue("24.50");
+  });
+
+  it("is not offered to a server manager without servers.costs", async () => {
+    renderApp("/servers?server=s1", meWith("servers.manage"), serve(READY));
+    const panel = await openServer();
     expect(panel.queryByRole("button", { name: "Edit cost" })).toBeNull();
     expect(panel.queryByText("Cost")).toBeNull();
   });

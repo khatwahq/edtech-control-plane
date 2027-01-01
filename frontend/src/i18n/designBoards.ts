@@ -1,9 +1,27 @@
+import { CRM_AR } from "./designBoardsCrm";
+import { DEPLOYMENTS_AR } from "./designBoardsDeployments";
+import { STATUS_AR } from "./designBoardsStatus";
+import { CLIENT_FEATURES_AR } from "./designBoardsClientFeatures";
 import { CLIENT_SHEET_AR } from "./designBoardsClientSheet";
 import { EXPENSES_AR } from "./designBoardsExpenses";
+import { SETTINGS_AR } from "./designBoardsSettings";
+import { HOST_KEY_AR } from "./designBoardsHostKey";
+import { FORMS_AR } from "./designBoardsForms";
+import { BRAND_AR } from "./designBoardsBrand";
+import { DOMAIN_AR } from "./designBoardsDomain";
+import { PREPARE_AR } from "./designBoardsPrepare";
+import { WIZARD_AR } from "./designBoardsWizard";
+import { INVOICE_SETTINGS_AR } from "./designBoardsInvoiceSettings";
+import { AUDIT_AR } from "./designBoardsAudit";
+import { ALERTS_AR } from "./designBoardsAlerts";
+import { LISTS_AR } from "./designBoardsLists";
+import { TEAM_AR } from "./designBoardsTeam";
 import { FINANCE_LISTS_AR } from "./designBoardsFinance";
 import { SHARED_PIECES_AR } from "./designBoardsFinancePage";
 import { INVOICES_AR } from "./designBoardsInvoices";
 import { PAYMENTS_AR } from "./designBoardsPayments";
+import { SERVER_PANEL_AR } from "./designBoardsServerPanel";
+import { SERVER_OPS_AR } from "./designBoardsServerOps";
 import { SUSPENSION_AR } from "./designBoardsSuspension";
 import { VIDEO_AR } from "./designBoardsVideo";
 
@@ -403,7 +421,7 @@ const BASE_AR: Record<string, string> = {
  "Numbers, times and money stay Western digits in Geist Mono and keep their own left-to-right order.": "الأرقام والأوقات والفلوس أرقام إنجليزي بخط Geist Mono وبتفضل من الشمال لليمين.",
  "Time charts keep time running left to right in both languages. Only labels and legends translate.": "رسوم الوقت بتفضل من الشمال لليمين في اللغتين. بس الكلام بيتترجم.",
  "Arrows and chevrons flip. Check marks, play icons and the logo do not.": "الأسهم بتتقلب. علامة الصح والشعار لأ.",
- "Arabic copy is warm Egyptian, short, no formal MSA. Product words like UAT, Live, Prepare stay Latin.": "الكلام العربي بالمصري الدافي، قصير، من غير فصحى. كلمات زي UAT وLive وPrepare بتفضل لاتيني.",
+ "Arabic copy is warm Egyptian, short, no formal MSA. Product words like UAT, Live, Prepare stay Latin.": "الكلام العربي بالمصري الدافي، قصير، من غير فصحى. كلمات زي UAT، Live، Prepare بتفضل لاتيني.",
  "Same row, mirrored": "نفس الصف بعد العكس",
  "Call back about the offer": "اتصل بخصوص العرض",
  "Tokens in dark mode": "الـ tokens في الوضع الغامق",
@@ -467,7 +485,8 @@ const BASE_AR: Record<string, string> = {
  "open · reply 2 h ago": "مفتوحة · رد من ساعتين",
  "Open Platform tab": "افتح تبويب المنصة",
  "Cloud VPS 10 · EU Germany": "Cloud VPS 10 · أوروبا ألمانيا",
- "Production · not created": "Production · لسه متعملش",
+ "Production": "إنتاج", "Staging": "تجربة",
+ "Production · not created": "إنتاج · لسه متعملش",
  "Recent activity": "آخر النشاط",
  "See all": "شوف الكل",
  "Brand files requested from the owner": "اتطلبت ملفات البراند من صاحب العميل",
@@ -500,10 +519,10 @@ const BASE_AR: Record<string, string> = {
  "Owner · control": "المالك",
  "Admin on the platform": "أدمن على المنصة",
  "Running": "شغّال",
- "Production · not created yet": "Production · لسه متعملش",
+ "Production · not created yet": "إنتاج · لسه متعملش",
  "Domain and deploy": "الدومين والنشر",
- "Staging address": "عنوان الـ Staging",
- "Production domain": "دومين الـ Production",
+ "Staging address": "عنوان سيرفر التجربة",
+ "Production domain": "دومين الإنتاج",
  "Not set": "مش متحدد",
  "Certificate": "الشهادة",
  "Valid": "سليمة",
@@ -575,7 +594,7 @@ const BASE_AR: Record<string, string> = {
  "Too many requests. Wait a little and try again.": "طلبات كتير أوي. استنى شوية وجرّب تاني.",
  "Every total is in EGP: it stays on the list, with its code.":
    "كل الإجماليات بالجنيه المصري (EGP)، فلازم يفضل في القايمة بنفس الكود.",
- "Choose a currency from the list in Settings, Catalogs.": "اختار عملة من القايمة اللي في الإعدادات، الكتالوجات.",
+ "Choose a currency from the list in Settings, Lists.": "اختار عملة من القايمة اللي في الإعدادات، القوايم.",
  "It no longer exists. Reload the page.": "ده مبقاش موجود. حمّل الصفحة تاني.",
  "Some fields are not part of this form.": "في خانات مش من الفورم ده.",
  "Send the values as text.": "ابعت القيم كنص.",
@@ -652,6 +671,9 @@ const BASE_AR: Record<string, string> = {
  "On hold. Any Owner can cancel it before it is signed.": "موقوف مؤقتًا. أي مالك يقدر يلغيه قبل ما يتوقّع.",
  "Signed. Send it to the server to finish.": "اتوقّع. ابعته للسيرفر عشان يخلص.",
  "Some modules need others that are off:": "في مزايا محتاجة مزايا تانية مقفولة:",
+ "The package {name} changed while you were choosing. The modules here are still your own set.": "باقة {name} اتغيّرت وانت بتختار. المزايا اللي هنا لسه زي ما اخترتها.",
+ "Pick it again": "اختارها تاني",
+ "The package {name} is not offered any more. Pick another one.": "باقة {name} مبقتش متاحة. اختار باقة تانية.",
  "Each change asks for a fresh code from your authenticator app and is recorded in the audit log.": "كل تغيير بيطلب كود جديد من تطبيق المصادقة وبيتسجّل في سجل التدقيق.",
  "Interactive questions": "أسئلة تفاعلية",
  "Questions that pause a lecture video until the student answers.": "أسئلة بتوقّف فيديو المحاضرة لحد ما الطالب يجاوب.",
@@ -873,8 +895,6 @@ const BASE_AR: Record<string, string> = {
  "No passwords, keys or other secrets: they never belong in the panel.": "من غير باسوردات أو مفاتيح أو أي أسرار: مكانها مش في اللوحة.",
  "Address": "العنوان",
  "A new server starts planned.": "السيرفر الجديد بيبدأ مخطط.",
- "Read only in this form. Change them with “Set address and host key” on the server's page: it asks for a fresh authenticator code and starts a 1-hour hold.": "للقراءة بس في الفورم دي. غيّرهم من «Set address and host key» في صفحة السيرفر: هيطلب كود جديد من تطبيق المصادقة ويبدأ وقف لمدة ساعة.",
- "Not set here. Once the server is created, set them with “Set address and host key” on its page: it asks for a fresh authenticator code and starts a 1-hour hold.": "مش بيتحددوا هنا. بعد ما السيرفر يتعمل، حددهم من «Set address and host key» في صفحته: هيطلب كود جديد من تطبيق المصادقة ويبدأ وقف لمدة ساعة.",
  "Read only. Only someone with servers.set_host_key can change them, with a fresh authenticator code.": "للقراءة بس. اللي معاه صلاحية servers.set_host_key بس يقدر يغيّرهم، بكود جديد من تطبيق المصادقة.",
  "Renewal date": "تاريخ التجديد",
  "Provider reference": "المرجع عند المزوّد",
@@ -985,7 +1005,33 @@ const BASE_AR: Record<string, string> = {
  "The client is suspended: no updates.": "العميل موقوف: مفيش تحديثات.",
  "The client is archived: no updates.": "العميل متأرشف: مفيش تحديثات.",
  "Pending": "مستني",
+ "{n} of {total}": "{n} من {total}",
+ "{n} of {total} · click a row to open the server page": "{n} من {total} · دوس على صف علشان تفتح صفحة السيرفر",
+ "A server you archive or decommission is kept here with its history.": "السيرفر اللي تأرشفه أو توقّفه نهائي بيفضل هنا بتاريخه.",
+ "Archived and decommissioned": "المؤرشف والمتوقّف نهائي",
+ "Back to the servers": "ارجع للسيرفرات",
+ "Create the first server for a client. Servers you create show up here by themselves.": "اعمل أول سيرفر لعميل. السيرفرات اللي بتعملها بتظهر هنا لوحدها.",
+ "Down · state": "واقف",
+ "Health · section": "الحالة",
+ "Loading servers…": "بنحمّل السيرفرات…",
+ "New server": "سيرفر جديد",
+ "Only the first 500 clients are listed when you choose a client.": "لما تختار عميل، القايمة بتعرض أول 500 عميل بس.",
+ "No archived servers": "مفيش سيرفرات مؤرشفة",
+ "No client": "من غير عميل",
+ "No server matches": "مفيش سيرفر مطابق",
+ "No servers yet": "مفيش سيرفرات لسه",
+ "Nothing matches {terms}. Clear the filters to see all {total}.": "مفيش حاجة مطابقة لـ {terms}. امسح الفلاتر علشان تشوف {total}.",
+ "Only the first 100 of each kind are listed here, by name.": "هنا أول 100 من كل نوع بس، بترتيب الاسم.",
+ "Provider: any": "المزوّد: أي مزوّد",
+ "Role · section": "الدور",
+ "Role: any": "الدور: أي دور",
+ "Running · state": "شغّال",
+ "Search by label, client or IP": "دوّر بالاسم أو العميل أو الـ IP",
+ "Specs": "المواصفات",
+ "Their state may be out of date. Showing the list from {when}. Your students are not affected.": "حالتهم ممكن تكون قديمة. بنعرض القايمة {when}. الطلاب مش متأثرين.",
+ "Trying again by itself every minute.": "بنحاول تاني لوحدنا كل دقيقة.",
+ "We could not load the servers": "مقدرناش نحمّل السيرفرات",
 };
 
 /** The approved export, then the Finance Expenses boards; where both have a word, the approved export wins. */
-export const BOARD_AR: Record<string, string> = { ...VIDEO_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };
+export const BOARD_AR: Record<string, string> = { ...SERVER_PANEL_AR, ...CRM_AR, ...DEPLOYMENTS_AR, ...AUDIT_AR, ...ALERTS_AR, ...LISTS_AR, ...INVOICE_SETTINGS_AR, ...TEAM_AR, ...CLIENT_FEATURES_AR, ...SETTINGS_AR, ...HOST_KEY_AR, ...FORMS_AR, ...SERVER_OPS_AR, ...BRAND_AR, ...DOMAIN_AR, ...PREPARE_AR, ...WIZARD_AR, ...VIDEO_AR, ...STATUS_AR, ...CLIENT_SHEET_AR, ...EXPENSES_AR, ...BASE_AR };

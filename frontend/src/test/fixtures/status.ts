@@ -14,7 +14,7 @@ export function valueRow(overrides: Partial<ValueRow> = {}): ValueRow {
 
 export function fleetRow(overrides: Partial<FleetRow> = {}): FleetRow {
   return {
-    id: "s1", label: "web-1", client_id: "c1", client_name: "Client A", stage: "production", provider: "Provider X",
+    id: "s1", label: "web-1", client_id: "c1", client_name: "Client A", stage: "production", provider: "Provider X", address: "", vcpu: null, ram_mb: null, disk_gb: null, certificate_days_left: null,
     status: "ready", state: "ok", since: null, version: "v1.9.0", cpu_pct: 31, mem_pct: 52, disk_pct: 40, p95_ms: 220,
     errors_5xx_pct: 0, uptime_30d: 99.98, last_report_at: minutesAgo(1), report_fresh: true,
     alerts: { critical: 0, warning: 0, info: 0 }, features_days_left: 200, renewal_date: null, worst: 0, ...overrides,

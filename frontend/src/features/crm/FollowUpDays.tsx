@@ -1,76 +1,39 @@
-import { Calendar } from "lucide-react";
-
+import { Num } from "@/components/ds/Num";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDayShort, formatWeekday } from "@/lib/datetime";
+import { useT } from "@/i18n";
+import { formatDayShortIn, formatWeekdayIn } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+import { useBoardText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import type { StripDay } from "./followUpsApi";
 
-/**
- * The next 7 days with their counts of open follow-ups (the Deal CRM's components/todos/DaysList.tsx, "Week
- * overview"): today first, marked "Today"; the chosen day filled in the primary colour. Choosing a day lists the
- * follow-ups due that day; choosing it again, or a pill, goes back to the pills.
- */
-export function FollowUpDays({ days, selected, onSelect }: {
-  days: StripDay[] | undefined;
-  selected: string;
-  onSelect: (day: string) => void;
-}) {
+/** The next 7 days with their open follow-ups, today first. A day lists its own; the same day again goes back to the tabs. */
+export function FollowUpDays({ days, selected, onSelect }: { days: StripDay[] | undefined; selected: string; onSelect: (day: string) => void }) {
+  const tx = useBoardText();
+  const fill = useFilledBoardText();
+  const { language } = useT();
   return (
-    <div className="sticky top-[70px]">
-      <div className="bg-surface/80 backdrop-blur-lg rounded-2xl shadow-lg border border-gray-200">
-        <div className="p-4 border-b border-gray-100">
-          <div className="flex items-center gap-2 text-primary-text">
-            <Calendar className="w-5 h-5" aria-hidden="true" />
-            <h2 id="crm-follow-up-days" className="font-semibold">Next 7 days</h2>
-          </div>
-        </div>
-        <ul aria-labelledby="crm-follow-up-days" className="p-2">
-          {!days && [0, 1, 2].map((key) => <li key={key} className="p-2"><Skeleton className="h-12 w-full rounded-xl" /></li>)}
-          {days?.map((day) => {
-            const chosen = selected === day.date;
-            const taskCount = day.count;
-            return (
-              <li key={day.date} className="relative">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-pressed={chosen}
-                  aria-label={`${formatWeekday(day.date)} ${formatDayShort(day.date)}${day.today ? " (today)" : ""}: ${taskCount} open follow-up${taskCount === 1 ? "" : "s"}`}
-                  className={cn(
-                    "h-auto w-full justify-start flex items-center gap-3 p-3 text-sm font-normal transition-all duration-200 rounded-xl",
-                    "hover:bg-gray-50",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/20",
-                    chosen && ["bg-primary-strong text-primary-foreground hover:bg-primary-strong/90", "shadow-lg shadow-primary/20", "scale-[1.02]"],
-                    day.today && !chosen && "bg-green-50",
-                  )}
-                  onClick={() => onSelect(chosen ? "" : day.date)}
-                >
-                  <span className={cn(
-                    "w-8 h-8 flex items-center justify-center rounded-full text-sm font-bold transition-colors",
-                    chosen ? "bg-white/20 text-white" : taskCount > 0 ? "bg-primary/10 text-primary-text" : "bg-gray-100 text-gray-600",
-                  )}>
-                    {taskCount}
-                  </span>
-                  <div className="flex flex-col items-start">
-                    <span className={cn("font-medium", chosen ? "text-white" : "text-gray-700")}>{formatWeekday(day.date)}</span>
-                    <span className={cn("text-xs", chosen ? "text-white/80" : "text-gray-500")}>{formatDayShort(day.date)}</span>
-                  </div>
-                  {day.today && !chosen && (
-                    <span className="absolute right-3 text-xs font-medium text-green-600 bg-green-100 px-2 py-1 rounded-full">Today</span>
-                  )}
-                  {taskCount > 0 && !day.today && !chosen && (
-                    <span className="absolute right-3 text-xs font-medium text-primary-text bg-primary/10 px-2 py-1 rounded-full">
-                      {taskCount} {taskCount === 1 ? "follow-up" : "follow-ups"}
-                    </span>
-                  )}
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </div>
+    <section className="flex min-w-0 flex-col gap-2 rounded-xl border border-line p-[18px] max-sm:p-4">
+      <h2 id="crm-follow-up-days" className="m-0 text-[14px] font-semibold text-t1">{tx("Next 7 days")}</h2>
+      <ul aria-labelledby="crm-follow-up-days" aria-busy={!days} className="-mx-2 my-0 flex list-none flex-col gap-0.5 p-0 max-xl:flex-row max-xl:overflow-x-auto">
+        {!days && [0, 1, 2].map((key) => <li key={key} className="px-2 py-1"><Skeleton aria-hidden className="h-8 rounded-md" /></li>)}
+        {days?.map(({ date, count, today }) => {
+          const chosen = selected === date;
+          const name = today ? tx("Today · section") : formatWeekdayIn(date, language);
+          const day = formatDayShortIn(date, language);
+          return (
+            <li key={date} className="max-xl:flex-none">
+              <Button type="button" variant="bare" size="bare" aria-pressed={chosen} aria-label={fill("{day}, open follow-ups: {n}", { day: `${name} ${day}`, n: count })} onClick={() => onSelect(chosen ? "" : date)}
+                className={cn("flex h-9 w-full items-center justify-start gap-2 whitespace-nowrap rounded-md px-2 text-[13px] font-normal", chosen ? "bg-blue-tint text-primary-text" : "text-t2 hover:bg-soft")}>
+                <span className={cn("font-medium", !chosen && "text-t1")}>{name}</span>
+                <span className={cn("text-[12px]", !chosen && "text-t3")}>{day}</span>
+                <span className="ms-auto"><Num className={cn("font-mono text-[12px]", !chosen && (count ? "font-semibold text-t1" : "text-t3"))}>{count}</Num></span>
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

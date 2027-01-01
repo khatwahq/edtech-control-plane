@@ -95,6 +95,21 @@ export function isStale(error: unknown): boolean {
   return (error as Partial<ApiError> | null)?.code === "stale_version";
 }
 
+/** A refused write on a follow-up: the stale sentence names the follow-up, which has already been reloaded. */
+export function followUpErrorText(error: unknown): string {
+  return isStale(error) ? "Someone else changed this follow-up meanwhile. It has been reloaded: try again." : crmErrorText(error);
+}
+
+/**
+ * Whether the write was refused because a colleague had already closed the follow-up. The server checks the version
+ * first, so that usually answers as stale with the closed row in `current`.
+ */
+export function closedMeanwhile(error: unknown): boolean {
+  const refusal = error as Partial<ApiError> | null;
+  const current = refusal?.current as { done_at?: string | null; cancelled_at?: string | null } | undefined;
+  return refusal?.code === "followup_closed" || (isStale(error) && !!(current?.done_at || current?.cancelled_at));
+}
+
 /** A follow-up's derived status (backend crm/models.py UPCOMING, DUE, OVERDUE, DONE, CANCELLED). */
 export const FOLLOWUP_STATUS_TEXT: Record<string, string> = {
   upcoming: "Upcoming",
