@@ -167,3 +167,14 @@ describe("line breaks and tabs, as the API takes them", () => {
     expect(sameValue("contact.email", null, "")).toBe(false);
   });
 });
+
+describe("the second typing and spaces", () => {
+  it.each([["010\u00a00000 0000", "010 0000 0000"], ["010 0000 0000", "010\u00a00000\u202f0000"]])("%j and %j are the same, and the normal space is sent both times", (first, again) => {
+    const servers = [server("1")], lines = linesOf({ "payment.wallet": first }, servers, ALL);
+    expect(secondAgrees(lines[0]!, { wallet: again })).toBe(true);
+    expect(changeOf(lines, servers, 1, { wallet: again }, false)).toMatchObject({ payment: { wallet: "010 0000 0000" }, confirm_payment: { wallet: "010 0000 0000" } });
+  });
+  it("another digit still differs", () => {
+    expect(secondAgrees(linesOf({ "payment.wallet": "010 0000 0000" }, [server("1")], ALL)[0]!, { wallet: "010\u00a00000 0001" })).toBe(false);
+  });
+});

@@ -62,7 +62,7 @@ function withoutMarks(value: string, key?: FieldKey): string {
   let [from, to] = [0, kept.length];
   while (from < to && isBreak(kept[from])) from += 1;
   while (to > from && isBreak(kept[to - 1])) to -= 1;
-  return kept.slice(from, to);
+  return kept.slice(from, to).replace(/\p{Zs}/gu, " "); // a space that does not break looks like any other
 }
 export const clean = (value: string, key?: FieldKey) => withoutMarks(value, key).trim();
 /** Whether a text has a line break or a tab inside, which a field of one line cannot take. */
@@ -124,7 +124,7 @@ export function hintsOf(field: SiteField, raw: string | null | undefined): strin
   return hints;
 }
 
-export interface Line { field: SiteField; value: string; /** The old values, each with the servers that have it. */ from: { value: string | null | undefined; servers: SiteServer[] }[] }
+export interface Line { field: SiteField; value: string; /** The old values that change, each with the servers that have it. A server that has the new one already is not in it. */ from: { value: string | null | undefined; servers: SiteServer[] }[] }
 
 /** The different values of a field on these servers, in their order. */
 export function valuesOn(servers: SiteServer[], key: FieldKey): Line["from"] {
@@ -144,30 +144,53 @@ export function linesOf(draft: Draft, servers: SiteServer[], allowed: Record<Blo
     const raw = draft[field.key];
     if (raw === undefined || !allowed[blockOf(field.key)]) return [];
     const value = clean(tidy(field, raw), field.key);
-    if (servers.every((server) => sameValue(field.key, valueOf(server, field.key), value))) return [];
-    return [{ field, value, from: valuesOn(servers, field.key) }];
+    const others = servers.filter((server) => !sameValue(field.key, valueOf(server, field.key), value));
+    return others.length > 0 ? [{ field, value, from: valuesOn(others, field.key) }] : [];
   });
+}
+/** The servers on which the lines change something: only to these a request goes. */
+export const serversOf = (lines: Line[], servers: SiteServer[]) => servers.filter((server) => lines.some((line) => line.from.some((group) => group.servers.includes(server))));
+
+/** What a look at one server says after a press whose answer never came. */
+export type Verdict = { is: "waits" } | { is: "there" } | { is: "missing"; fields: SiteField[] } | { is: "unknown" };
+/**
+ * A lost answer, and a change came in since. No job says whose it is, so it is never taken for the person's own: once it
+ * has ended, the values of the server are compared with what was typed. `wanted` null: a cut-off change was to be
+ * finished, which has no typed values. `before`: the id of the server's last change before the press.
+ */
+export function verdictOf(server: SiteServer, wanted: Line[] | null, before: string | undefined): Verdict {
+  const change = server.last_change;
+  if (isWorking(change) || isWorking(server.job) || change?.state === "unclear") return { is: "waits" };
+  if (server.state !== "known") return { is: "unknown" };
+  if (wanted === null) return server.unfinished_change === false ? { is: "there" } : { is: "missing", fields: [] };
+  if (wanted.some((line) => valueOf(server, line.field.key) === undefined)) return { is: "unknown" };
+  const missing = wanted.filter((line) => !sameValue(line.field.key, valueOf(server, line.field.key), line.value));
+  if (missing.length > 0) return { is: "missing", fields: missing.map((line) => line.field) };
+  // the values stand in the file: whether the site runs with them is known only after a change that went well
+  return server.unfinished_change === false && (change?.id === before || change?.state === "done") ? { is: "there" } : { is: "unknown" };
 }
 
 /** What the person did in the confirm step: the second typing of a number, or the tick that empties it. */
 export type Second = Partial<Record<"instapay" | "wallet", string | true>>;
+const secondValue = ({ field }: Line, given: string) => clean(tidy(field, given), field.key);
 /** Whether the second step agrees with the first, letter by letter. */
 export const secondAgrees = (line: Line, second: Second) => {
   const { money } = line.field;
   if (!money) return true;
   const given = second[money];
-  return line.value === "" ? given === true : typeof given === "string" && clean(latinDigits(given)) === line.value;
+  return line.value === "" ? given === true : typeof given === "string" && secondValue(line, given) === line.value;
 };
 
 /** The request: the changed keys and nothing else, so each server keeps its own value of every other field, null included. */
 export function changeOf(lines: Line[], servers: SiteServer[], version: number, second: Second, acceptOpenExams: boolean): SiteChange {
   const change: SiteChange = { version, servers: servers.map((server) => server.server), contact: {}, payment: {}, confirm_payment: {}, accept_open_exams: acceptOpenExams };
-  for (const { field, value } of lines) {
+  for (const line of lines) {
+    const { field, value } = line;
     const [block, name] = field.key.split(".") as [Block, string];
     (change[block] as Record<string, string>)[name] = value;
     if (field.money) {
       const given = second[field.money];
-      change.confirm_payment[field.money] = typeof given === "string" ? clean(latinDigits(given)) : "";
+      change.confirm_payment[field.money] = typeof given === "string" ? secondValue(line, given) : "";
     }
   }
   return change;

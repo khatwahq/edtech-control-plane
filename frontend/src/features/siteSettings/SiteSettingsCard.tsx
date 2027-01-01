@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { QueryError } from "@/components/ui/query-error";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { useMe } from "@/features/auth/useMe";
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { Card, NotAvailable } from "@/features/fleet/hub/parts";
 import { useT } from "@/i18n";
@@ -126,7 +127,13 @@ function Differences({ data, seesPayment }: { data: SiteSettings; seesPayment: b
  * What the client's students see of its contact details and payment numbers, as each server has it, and the sheet that
  * changes it. A panel whose API does not have it yet (404) shows no card.
  */
-export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; /** Whether the person sees the servers' state on Overview. */ seesState: boolean }) {
+export function SiteSettingsCard(props: CardProps) {
+  // what was typed, refused or asked for belongs to this client and this person: with another one it starts new
+  return <ClientCard key={`${props.client.id} ${useMe().id}`} {...props} />;
+}
+
+interface CardProps { client: ClientDetail; /** Whether the person sees the servers' state on Overview. */ seesState: boolean }
+function ClientCard({ client, seesState }: CardProps) {
   const fill = useFilledBoardText();
   const [poll, setPoll] = useState(0);
   const settings = useGetSiteSettingsQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
@@ -169,7 +176,7 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
       {data.servers.length === 0 && <NotAvailable>{fill("No server of this client is set up yet, so there is nothing to show. Its values appear here once one is.")}</NotAvailable>}
       <Differences data={data} seesPayment={seesPayment} />
       {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} seesState={seesState} mayRead={mayEdit} mayFinish={mayFinish} open={setSheet} first={index === 0} />)}
-      {sheet && <SiteSettingsSheet clientId={client.id} clientName={client.name} data={data} start={sheet.way} only={sheet.way === "edit" ? undefined : sheet.server} close={() => setSheet(null)} />}
+      {sheet && <SiteSettingsSheet key={`${sheet.way} ${sheet.way === "edit" ? "" : sheet.server}`} clientId={client.id} clientName={client.name} data={data} start={sheet.way} only={sheet.way === "edit" ? undefined : sheet.server} close={() => setSheet(null)} />}
     </Card>
   );
 }
