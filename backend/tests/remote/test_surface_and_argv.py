@@ -91,7 +91,7 @@ SURFACE = {
     "deploy", "dry_run", "bootstrap", "install_features", "rotate_features", "prepare_scan", "prepare_baseline",
     "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_harden", "prepare_close", "endpoints_show",
     "endpoints_update", "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
-    "set_stage_check",
+    "set_stage_check", "client_config_show", "client_config_change", "server_env_seal",
 }  # fmt: skip
 
 
@@ -134,6 +134,9 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.purge_demo_apply, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.set_stage_live, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
         (remote.set_stage_check, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
+        (remote.client_config_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (remote.client_config_change, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (remote.server_env_seal, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -698,3 +701,50 @@ def test_the_prepare_command_carries_only_a_known_stage(stage):
     for bad in ("LIVE", "uat ", "live; id", None):
         with pytest.raises(actions.InvalidArgument):
             actions.prepare_command("client-a", "203.0.113.5", bad)
+
+
+def test_client_config_is_two_literals_and_one_line_of_stdin():
+    """The platform's scripts/server/client-config.sh: these keys, in this order, compact, at most 256 bytes."""
+    assert actions.client_config_command() == "client-config show"
+    assert actions.client_config_command(change=True) == "client-config set"
+    for command in (
+        "client-config set ",
+        "client-config set x",
+        "client-config show ",
+        "client-config show\n",
+        "client-config",
+        "show",
+    ):
+        assert not actions.CLIENT_CONFIG_FORM.fullmatch(command)
+    request = "00000000-0000-4000-8000-000000000001"
+    assert actions.client_config_show_stdin(request, "client-a") == (
+        b'{"schema":"edtech-client-config/1","request_id":"00000000-0000-4000-8000-000000000001","client":"client-a"}\n'
+    )
+    assert len(actions.client_config_show_stdin(request, "a" * 63)) <= actions.CLIENT_CONFIG_SHOW_MAX
+    for slug in HOSTILE_SLUGS:
+        with pytest.raises(actions.InvalidArgument):
+            actions.client_config_show_stdin(request, slug)
+
+
+def test_client_config_set_sends_both_blocks_whole_in_the_platforms_order():
+    """scripts/server/client-config.sh: expect_sha256, then payment, then contact; at most 8192 bytes."""
+    request = "00000000-0000-4000-8000-000000000001"
+    contact = {"address_en": None, "address": "شارع", "email": "", "whatsapp": None, "phone": "+20 100 000 0000"}
+    payment = {"instructions": 'a "b"\nc', "wallet": None, "instapay": "x@y"}
+    values = {"contact": contact, "payment": payment}
+    assert actions.client_config_change_stdin(request, "client-a", "a" * 64, values).decode() == (
+        '{"schema":"edtech-client-config/1","request_id":"00000000-0000-4000-8000-000000000001","client":"client-a",'
+        '"expect_sha256":"' + "a" * 64 + '","payment":{"instapay":"x@y","wallet":null,'
+        '"instructions":"a \\"b\\"\\nc"},"contact":{"phone":"+20 100 000 0000","whatsapp":null,"email":"",'
+        '"address":"شارع","address_en":null}}\n'
+    )  # fmt: skip
+    for bad in (
+        None, {}, {"contact": contact}, {**values, "payment": {"wallet": "1"}},
+        {**values, "payment": {**payment, "wallet": 5}}, {**values, "payment": {**payment, "wallet": "\ud800"}},
+        {**values, "payment": {**payment, "instructions": "x" * 8192}},
+    ):  # fmt: skip
+        with pytest.raises(actions.InvalidArgument):
+            actions.client_config_change_stdin(request, "client-a", "a" * 64, bad)
+    for digest in ("", "a" * 63, "A" * 64, None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.client_config_change_stdin(request, "client-a", digest, values)

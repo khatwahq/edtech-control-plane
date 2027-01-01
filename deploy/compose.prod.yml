@@ -227,6 +227,8 @@ services:
     environment:
       <<: *backend_env
       ENV_BACKUP_DRILL_DAYS: ${ENV_BACKUP_DRILL_DAYS:-}  # the daily drill check
+      # a public key: which key the vault's copies must be sealed to; empty turns the daily fetch off
+      ENV_BACKUP_RECIPIENT: ${ENV_BACKUP_RECIPIENT:-}
       PANEL_SERVICE: worker
       # Cloudflare's scoped API token (decision 50), here and nowhere else.
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
@@ -236,6 +238,7 @@ services:
       # which works for public packages only.
       GHCR_USERNAME: ${GHCR_USERNAME:-}
       GHCR_TOKEN: ${GHCR_TOKEN:-}
+      GHCR_TOKEN_EXPIRES: ${GHCR_TOKEN_EXPIRES:-}  # its last day, for the alert before it (releases.token_expiry)
       # P10: the release key (public) the mirror verifies release.json.sig with (releases.release_signature)
       RELEASE_SIGNERS: ${RELEASE_SIGNERS:-}
       # The registry's `mirror` account (read + create on edtech/**, no update or delete). The ssh-worker gets only its

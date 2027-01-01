@@ -96,6 +96,8 @@ export const TEAM_AR: Record<string, string> = {
   "Export a report as an Excel file, if they may open its page": "يصدّر تقرير في ملف Excel، لو مسموح له يفتح صفحته",
   "Export leads and their activity as a file, contacts hidden": "يصدّر العملاء المحتملين ونشاطهم في ملف، من غير بيانات الاتصال",
   "Move a client to Live": "ينقل العميل للايف",
+  "Change the contact details on a client's site": "يغيّر بيانات التواصل على موقع العميل",
+  "See and change the payment numbers on a client's site": "يشوف أرقام الدفع على موقع العميل ويغيّرها",
   "Suspend a client or end its suspension": "يوقف عميل أو ينهي إيقافه",
   "Edit the packages and choose a client's package": "يعدّل الباقات ويختار باقة العميل",
   "Ask to sign a client's modules and send them": "يطلب توقيع مزايا العميل ويبعتها",
