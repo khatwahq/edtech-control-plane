@@ -355,6 +355,8 @@ CELERY_BEAT_SCHEDULE = {
     # the GHCR mirror (decision 34): a run the hard time limit killed (its own ending never ran) is failed with the
     # warning alert, and the run directories it left on the worker's tmpfs are removed
     "releases-mirror-sweep": {"task": "releases.tasks.mirror_sweep", "schedule": 5 * 60},
+    # the end of the token that reads the platform's images: an alert 14 and 3 days before (releases.token_expiry)
+    "releases-token-expiry": {"task": "releases.tasks.check_token_expiry", "schedule": crontab(hour=6, minute=10)},
     "accounts-announce-returned-permissions": {
         "task": "accounts.tasks.announce_returned_permissions",
         "schedule": 5 * 60,

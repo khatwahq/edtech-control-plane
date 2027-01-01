@@ -110,6 +110,13 @@ unset mirror_password mirror_hash
 # The GHCR credential of the mirror (OPEN_QUESTIONS.md Q4): both or neither; read-only packages scope.
 ghcr_user="$(value_of GHCR_USERNAME || true)"
 ghcr_token="$(value_of GHCR_TOKEN || true)"
+ghcr_end="$(value_of GHCR_TOKEN_EXPIRES || true)"
+if [ -n "$ghcr_end" ] && ! [[ "$ghcr_end" =~ ^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$ ]]; then
+    problem "GHCR_TOKEN_EXPIRES must be a date like 2027-03-31"
+elif [[ "$ghcr_end" =~ -02-3|-02-29|-(04|06|09|11)-31$ ]] \
+    && ! { [[ "$ghcr_end" = *-02-29 ]] && [ $((${ghcr_end%%-*} % 4)) -eq 0 ]; }; then   # 2000 to 2099: every 4th year
+    problem "GHCR_TOKEN_EXPIRES: this day does not exist"
+fi
 if [ -n "$ghcr_user$ghcr_token" ]; then
     if [ -z "$ghcr_user" ] || [ -z "$ghcr_token" ]; then
         problem "GHCR_USERNAME and GHCR_TOKEN are set together, or both left empty"
@@ -120,10 +127,13 @@ if [ -n "$ghcr_user$ghcr_token" ]; then
     if [ -n "$ghcr_token" ] && ! [[ "$ghcr_token" =~ ^[A-Za-z0-9_]{20,255}$ ]]; then
         problem "GHCR_TOKEN is not a GitHub token (letters, digits and '_')"
     fi
+    if [ -z "$ghcr_end" ]; then
+        echo "NOTE: GHCR_TOKEN_EXPIRES is empty: the panel cannot warn before the GHCR token ends."
+    fi
 else
     echo "NOTE: GHCR_USERNAME and GHCR_TOKEN are empty: the mirror reads GHCR anonymously (public packages only)."
 fi
-unset ghcr_user ghcr_token
+unset ghcr_user ghcr_token ghcr_end
 if [ "$(value_of POSTGRES_PASSWORD || true)" = "$(value_of POSTGRES_APP_PASSWORD || true)" ]; then
     problem "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD"
 fi
