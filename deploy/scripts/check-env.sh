@@ -113,6 +113,9 @@ ghcr_token="$(value_of GHCR_TOKEN || true)"
 ghcr_end="$(value_of GHCR_TOKEN_EXPIRES || true)"
 if [ -n "$ghcr_end" ] && ! [[ "$ghcr_end" =~ ^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$ ]]; then
     problem "GHCR_TOKEN_EXPIRES must be a date like 2027-03-31"
+elif [[ "$ghcr_end" =~ -02-3|-02-29|-(04|06|09|11)-31$ ]] \
+    && ! { [[ "$ghcr_end" = *-02-29 ]] && [ $((${ghcr_end%%-*} % 4)) -eq 0 ]; }; then   # 2000 to 2099: every 4th year
+    problem "GHCR_TOKEN_EXPIRES: this day does not exist"
 fi
 if [ -n "$ghcr_user$ghcr_token" ]; then
     if [ -z "$ghcr_user" ] || [ -z "$ghcr_token" ]; then
