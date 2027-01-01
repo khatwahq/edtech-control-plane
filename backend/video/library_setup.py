@@ -100,7 +100,7 @@ def tick(now=None) -> None:
     and asks the ssh-worker for its lock when there is none or it is a day old."""
     now = now or timezone.now()
     # guard: unscoped-ok: a system sweep: it only erases
-    VideoLibraryJob.objects.filter(sealed_until__lte=now).update(sealed_key="", sealed_until=None)
+    VideoLibraryJob.objects.filter(sealed_until__lte=now).update(sealed_key="", sealed_until=None, waited_too_long=True)
     # guard: unscoped-ok: the one public row, no client's data
     if not jobs.enabled() or VideoSealingLock.objects.filter(written_at__gt=now - LOCK_AGE).exists():
         return
@@ -282,7 +282,7 @@ def has_key(job_id, server_id, prints: str, last4: str = "", *, given: bool) -> 
 class Connection:
     last4: str
     key_set_at: object
-    servers: list[tuple]  # (id, label, set at or None)
+    servers: list[dict]  # id, label, set_at (or None), current: has the key shown, unsure: nobody knows what it has
 
 
 def connection(client_id, library_uuid) -> tuple[Connection | None, VideoLibraryKey | None, object]:
@@ -294,14 +294,24 @@ def connection(client_id, library_uuid) -> tuple[Connection | None, VideoLibrary
     held = {row.server_id: row for row in rows}
     if not held:
         return None, None, None
+    # guard: unscoped-ok: which of these servers had a change without a known end
+    doubt = VideoServerKey.objects.filter(client=client_id, server__in=servers, unsure=True)
+    unsure = set(doubt.values_list("server_id", flat=True))
     newest = next(key for key in keys if any(row.held_id == key.pk for row in held.values()))
     shown = Connection(
         newest.last4,
         min(row.set_at for row in held.values() if row.held_id == newest.pk),
-        [(row.pk, row.label, held[row.pk].set_at if row.pk in held else None) for row in servers],
+        [
+            {
+                "id": row.pk,
+                "label": row.label,
+                "set_at": held[row.pk].set_at if row.pk in held else None,
+                "current": row.pk in held and held[row.pk].held_id == newest.pk and row.pk not in unsure,
+                "unsure": row.pk in unsure,
+            }
+            for row in servers
+        ],
     )
-    # guard: unscoped-ok: whether a change of one of these servers has no known end
-    unsure = VideoServerKey.objects.filter(client=client_id, server__in=servers, unsure=True).exists()
     have = {pk for pk, row in held.items() if row.held_id == newest.pk}
     if unsure or held.keys() - have or any(row.installed_release_id and row.pk not in have for row in servers):
         return shown, None, None  # a server has the older one, or nobody knows which one it has

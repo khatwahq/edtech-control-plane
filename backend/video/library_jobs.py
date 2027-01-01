@@ -371,6 +371,7 @@ def claim(job_id) -> Claim | None:
             return None
         late = row.sealed_until is None or row.sealed_until <= timezone.now()
         sealed_key = "" if late else row.sealed_key
+        row.waited_too_long = row.waited_too_long or (late and bool(row.sealed_key))
         row.sealed_key, row.sealed_until = "", None
         row.state, row.deadline = S.RUNNING, timezone.now() + RUN_LIMIT
         row.save()

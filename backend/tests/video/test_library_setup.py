@@ -380,7 +380,9 @@ def test_a_key_that_waited_ten_minutes_is_erased_and_asked_for_again(boss, clock
     library_setup.tick(timezone.now() + timedelta(minutes=10, seconds=1))
     assert newest(school).sealed_key == ""  # guard: not-a-secret: erased
     work(school)
-    assert ending(read(boss, school)) == ("done", "", "library_key") and not box.values
+    found = read(boss, school)
+    assert ending(found) == ("done", "", "library_key") and found["job"]["key_expired"] and not box.values
+    assert setup(boss, clock, school)["job"]["key_expired"] is False  # no key was given
 
 
 def test_a_late_key_is_not_used_even_before_the_tick_erased_it(boss, clock, school, box, service):
@@ -390,7 +392,8 @@ def test_a_late_key_is_not_used_even_before_the_tick_erased_it(boss, clock, scho
     past = timezone.now() - timedelta(seconds=1)
     VideoLibraryJob.objects.filter(pk=newest(school).pk).update(sealed_until=past)  # guard: unscoped-ok: test
     work(school)
-    assert ending(read(boss, school)) == ("done", "", "library_key") and not box.values
+    found = read(boss, school)
+    assert ending(found) == ("done", "", "library_key") and found["job"]["key_expired"] and not box.values
 
 
 def test_a_job_nobody_took_loses_its_key(boss, clock, school, box, connected):
@@ -586,6 +589,27 @@ def test_the_old_key_is_not_offered_while_a_server_that_nobody_reached_may_have_
     assert found["connection"]["key_last4"] == "bbbb" and found["old_key"] is None
     found = setup(boss, clock, school, library_key=NEW_KEY)
     assert steps(found) == ["done"] * 4 and found["old_key"]["last4"] == "aaaa"
+
+
+def test_each_server_says_whether_it_has_the_key_and_whether_anybody_knows(boss, clock, school, box, boxes, connected):
+    def told(found) -> dict:
+        return {row["label"]: (row["current"], row["unsure"]) for row in found["connection"]["servers"]}
+
+    assert told(connected) == {"web-1": (True, False)}
+    second = add_server(school, boxes, "web-2", "192.0.2.20")
+    second.says["set"] = "lost"
+    found = setup(boss, clock, school, "rotate", library_key=NEW_KEY)
+    assert told(found) == {"web-1": (True, False), "web-2": (False, True)}
+    VideoLibraryJob.objects.filter(pk=newest(school).pk).delete()  # guard: unscoped-ok: test
+    assert told(read(boss, school)) == told(found)  # it hangs on no job: a later check does not hide it
+
+
+def test_a_server_that_moved_meanwhile_is_told_so(boss, clock, school, box, connected, monkeypatch):
+    def moved(*args):
+        raise RemoteRefused("client_changed")
+
+    monkeypatch.setattr(video_setup_jobs.services, "video_install_show", moved)
+    assert ending(setup(boss, clock, school)) == ("failed", "client_changed", None)
 
 
 def test_a_key_that_comes_back_is_the_one_that_counts(boss, clock, school, box, connected):

@@ -238,11 +238,12 @@ class _Setup:
         return False
 
     def _ask(self, session, *args):
-        """One session's answer. ``unreachable``: nothing ran. None: something may have, and no clear answer came."""
+        """One session's answer. ``unreachable``, ``client_changed``: nothing ran. None: something may have, and no
+        clear answer came."""
         try:
             outcome = session(*args)
-        except services.RemoteRefused:
-            return UNREACHABLE
+        except services.RemoteRefused as exc:
+            return exc.code if exc.code in ("client_changed",) else UNREACHABLE  # the server was moved meanwhile
         if outcome.exit_status == DISPATCH_REJECTED:
             return "server_scripts_too_old"
         action = "show" if session is services.video_install_show else "set"

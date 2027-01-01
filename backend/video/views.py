@@ -218,7 +218,8 @@ def _job(found: library_requests.Latest) -> dict:
             "key_last4": found.connection.last4 or None,
             "key_set_at": found.connection.key_set_at,
             "servers": [
-                {"server": str(pk), "label": label, "set_at": at} for pk, label, at in found.connection.servers
+                {"server": str(one["id"]), **{name: one[name] for name in ("label", "set_at", "current", "unsure")}}
+                for one in found.connection.servers
             ],
         },
         "old_key": found.old_key and {"last4": found.old_key.last4 or None, "since": found.old_key_since},
@@ -236,7 +237,11 @@ def _job(found: library_requests.Latest) -> dict:
             "settings": row.settings_found,
             "created_at": row.created_at,
             "finished_at": row.finished_at,
-            **({"steps": row.steps, "needs": row.needs or None} if row.steps else {}),
+            **(
+                {"steps": row.steps, "needs": row.needs or None, "key_expired": row.waited_too_long}
+                if row.steps
+                else {}
+            ),
         },
     }
 

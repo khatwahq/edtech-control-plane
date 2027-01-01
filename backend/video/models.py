@@ -394,6 +394,9 @@ class VideoLibraryJob(BaseModel):
     # the library's key as a person pasted it, sealed to the ssh-worker: gone when the job takes it, ends or is late
     sealed_key = models.TextField(blank=True, default="", db_default="")
     sealed_until = models.DateTimeField(null=True, blank=True)
+    waited_too_long = models.BooleanField(
+        default=False, db_default=False
+    )  # a key was pasted, and erased before its use
 
     objects = ScopedManager.from_queryset(VideoLibraryJobQuerySet)()
 
