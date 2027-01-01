@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import { useQueryWriter } from "./useUrlFilters";
 
 /**
@@ -32,4 +34,13 @@ export function useFilterSet<N extends string>(names: readonly N[]) {
   }
 
   return { values, page, apply, setPage };
+}
+
+/** A page past the end of its list (an old link, rows gone since): the server says 404, and the first page is shown. */
+export function usePastTheEnd(error: unknown, page: number, setPage: (next: number) => void): boolean {
+  const past = page > 1 && (error as { status?: number } | undefined)?.status === 404;
+  useEffect(() => {
+    if (past) setPage(1);
+  }); // setPage is new on each render; this only acts while the page is past the end
+  return past;
 }

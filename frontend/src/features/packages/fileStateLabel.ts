@@ -1,3 +1,5 @@
+import type { FilledText } from "@/pages/designV2/useBoardText";
+
 import type { Deliveries, Delivery, FeatureFile } from "./signerApi";
 
 const FILE_STATE_LABELS: Record<string, string> = {
@@ -19,8 +21,8 @@ function newestOf(deliveries: Deliveries, fileId: string, serverId: string): Del
  * servers are mixed, "Partly delivered" with counts, e.g. "Partly delivered · 1 refused · 1 unknown · 1 not sent"
  * (Supervisor, #64 approval). Other states keep their labels.
  */
-export function fileStateLabel(file: Pick<FeatureFile, "id" | "state">, deliveries: Deliveries | undefined): string {
-  const base = FILE_STATE_LABELS[file.state] ?? file.state;
+export function fileStateLabel(file: Pick<FeatureFile, "id" | "state">, deliveries: Deliveries | undefined, fill: FilledText = (en) => en): string {
+  const base = fill(FILE_STATE_LABELS[file.state] ?? file.state);
   if (file.state !== "delivered" || !deliveries || deliveries.servers.length === 0) return base;
   const counts = { confirmed: 0, delivering: 0, refused: 0, cannot: 0, unknown: 0, failed: 0, notSent: 0 };
   for (const server of deliveries.servers) {
@@ -43,6 +45,6 @@ export function fileStateLabel(file: Pick<FeatureFile, "id" | "state">, deliveri
     [counts.failed, "failed"],
     [counts.notSent, "not sent"],
   ] as const;
-  return ["Partly delivered", ...parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`)].join(" · ");
+  return [fill("Partly delivered"), ...parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${fill(word)}`)].join(" · ");
 }
 

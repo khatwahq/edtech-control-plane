@@ -1,6 +1,7 @@
 import {
   cairoPlusHour, cairoToday, formatClock, formatLongDay, formatDay, formatDayShort, formatExact, formatInstantDay, formatInstantDayShort, formatMonth,
   formatFeedTimeIn, formatRelative, formatRelativeDay, formatWeekday, formatDayIn, formatInstantDayIn, formatRelativeIn, formatMonthIn, formatDayShortIn, formatMonthNameIn,
+  formatDaysAgoIn,
 } from "./datetime";
 
 describe("panel dates and times (Africa/Cairo, unambiguous)", () => {
@@ -115,7 +116,9 @@ describe("the language-aware day and relative text", () => {
     expect(formatInstantDayIn("2026-12-02T10:00:00Z", "ar")).toBe("2 ديسمبر 2026");
     expect(formatRelativeIn("2026-12-23T08:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من 14 ساعة");
     expect(formatRelativeIn("2026-12-23T21:59:50Z", "2026-12-23T22:00:00Z", "ar")).toBe("دلوقتي");
-    expect(formatRelativeIn("2026-12-26T22:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("بعد 3 يوم");
+    expect(formatRelativeIn("2026-12-26T22:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("بعد 3 أيام");
+    expect(formatRelativeIn("2026-12-23T18:00:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من 4 ساعات");
+    expect(formatRelativeIn("2026-12-23T21:58:00Z", "2026-12-23T22:00:00Z", "ar")).toBe("من دقيقتين");
     expect(formatDayIn(null, "ar")).toBe("—");
   });
 
@@ -151,5 +154,16 @@ describe("formatFeedTimeIn", () => {
   it("adds the year for another year and says a dash for a bad value", () => {
     expect(formatFeedTimeIn("2025-12-04T10:00:00Z", now, "en")).toBe("4 Dec 2025");
     expect(formatFeedTimeIn("nope", now, "en")).toBe("—");
+  });
+});
+
+describe("formatDaysAgoIn", () => {
+  const now = new Date("2026-12-27T13:00:00Z"); // 15:00 in Cairo
+  it.each([
+    ["2026-12-27T12:59:40Z", "just now", "دلوقتي"], ["2026-12-27T12:57:00Z", "3 min ago", "من 3 دقايق"], ["2026-12-27T11:00:00Z", "2 h ago", "من ساعتين"],
+    ["2026-12-26T21:00:00Z", "Yesterday", "امبارح"], ["2026-12-25T21:59:00Z", "2 days ago", "من يومين"], ["2026-12-24T09:00:00Z", "3 days ago", "من 3 أيام"], ["2026-12-10T09:00:00Z", "17 days ago", "من 17 يوم"],
+  ])("%s", (value, en, ar) => {
+    expect(formatDaysAgoIn(value, now, "en")).toBe(en);
+    expect(formatDaysAgoIn(value, now, "ar")).toBe(ar);
   });
 });

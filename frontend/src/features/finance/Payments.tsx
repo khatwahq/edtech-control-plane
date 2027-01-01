@@ -20,6 +20,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { financeReaders } from "@/components/layout/navigation";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { ASK_CURRENCY, useAmountCurrency } from "@/features/catalogs/amountCurrency";
+import { useCurrencies } from "@/features/catalogs/currencies";
 import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { useT } from "@/i18n";
@@ -30,6 +32,8 @@ import {
   DUPLICATE_REASON_TEXT, METHOD_TEXT, PAYMENT_KIND_TEXT, PURPOSE_TEXT, SERVICE_TEXT, isDuplicateWarning, labelOf, paymentErrorText,
 } from "./codes";
 import { ClientPicker } from "./ContractDialogs";
+import { ClientCurrenciesNote } from "./ClientCurrenciesNote";
+import { useClientCurrencies } from "./clientCurrencies";
 import { CurrencyField } from "./CurrencyField";
 import {
   type DuplicateReason, type Invoice, type Payment, type PaymentKind, type PaymentMethod, type PaymentPurpose, type PaymentService, useGetClientPaymentsQuery, useGetFxRatesQuery, useAddPaymentReceiptMutation, useRecordPaymentMutation,
@@ -265,7 +269,14 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const [pays, setPays] = useState(invoice?.id ?? "");
   const { tx, day, money } = useFinanceText();
   const { language } = useT();
-  const [draft, setDraft] = useState<Draft>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", currency: invoice?.currency || currency || HOME, fx_rate: null, received_on: "", reference: "", note: "" });
+  // money for a client, or back to it, can always be in a currency it already deals in, hidden or not
+  const dealtIn = useClientCurrencies(clientId);
+  const own = [invoice?.currency ?? "", currency, ...rows.map((row) => row.currency), ...dealtIn.codes];
+  const list = useCurrencies(...own);
+  const [typedDraft, setDraft] = useState<Omit<Draft, "currency" | "fx_rate">>({ kind: "payment", purpose: "", service: "", method: "", amount: invoice?.open_minor ? amountText(invoice.open_minor, invoice.currency) : "", received_on: "", reference: "", note: "" });
+  const unread = dealtIn.loading || (theirs.isFetching && !theirs.currentData);
+  const inCurrency = useAmountCurrency({ list, amount: typedDraft.amount, automatic: list.preselect, starts: invoice?.currency || currency, pending: unread });
+  const draft: Draft = { ...typedDraft, currency: inCurrency.currency, fx_rate: inCurrency.rate };
   const [shown, setShown] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<ApiError | null>(null);
@@ -284,7 +295,10 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const extra = Boolean(target?.open_minor && typed && typed > target.open_minor);
 
   const set = (patch: Partial<Draft>) => {
-    setDraft((current) => ({ ...current, ...patch }));
+    const { currency: code, fx_rate: typedRate, ...rest } = patch;
+    if (code !== undefined) inCurrency.choose(code);
+    if (typedRate != null) inCurrency.typeRate(typedRate);
+    setDraft((current) => ({ ...current, ...rest }));
     // what was wrong with a field goes when it changes (the service also follows the kind and the purpose)
     setShown((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !(key.replace("_minor", "") in patch) && !(key === "service" && ("kind" in patch || "purpose" in patch)))));
     if (Object.keys(patch).some((key) => key !== "note")) {
@@ -299,7 +313,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
   const service = draft.service || suggested?.service || "";
 
   // money in another currency says what it was worth that day: the month's entered rate to start from, or a typed one
-  const foreign = draft.currency !== HOME;
+  const foreign = draft.currency !== "" && draft.currency !== HOME;
   const rates = useGetFxRatesQuery(undefined, { skip: !foreign || !financeReaders.some((key) => hasPermission(me, key)) });
   const monthRate = rates.currentData?.results.find((row) => row.current && row.month.slice(0, 7) === draft.received_on.slice(0, 7) && row.from_currency === draft.currency && row.to_currency === HOME)?.rate;
   const automatic = draft.fx_rate === null && monthRate !== undefined;
@@ -317,6 +331,7 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
     const parsed = parseAmount(draft.amount, code);
     if (parsed.error) errors.amount_minor = parsed.error;
     else if (!parsed.minor) errors.amount_minor = "Give the amount above zero.";
+    if (!code) errors.currency = "Choose a currency.";
     if (foreign && !rateText.trim()) errors.fx_rate = "Write what one unit of the currency was worth in EGP that day.";
     else if (foreign && !rate) errors.fx_rate = rateProblem(rateText);
     if (!draft.received_on) errors.received_on = "Choose the day the money was received.";
@@ -374,10 +389,10 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
     done();
   }
 
-  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.join(" "));
+  const errorFor = (name: string) => (shown[name] ? tx(shown[name]) : fields[name]?.map((message) => tx(message)).join(" "));
   const matches = warning?.payments?.length ?? 0;
   return (
-    <SheetForm onSubmit={submit} busy={busy} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
+    <SheetForm onSubmit={submit} busy={busy} disabled={inCurrency.blocked} submit={tx(warning ? "Record anyway" : draft.kind === "refund" ? "Record refund" : "Record payment")}
       note={tx("After you save, this cannot be edited. If something is wrong, you reverse it and record it again. Saving asks for a code from your authenticator.")}
       error={error && !Object.keys(fields).length ? tx(paymentErrorText(error)) : null}>
       {!invoice && <InvoiceOrPayment />}
@@ -408,7 +423,10 @@ export function RecordForm({ clientId: known, currency, rows: given, invoice, do
         <Field required label={tx("Amount")} error={errorFor("amount_minor")}>
           <Input inputMode="decimal" dir="ltr" placeholder="0.00" className="font-mono tabular-nums" value={draft.amount} onChange={(event) => set({ amount: event.target.value })} />
         </Field>
-        <CurrencyField value={draft.currency} own={currency} onChange={(next) => set({ currency: next, fx_rate: null })} error={errorFor("currency")} />
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <CurrencyField value={draft.currency} own={own} pending={unread} onChange={(next) => set({ currency: next })} error={inCurrency.asks ? tx(ASK_CURRENCY) : errorFor("currency")} />
+          <ClientCurrenciesNote from={dealtIn} />
+        </div>
       </FieldPair>
       {foreign && (
         <FieldPair>
