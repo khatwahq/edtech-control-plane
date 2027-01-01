@@ -219,11 +219,9 @@ def record_placements(server_id, key_ids) -> None:
 
 def sync_placements(server_id, fingerprints: set[str]) -> None:
     """A server said which keys it has now: what the panel believed gives way to it."""
+    # guard: unscoped-ok: system read: the people behind those keys; a listed row counts before a removed one
+    rows = AccessKey.objects.filter(fingerprint__in=fingerprints).order_by("created_at")
+    there = {row.fingerprint: row.pk for row in sorted(rows, key=lambda row: row.removed_at is None)}
     here = AccessKeyPlacement.objects.filter(server=server_id)  # guard: unscoped-ok: system write by the ssh-worker
-    here.exclude(entry__fingerprint__in=fingerprints).delete()
-    # guard: unscoped-ok: system read: the people behind those keys, the listed row before a removed one
-    rows = AccessKey.objects.filter(fingerprint__in=fingerprints).exclude(
-        fingerprint__in=here.values("entry__fingerprint")
-    )
-    newest = {row.fingerprint: row.pk for row in rows.order_by("created_at")}
-    record_placements(server_id, newest.values())
+    here.exclude(entry__in=there.values()).delete()
+    record_placements(server_id, there.values())

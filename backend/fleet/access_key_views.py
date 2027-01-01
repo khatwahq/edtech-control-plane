@@ -29,10 +29,15 @@ class AddSerializer(serializers.Serializer):
 def _rows(user, keys) -> list[dict]:
     keys = list(keys.select_related("added_by", "removed_by"))
     servers = defaultdict(list)
-    placements = AccessKeyPlacement.objects.for_user(user, access_keys.PERMISSION).filter(entry__in=keys)
-    for placement in placements.select_related("server").order_by("server__label", "server_id"):
+    placements = AccessKeyPlacement.objects.for_user(user, access_keys.PERMISSION).filter(
+        entry__fingerprint__in=[key.fingerprint for key in keys]  # by the key: somebody listed again has it still
+    )
+    for placement in placements.select_related("server", "entry").order_by("server__label", "server_id"):
         if placement.server.archived_at is None:
-            servers[placement.entry_id].append({"id": str(placement.server_id), "label": placement.server.label})
+            found = servers[placement.entry.fingerprint]
+            one = {"id": str(placement.server_id), "label": placement.server.label}
+            if one not in found:
+                found.append(one)
     return [
         {
             "id": str(key.pk),
@@ -43,7 +48,7 @@ def _rows(user, keys) -> list[dict]:
             "added_at": key.created_at,
             "removed_by": (key.removed_by.name or key.removed_by.email) if key.removed_by else None,
             "removed_at": key.removed_at,
-            "servers": servers[key.pk],
+            "servers": servers[key.fingerprint],
         }
         for key in keys
     ]
@@ -55,10 +60,12 @@ class ServerAccessView(APIView):
 
     def get(self, request):
         rows = _rows(request.user, AccessKey.objects.for_user(request.user, access_keys.PERMISSION))
+        listed = {row["fingerprint"] for row in rows if row["removed_at"] is None}
+        gone = [row for row in rows if row["fingerprint"] not in listed and row["servers"]]
         return Response(
             {
                 "keys": [row for row in rows if row["removed_at"] is None],
-                "removed": [row for row in rows if row["removed_at"] is not None and row["servers"]],
+                "removed": gone,
             }
         )
 

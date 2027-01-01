@@ -278,6 +278,8 @@ def _queue_change(actor, server: Server, action: str, fingerprint: str, entry: A
         asked_by=(_word(actor.name, 40) or "panel") if action == A.ADD else "",
         requested_by=actor, deadline=timezone.now() + QUEUE_LIMIT, approved_by=actor, approved_at=timezone.now(),
     )  # fmt: skip
+    if action == A.ADD:
+        access_keys.record_placements(server.pk, [entry.pk])  # from now on it may be there: nothing hides that
     transaction.on_commit(lambda: _send(row.pk))
     return row
 
@@ -470,9 +472,6 @@ def claim(job_id) -> Claim | None:
             if row.entry.removed_at is not None:  # taken off the list while this waited
                 _fail(row, REPLACED)
                 return None
-            access_keys.record_placements(
-                row.server_id, [row.entry_id]
-            )  # before it is sent: a lost answer hides nothing
         row.state, row.deadline = J.RUNNING, timezone.now() + RUN_LIMIT
         row.save()
         return Claim(row.pk, row.server_id, row.action)
@@ -484,8 +483,12 @@ def _keep(row: ServerLoginJob, found: list[dict]) -> None:
         server_id=row.server_id, defaults={"found": found, "read_at": timezone.now(), "last_read": ""}
     )
     prints = {line["fingerprint"] for line in found if line["fingerprint"]}
-    access_keys.sync_placements(row.server_id, prints)
     _settle(row.server_id, prints)
+    access_keys.sync_placements(row.server_id, prints)
+    # guard: unscoped-ok: a key that is on its way, or whose answer was lost, may still get there
+    coming = ServerLoginJob.objects.filter(server=row.server_id, action=A.ADD)
+    coming = coming.filter(state__in=(*ServerLoginJob.ACTIVE, J.UNCLEAR))
+    access_keys.record_placements(row.server_id, set(coming.values_list("entry", flat=True)))
 
 
 def _settle(server_id, prints: set[str]) -> None:

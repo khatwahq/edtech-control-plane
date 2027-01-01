@@ -133,7 +133,7 @@ def url(server, *rest):
 
 def listed(name, key) -> AccessKey:
     parsed = access_keys.parse(key)
-    user, _ = make_user(f"{parsed.fingerprint[7:15].lower()}@example.test".replace("/", "x").replace("+", "x"))
+    user, _ = make_user(f"lister{AccessKey.objects.count()}@example.test")
     return AccessKey.objects.create(name=name, public_line=parsed.line, fingerprint=parsed.fingerprint, added_by=user)
 
 
@@ -445,3 +445,47 @@ def test_no_key_is_sent_without_an_approval(box, go):
     ServerLoginJob.objects.update(approved_at=None)
     server_login_jobs.run(str(ServerLoginJob.objects.get().pk))
     assert not box.calls and ServerLoginJob.objects.get().state == J.FAILED
+
+
+def servers_of(boss, name) -> list[str]:
+    data = boss.get("/api/server-access/").json()
+    (person,) = [one for one in [*data["keys"], *data["removed"]] if one["name"] == name]
+    return [server["label"] for server in person["servers"]]
+
+
+def test_the_list_never_says_on_no_server_while_the_key_may_be_there(boss, box, go, queue):
+    sara = listed("sara", SARA)
+    assert servers_of(boss, "sara") == []
+    box.rows.append(row(SARA))  # put there from the panel, which knows nothing of it
+    go(url(box.server, "refresh"), step_up=False)
+    assert servers_of(boss, "sara") == ["box-one"]
+    box.says = transport.ConnectFailed("timeout")
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
+    assert servers_of(boss, "sara") == ["box-one"]  # not confirmed
+    go("/api/server-access/" + str(sara.pk) + "/remove/", status=200)
+    assert servers_of(boss, "sara") == ["box-one"]
+    listed("sara again", SARA)
+    assert servers_of(boss, "sara again") == ["box-one"]
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
+    assert servers_of(boss, "sara again") == []
+
+
+def test_a_key_on_its_way_counts_also_after_a_read_that_does_not_show_it(boss, box, go, queue):
+    sara = listed("sara", SARA)
+    go(url(box.server, "refresh"), step_up=False, work=False)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)}, work=False)
+    assert servers_of(boss, "sara") == ["box-one"]
+    server_login_jobs.run(queue.waiting.pop(0))  # the read, before the key
+    assert servers_of(boss, "sara") == ["box-one"] and states(page(boss, box.server)) == {"sara": "adding"}
+
+
+def test_a_removal_is_taken_while_the_key_is_unclear_or_the_server_was_silent(boss, box, go, queue):
+    sara = listed("sara", SARA)
+    box.says = "lost after"
+    go(url(box.server, "add"), {"key_id": str(sara.pk)}, work=False)
+    server_login_jobs.run(queue.waiting.pop(0))
+    assert states(page(boss, box.server)) == {"sara": "unclear"}
+    ServerLogins.objects.update_or_create(server=box.server, defaults={"last_read": "unreachable"})
+    assert page(boss, box.server)["state"] == "unreachable"
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
+    assert print_of(SARA) not in box.prints() and last(page(boss, box.server)) == ("remove", "done", None)
