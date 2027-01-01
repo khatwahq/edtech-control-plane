@@ -17,6 +17,7 @@ import { fieldErrors } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
 import { type ClientDetail, useGetServersQuery } from "@/features/fleet/fleetApi";
 import { ELIGIBILITY_TEXT, SERVER_STATUS_LABELS, labelOf } from "@/features/fleet/labels";
+import { useBoardText } from "@/pages/designV2/useBoardText";
 
 import { REFUSAL_TEXT, WARNING_TEXT } from "./codes";
 import { type EligibleRelease, useRequestDeploymentMutation } from "./deploymentsApi";
@@ -184,6 +185,7 @@ export function DeployDialog({ client, releases, warnings }: {
   /** The pre-checks' warnings by server id (the client's deployments answer); none while it loads. */
   warnings?: Record<string, string[]>;
 }) {
+  const tx = useBoardText();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const live = client.stage === "live";
@@ -191,7 +193,7 @@ export function DeployDialog({ client, releases, warnings }: {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" className="gap-1.5"><Rocket aria-hidden="true" className="h-4 w-4" />Deploy</Button>
+        <Button type="button" size="sm" className="gap-1.5"><Rocket aria-hidden="true" className="h-4 w-4" />{tx("Deploy · control")}</Button>
       </DialogTrigger>
       {open && (
         <DialogContent size="form" className="max-h-[90vh] overflow-y-auto">
