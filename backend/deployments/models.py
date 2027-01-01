@@ -875,12 +875,15 @@ class SiteSettingsJob(BaseModel):
 
 class ServerLogins(BaseModel):
     """Whose SSH key a server said may log in as ``deploy`` (``deployments.server_logins``): the newest answer that was
-    understood. Public keys' fingerprints and labels only. It is the server's file, whichever client it belongs to."""
+    understood. Public keys' fingerprints and labels only. It is the server's file, whichever client it belongs to;
+    ``client`` is the one whose name it answered to."""
 
     server = models.OneToOneField(Server, on_delete=models.PROTECT, related_name="+")
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, related_name="+")
     found = models.JSONField(
         default=list
     )  # the lines of the file: fingerprint, type, label, added_by, added_on, managed
+    more = models.PositiveIntegerField(default=0)  # further lines that are not from the panel and were not kept
     read_at = models.DateTimeField(null=True)
     last_read = models.CharField(max_length=16, blank=True)  # "" or why the newest read failed
 
@@ -908,7 +911,8 @@ class ServerLoginJob(BaseModel):
         UNCLEAR = "unclear"  # a change that was sent, and no clear answer: the next read decides
 
     server = models.ForeignKey(Server, on_delete=models.PROTECT, related_name="+")
-    client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="+")
+    # The name the server is asked by. For a read or a removal it may be a former client; None: no name is known.
+    client = models.ForeignKey(Client, on_delete=models.PROTECT, null=True, related_name="+")
     action = models.CharField(max_length=6, choices=Action.choices)
     entry = models.ForeignKey(AccessKey, on_delete=models.PROTECT, null=True, related_name="+")  # None: not on the list
     fingerprint = models.CharField(max_length=64, blank=True)  # a change only

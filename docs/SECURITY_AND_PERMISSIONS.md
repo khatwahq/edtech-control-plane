@@ -2441,6 +2441,11 @@ hourly in `web`, deploy/RUNBOOK.md step 16c).
 
 Every change is audited (the fingerprint, no name) and told to every Owner. Design: `docs/design/prepare-server.md` §9.
 
+**A removal lasts and is never silent.** It goes to every server that has the key or may have it, also one without a
+client or with another client now. An archived or decommissioned server is out of the panel's reach: it stays in the
+lists, marked `archived`, and the removal ends as the critical alert. "Prepare server" leaves out a key that somebody took
+off that very server, until it is added there again or the person is listed anew.
+
 **On a running server** (`deployments.server_logins`) the keys are read and changed with `access show|add|remove` over the
 edtech-ops forced command, one job at a time. A lost answer is `unclear`, never taken for done: the panel reads the server
 again and that decides. A removal that failed, or is still unclear after an hour, raises the critical alert

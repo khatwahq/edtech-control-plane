@@ -105,7 +105,7 @@ def test_add_list_and_remove(boss, clock, django_capture_on_commit_callbacks):
     access_keys.record_placements(server.pk, [row["id"]])
     access_keys.record_placements(server.pk, [row["id"]])  # a second run
     assert AccessKeyPlacement.objects.count() == 1  # guard: unscoped-ok: test
-    placed = [{"id": str(server.pk), "label": "srv-access"}]
+    placed = [{"id": str(server.pk), "label": "srv-access", "archived": False}]
     assert boss.get(URL).json()["keys"][0]["servers"] == placed
 
     boss.step_up(clock, access_keys.PURPOSE)
@@ -113,7 +113,7 @@ def test_add_list_and_remove(boss, clock, django_capture_on_commit_callbacks):
     assert gone.status_code == 200 and gone.json()["servers"] == placed and gone.json()["removed_at"]
     listed = boss.get(URL).json()
     assert listed["keys"] == [] and listed["removed"][0]["servers"] == placed  # it still stands there
-    assert not access_keys.any_listed() and access_keys.listed_lines() == []
+    assert access_keys.listed_lines() == []
     assert AccessKey.objects.count() == 1  # guard: unscoped-ok: test
     assert boss.send("post", f"{URL}{row['id']}/remove/", {}).status_code == 404
 

@@ -13,6 +13,7 @@ import binascii
 import hashlib
 import struct
 from dataclasses import dataclass
+from datetime import datetime
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -202,12 +203,20 @@ def any_listed() -> bool:
     return AccessKey.objects.filter(removed_at__isnull=True).exists()  # guard: unscoped-ok: existence only
 
 
-def listed_lines() -> list[tuple[object, str]]:
+def listed_lines(taken_off: dict[str, datetime] | None = None, *, lock: bool = False) -> list[tuple[object, str]]:
     """Every listed key as ``(id, line)``, for the ssh-worker's app step. The comment on the server is the row's id, so
-    a person's name never reaches a server."""
+    a person's name never reaches a server. ``taken_off``: fingerprints to leave out, unless listed after that time.
+    ``lock``: nobody leaves the list before the caller's transaction ends."""
     # guard: unscoped-ok: a system read: the keys a new server gets
     rows = AccessKey.objects.filter(removed_at__isnull=True).order_by("created_at", "id")
-    return [(row.pk, f"{row.public_line} panel-access-{row.pk}") for row in rows]
+    if lock:
+        rows = rows.select_for_update(no_key=True)
+    off = taken_off or {}
+    return [
+        (row.pk, f"{row.public_line} panel-access-{row.pk}")
+        for row in rows
+        if row.fingerprint not in off or row.created_at > off[row.fingerprint]
+    ]
 
 
 def record_placements(server_id, key_ids) -> None:

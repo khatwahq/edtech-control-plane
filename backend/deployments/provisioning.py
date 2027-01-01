@@ -53,7 +53,7 @@ from rbac import services as rbac
 from releases import services as releases
 from releases.models import Release
 
-from . import prechecks
+from . import prechecks, server_logins
 from .exceptions import Conflict, Forbidden, Invalid
 from .models import Deployment, ServerPrepare, ServerPrepareFile, ServerPrepareStage
 
@@ -202,10 +202,13 @@ def _env_problems(server: Server) -> Iterator[Conflict]:
         yield Conflict("The panel has no signing key: the app could not check its features file.", "no_features_key")
 
 
-def _people_problems() -> Iterator[Conflict]:
+def _people_problems(server: Server) -> Iterator[Conflict]:
     """Owner decisions O4 and O5: somebody can log in to the server, and its secrets can be recovered."""
-    if not fleet.access_keys.any_listed():
-        yield Conflict("Add at least one person's SSH key to Server access first.", "no_access_key")
+    if not server_logins.lines_for(server.pk):
+        yield Conflict(
+            "No person's SSH key would get on this server. Add one first.",
+            "no_access_key",
+        )
     if not envbackup.configured_tag():
         yield Conflict("Set the company recovery key first: the server's secrets are sealed to it.", "no_recovery_key")
 
@@ -232,7 +235,7 @@ def _sites_problems(server: Server) -> Iterator[Conflict]:
 
 
 def _step_problems(server: Server) -> Iterator[Conflict]:
-    yield from _people_problems()
+    yield from _people_problems(server)
     yield from _second_server(server)
     yield from _env_problems(server)
     yield from _sites_problems(server)

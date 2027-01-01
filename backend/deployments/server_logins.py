@@ -12,6 +12,10 @@ a server unseen. Reading needs the permission alone.
 **A repeat is safe**: the server answers ``unchanged``. So there is no version to compare, and a later change of the
 same key simply replaces an earlier one that has not ended.
 
+**A removal goes wherever the key is**: also to a server that has no client now or has moved to another one. The server
+is asked by the client's name it knows, so the last one it answered to is tried first, then the others the panel used.
+An archived server is out of reach: its removal ends as an alert, which an Owner closes.
+
 **No clear answer** (``unclear``): the panel never guesses. It reads the server again by itself, and that read decides.
 A removal that failed, or is still unclear after an hour, is an alert: somebody may still be able to log in."""
 
@@ -25,6 +29,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from accounts import services as accounts
@@ -37,7 +42,7 @@ from rbac import services as rbac
 
 from . import prechecks
 from .exceptions import CheckRefused, Conflict, Forbidden, Invalid
-from .models import ServerLoginJob, ServerLogins
+from .models import Deployment, ServerLoginJob, ServerLogins, ServerPrepare
 
 logger = logging.getLogger(__name__)
 access_keys = fleet.access_keys
@@ -82,6 +87,7 @@ class Answer:
     exit_code: int
     reason: str
     found: list[dict] | None  # the lines of the file as they are after the call
+    more: int = 0  # further ones that are not the panel's
 
 
 def _reject_constant(value: str):
@@ -93,7 +99,9 @@ def _line(row) -> dict:
         raise ValueError("line")
     for name, form in _ROW.items():
         if row[name] is not None and not (isinstance(row[name], str) and form.fullmatch(row[name])):
-            raise ValueError(name)
+            if row["managed"]:
+                raise ValueError(name)
+            row = {**row, name: None}  # a line written by hand may hold anything: it must not hide the others
     if row["managed"] and row["fingerprint"] is None:
         raise ValueError("managed")
     return row
@@ -110,14 +118,18 @@ def parse_answer(lines: list[str], action: str, request_id: str) -> Answer | Non
             return None
         if reason is not None and not _WORD.fullmatch(reason):
             return None
-        if rows is not None and (not isinstance(rows, list) or len(rows) > ROWS_MAX):
+        if rows is not None and not isinstance(rows, list):
             return None
         found = None if rows is None else [_line(row) for row in rows]
     except (IndexError, KeyError, TypeError, ValueError, RecursionError):
         return None
     if code == 0 and found is None:
         return None
-    return Answer(status, code, reason or "", found)
+    more = 0
+    if found is not None:
+        ours, others = [row for row in found if row["managed"]], [row for row in found if not row["managed"]]
+        found, more = ours + others[:ROWS_MAX], max(len(others) - ROWS_MAX, 0)
+    return Answer(status, code, reason or "", found, more)
 
 
 # --- what the page shows ---------------------------------------------------------------------------------------------
@@ -165,8 +177,13 @@ def view(server: Server) -> dict:
     # guard: unscoped-ok: servers.access.manage (scope all): people taken off the list whose login is still there
     gone = AccessKey.objects.filter(removed_at__isnull=False).exclude(fingerprint__in=seen)
     waiting = {one for one, row in newest.items() if _busy_state(row)}
+    # guard: unscoped-ok: the same: where the panel sent a key, and no read since then said that it is not there
+    sent = AccessKeyPlacement.objects.filter(server=server)
+    sent = set(sent.values_list("entry__fingerprint", flat=True))
     for entry in (
-        gone.filter(fingerprint__in={*found, *waiting}).order_by("fingerprint", "-created_at").distinct("fingerprint")
+        gone.filter(fingerprint__in={*found, *waiting, *sent})
+        .order_by("fingerprint", "-created_at")
+        .distinct("fingerprint")
     ):
         people.append(entry)
         seen.add(entry.fingerprint)
@@ -174,7 +191,7 @@ def view(server: Server) -> dict:
     def person(entry: AccessKey) -> dict:
         row = found.get(entry.fingerprint)
         kind = entry.public_line.split()[0]
-        here = ("on" if row else "off") if known else "unknown"
+        here = "on" if row else "off" if known and entry.fingerprint not in sent else "unknown"
         return {
             "id": str(entry.pk),
             "name": entry.name,
@@ -197,6 +214,7 @@ def view(server: Server) -> dict:
             for row in (kept.found if known else [])
             if row["fingerprint"] not in seen
         ],
+        "other_keys_more": kept.more if known else 0,
         "job": None if job is None else {
             "id": str(job.pk), "action": job.action, "state": job.state, "at": job.created_at,
         },
@@ -229,11 +247,28 @@ def _authorize(actor, request):
     return actor
 
 
+def _retired(server: Server) -> bool:
+    return server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED
+
+
+def _names(server: Server) -> list:
+    """The clients whose name this server may know, the likeliest first. Asking by a wrong one changes nothing."""
+    rows = {"server": server}
+    found = [
+        *ServerLogins.objects.filter(**rows).values_list("client", flat=True),  # guard: unscoped-ok: system read, names
+        server.client_id,
+    ]
+    for model, more in ((ServerPrepare, {}), (Deployment, {}), (ServerLoginJob, {"state": J.DONE})):
+        # guard: unscoped-ok: system read: under which client the panel last worked on this server
+        found += model.objects.filter(**rows, **more).order_by("-created_at").values_list("client", flat=True)[:1]
+    return list(dict.fromkeys(pk for pk in found if pk is not None))
+
+
 def _lock_server(pk) -> Server:
     # guard: unscoped-ok: servers.access.manage (scope all) checked under the account lock
     rows = Server.objects.select_related("client").select_for_update(of=("self",), no_key=True)
     server = rows.filter(pk=pk, archived_at__isnull=True).first()
-    if server is None or server.client is None:
+    if server is None:
         raise CheckRefused("The panel has no way in to this server.", "server_state")
     return server
 
@@ -254,7 +289,7 @@ def queue_show(server: Server, actor=None) -> ServerLoginJob | None:
     try:
         with transaction.atomic():
             row = ServerLoginJob.objects.create(  # guard: unscoped-ok: checked by the caller, or the tick
-                server=server, client=server.client, action=A.SHOW, requested_by=actor,
+                server=server, client_id=next(iter(_names(server)), None), action=A.SHOW, requested_by=actor,
                 deadline=timezone.now() + QUEUE_LIMIT,
             )  # fmt: skip
     except IntegrityError:
@@ -272,8 +307,9 @@ def _queue_change(actor, server: Server, action: str, fingerprint: str, entry: A
         if (old.state, old.action) == (J.QUEUED, action):
             return old
         _end(old, J.FAILED, REPLACED)
+    client = server.client_id if action == A.ADD else next(iter(_names(server)), None)
     row = ServerLoginJob.objects.create(  # guard: unscoped-ok: checked by the caller
-        server=server, client=server.client, action=action, fingerprint=fingerprint, entry=entry,
+        server=server, client_id=client, action=action, fingerprint=fingerprint, entry=entry,
         label=label_of(entry) if action == A.ADD else "",
         asked_by=(_word(actor.name, 40) or "panel") if action == A.ADD else "",
         requested_by=actor, deadline=timezone.now() + QUEUE_LIMIT, approved_by=actor, approved_at=timezone.now(),
@@ -304,15 +340,20 @@ def refresh(actor, server: Server, *, request=None) -> None:
         queue_show(_lock_server(server.pk), actor)
 
 
+def _check_may_get_keys(server: Server) -> None:
+    if server.client is None:
+        raise CheckRefused("This server belongs to no client.", "server_state")
+    if server.client.status == Client.Status.ARCHIVED:
+        raise CheckRefused("This client is archived.", "client_archived")
+    prechecks.check_channel(server.client, server)
+
+
 @audit.refusals("server_access.change_requested", target_type="server", target_arg="server")
 def add(actor, server: Server, *, entry_id=None, name: str = "", public_key: str = "", request=None) -> None:
     """Puts a person's key on the server: one of the list, or a new one, which joins the list too."""
     with transaction.atomic(), audit.batch():
         actor = _authorize(actor, request)
-        server = _lock_server(server.pk)
-        if server.client.status == Client.Status.ARCHIVED:
-            raise CheckRefused("This client is archived.", "client_archived")
-        prechecks.check_channel(server.client, server)
+        _check_may_get_keys(server)  # before the code is asked for; again below, under the lock
         parsed = None
         if entry_id is None:
             parsed = access_keys.check(public_key)
@@ -328,6 +369,8 @@ def add(actor, server: Server, *, entry_id=None, name: str = "", public_key: str
         accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
         if parsed is not None:
             entry = access_keys.put_on_list(actor, name, parsed, request)
+        server = _lock_server(server.pk)  # after the person, as in ``remove_everywhere``
+        _check_may_get_keys(server)
         job = _queue_change(actor, server, A.ADD, entry.fingerprint, entry)
         _asked(actor, [job], A.ADD, entry.fingerprint, request)
         _tell_owners(
@@ -367,7 +410,7 @@ def remove(actor, server: Server, *, fingerprint: str, request=None) -> None:
         server = _lock_server(server.pk)
         if not FINGERPRINT.fullmatch(fingerprint):
             raise Invalid("This is not a fingerprint.", "bad_fingerprint")
-        prechecks.check_channel(server.client, server)
+        prechecks.check_way_in(server)
         accounts.require_step_up(getattr(request, "staff_session", None), PURPOSE)
         entry = _entry(fingerprint)
         job = _queue_change(actor, server, A.REMOVE, fingerprint, entry)
@@ -381,8 +424,28 @@ def _entry(fingerprint: str) -> AccessKey | None:
     return rows.filter(removed_at__isnull=True).first() or rows.order_by("-removed_at").first()
 
 
+def lines_for(server_id, *, sending: bool = False) -> list[tuple[object, str]]:
+    """The listed people's keys that "Prepare server" puts there (``access_keys.listed_lines``), without those that
+    somebody took off this very server: a removal lasts until the key is added there again, or the person is listed
+    anew. Also a removal that failed or has no clear answer.
+
+    ``sending``: written down as standing there in the same transaction, which holds the list: whoever leaves either
+    left before this, or finds this server and gets a removal that runs after it."""
+    # guard: unscoped-ok: a system read for the ssh-worker, and a check before Prepare
+    changes = ServerLoginJob.objects.filter(server=server_id).exclude(action=A.SHOW)
+    newest = changes.order_by("fingerprint", "-created_at").distinct("fingerprint")
+    off = {job.fingerprint: job.created_at for job in newest if job.action == A.REMOVE}
+    if not sending:
+        return access_keys.listed_lines(off)
+    with transaction.atomic():
+        lines = access_keys.listed_lines(off, lock=True)
+        access_keys.record_placements(server_id, [pk for pk, _line in lines])
+    return lines
+
+
 def _standing_on(entry: AccessKey) -> list[Server]:
-    """Every server that has the key or may have it: what a server said last, and where the panel sent it."""
+    """Every server that has the key or may have it: what a server said last, and where the panel sent it. Also one
+    without a client, and an archived one: nobody may hear "on no server" while the key still opens one."""
     # guard: unscoped-ok: servers.access.manage (scope all) checked under the account lock
     sent = set(AccessKeyPlacement.objects.filter(entry__fingerprint=entry.fingerprint).values_list("server", flat=True))
     # guard: unscoped-ok: servers.access.manage (scope all) checked by the caller
@@ -394,7 +457,7 @@ def _standing_on(entry: AccessKey) -> list[Server]:
     found = sent | set(said.values_list("server", flat=True)) | set(going.values_list("server", flat=True))
     # guard: unscoped-ok: servers.access.manage (scope all) checked by the caller
     rows = Server.objects.select_related("client").select_for_update(of=("self",), no_key=True)
-    return list(rows.filter(pk__in=found, archived_at__isnull=True, client__isnull=False).order_by("pk"))
+    return list(rows.filter(pk__in=found).order_by("pk"))
 
 
 @audit.refusals("server_access.removed", target_type="server_access", target_arg="entry_id")
@@ -422,7 +485,10 @@ def remove_everywhere(actor, entry_id, *, request=None) -> AccessKey:
 def still_on(entry: AccessKey) -> list[dict]:
     """Where the key is or may be, for the answer."""
     with transaction.atomic():
-        return [{"id": str(server.pk), "label": server.label} for server in _standing_on(entry)]
+        return [
+            {"id": str(server.pk), "label": server.label, "archived": _retired(server)}
+            for server in _standing_on(entry)
+        ]
 
 
 # --- the ssh-worker's side -------------------------------------------------------------------------------------------
@@ -461,9 +527,15 @@ def claim(job_id) -> Claim | None:
         if row is None or row.state != J.QUEUED:
             return None
         try:
-            prechecks.check_channel(row.client, row.server)
+            if row.action == A.ADD:
+                prechecks.check_channel(row.client, row.server)
+            else:
+                prechecks.check_way_in(row.server)
         except CheckRefused as exc:
             _fail(row, UNREACHABLE if exc.code in _NO_CONNECTION else INTERNAL)
+            return None
+        if row.client is None:  # the panel never worked on this server: it does not know how to ask
+            _fail(row, CONFIG)
             return None
         if row.action == A.ADD:
             if row.approved_at is None:
@@ -477,10 +549,11 @@ def claim(job_id) -> Claim | None:
         return Claim(row.pk, row.server_id, row.action)
 
 
-def _keep(row: ServerLoginJob, found: list[dict]) -> None:
+def _keep(row: ServerLoginJob, found: list[dict], more: int) -> None:
     # guard: unscoped-ok: system write of what the ssh-worker found
     ServerLogins.objects.update_or_create(
-        server_id=row.server_id, defaults={"found": found, "read_at": timezone.now(), "last_read": ""}
+        server_id=row.server_id,
+        defaults={"found": found, "read_at": timezone.now(), "last_read": "", "client": row.client, "more": more},
     )
     prints = {line["fingerprint"] for line in found if line["fingerprint"]}
     _settle(row.server_id, prints)
@@ -500,6 +573,18 @@ def _settle(server_id, prints: set[str]) -> None:
             _end(old, J.DONE)
         elif old.finished_at <= now - SETTLE:
             _end(old, J.FAILED, NOT_APPLIED)
+
+
+def _ask_by_next_name(row: ServerLoginJob) -> bool:
+    """The server knows itself by another name, and did nothing: the same job again, by the next name."""
+    names = _names(row.server)
+    later = names[names.index(row.client_id) + 1 :] if row.client_id in names else []
+    if not later:
+        return False
+    row.client_id, row.state, row.deadline = later[0], J.QUEUED, timezone.now() + QUEUE_LIMIT
+    row.save()
+    transaction.on_commit(lambda: _send(row.pk))
+    return True
 
 
 def record(job_id, outcome, *, refusal: str = "") -> None:
@@ -530,10 +615,12 @@ def record(job_id, outcome, *, refusal: str = "") -> None:
         if answer.exit_code == 0 and answer.status in good:
             _end(row, J.DONE)
         else:
+            if answer.reason == "wrong_client" and row.action != A.ADD and _ask_by_next_name(row):
+                return
             reason = answer.reason if answer.reason in _FROM_SERVER else CONFIG if answer.reason in _TO_CONFIG else ""
             _fail(row, reason or INTERNAL)
         if answer.found is not None:
-            _keep(row, answer.found)
+            _keep(row, answer.found, answer.more)
 
 
 # --- the default worker's side ---------------------------------------------------------------------------------------
@@ -542,19 +629,27 @@ def record(job_id, outcome, *, refusal: str = "") -> None:
 def _alert(row: ServerLoginJob) -> None:
     """A removal that is not known to be done. Closed by the next good removal of the same key there."""
     dedupe = f"{ALERT}:{row.server_id}:{row.fingerprint}"
-    if row.state == J.DONE or (row.state == J.FAILED and row.reason in (REPLACED,)):
-        alerts.resolve_alert(dedupe)
+    if row.state == J.DONE:
+        # guard: unscoped-ok: system read: a change that was asked for later says more than this one
+        later = ServerLoginJob.objects.filter(server=row.server_id, fingerprint=row.fingerprint)
+        if not later.filter(created_at__gt=row.created_at).exclude(pk=row.pk).exists():
+            alerts.resolve_alert(dedupe)
         return
-    if row.action != A.REMOVE:
+    if row.action != A.REMOVE or row.reason in (REPLACED,):  # replaced: the newer change decides; an open alert stays
         return
     who = row.entry.name if row.entry else "somebody who is not on the list"
+    what = "Open the server's page, read its keys again and remove the key once more."
+    if _retired(row.server):
+        what = (
+            "The panel does not connect to an archived server. If the machine still runs, restore the server in the "
+            "panel and remove the key again, or delete its line on the machine. If it is gone, mark this as seen."
+        )
     alerts.open_alert(  # the same text until it is closed: the tick may say it again
         ALERT,
         Severity.CRITICAL,
         dedupe=dedupe,
         text=f"The SSH key of {who} ({row.fingerprint}) was to come off the server {row.server.label}, and that is not "
-        "done: this person may still be able to log in there. Open the server's page, read its keys again and remove "
-        "the key once more.",
+        f"done: this person may still be able to log in there. {what}",
         subject_type=Subject.SERVER,
         subject_id=row.server_id,
         audience=OWNERS,  # it names a person
@@ -589,6 +684,13 @@ def _expire(pk, now) -> None:
             _fail(row, NO_ANSWER if row.action == A.SHOW else INTERNAL)
 
 
+def _give_up(pk) -> None:
+    with transaction.atomic():
+        row = _lock(pk)
+        if row is not None and row.state == J.UNCLEAR:
+            _end(row, J.FAILED, NO_ANSWER)
+
+
 def _read_again(row: ServerLoginJob, now) -> None:
     """More and more slowly, so that a server that is gone for good is not asked all day."""
     wait = max(REREAD, (now - row.finished_at) / 4)
@@ -605,10 +707,16 @@ def tick(now=None) -> None:
     for pk in list(jobs.filter(state__in=ServerLoginJob.ACTIVE, deadline__lte=now).values_list("pk", flat=True)):
         _expire(pk, now)
     for row in jobs.filter(state=J.UNCLEAR).select_related("server__client", "entry"):
+        if _retired(row.server):  # nobody can read it any more: it ends, and is told once
+            _give_up(row.pk)
+            continue
         _read_again(row, now)
         if row.finished_at <= now - UNCLEAR_LIMIT:
             _alert(row)
     alerts.resolve_seen(ADDED)  # an Owner has marked it seen: there is nothing else to wait for
+    # guard: unscoped-ok: system sweep: on a server out of reach no removal can ever close the alert
+    retired = Server.objects.filter(Q(archived_at__isnull=False) | Q(status=Server.Status.DECOMMISSIONED))
+    alerts.resolve_seen(ALERT, subject_ids=set(retired.values_list("pk", flat=True)))
     ended = jobs.filter(state__in=(J.DONE, J.FAILED), told_at__isnull=True).exclude(action=A.SHOW)
     for pk in list(ended.order_by("finished_at").values_list("pk", flat=True)):
         _tell(pk)

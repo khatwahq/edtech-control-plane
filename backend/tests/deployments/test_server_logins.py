@@ -18,6 +18,7 @@ from fleet.models import AccessKey, AccessKeyPlacement, Client, Server
 from notifications.models import Alert
 from remote import server_login_jobs, transport
 from tests.accounts.conftest import make_user
+from tests.fleet.conftest import make_client
 from tests.fleet.test_access_keys import ed, rsa
 from tests.rbac.conftest import sign_in
 from tests.remote.conftest import add_key, make_server, ready_server
@@ -47,12 +48,17 @@ class Shell:
 
     def __init__(self, *rows):
         self.rows, self.says, self.calls = list(rows), None, []
+        self.client = ""  # the slug in the server's own config
 
     def run(self, **kwargs):
         action, sent = kwargs["command"].split()[1], json.loads(kwargs["stdin"])
         assert kwargs["command"] in ("access show", "access add", "access remove")
         assert kwargs["username"] == "edtech-ops" and sent["schema"] == "edtech-access/1"
         self.calls.append((action, sent))
+        if self.client and sent["client"] != self.client:
+            line = {"step": "access", "action": action, "request_id": sent["request_id"], "status": "refused",
+                    "keys": None, "reason": "wrong_client", "exit_code": 2}  # fmt: skip
+            return transport.Outcome(2, [json.dumps(line)], False, 5)
         says, self.says = self.says, None
         if isinstance(says, BaseException):
             raise says
@@ -489,3 +495,180 @@ def test_a_removal_is_taken_while_the_key_is_unclear_or_the_server_was_silent(bo
     assert page(boss, box.server)["state"] == "unreachable"
     go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
     assert print_of(SARA) not in box.prints() and last(page(boss, box.server)) == ("remove", "done", None)
+
+
+def leaves(go, entry) -> list[dict]:
+    answer = go(f"/api/server-access/{entry.pk}/remove-everywhere/")
+    server_logins.tick()
+    return answer["servers"]
+
+
+@pytest.mark.parametrize("moved", ["to nobody", "to another client"])
+@pytest.mark.parametrize("read_before", [True, False])
+def test_a_key_comes_off_a_server_that_left_its_client(boss, box, go, moved, read_before):
+    sara = listed("sara", SARA)
+    client, box.client = box.server.client, box.server.client.slug
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    if not read_before:
+        ServerLogins.objects.update(client=None)
+    other = make_client() if moved == "to another client" else None
+    Server.objects.filter(pk=box.server.pk).update(client=other)
+    assert servers_of(boss, "sara") == ["box-one"]
+    assert page(boss, box.server)["people"][0]["state"] == "on"
+    assert leaves(go, sara)[0]["archived"] is False
+    assert print_of(SARA) not in box.prints() and box.calls[-1][1]["client"] == client.slug
+    assert ServerLoginJob.objects.get(action="remove").state == J.DONE
+    assert not Alert.objects.filter(kind="server.access_not_removed").exists()
+    assert boss.get("/api/server-access/").json() == {"keys": [], "removed": []}
+
+
+def test_a_server_prepared_for_its_new_client_is_asked_by_the_new_name(boss, box, go):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    other = make_client()
+    Server.objects.filter(pk=box.server.pk).update(client=other)
+    box.client = other.slug  # the old name is refused, then the new one is asked
+    leaves(go, sara)
+    assert print_of(SARA) not in box.prints() and ServerLogins.objects.get(server=box.server).client == other
+
+
+def test_nobody_is_added_to_a_server_without_a_client(boss, box, go):
+    sara = listed("sara", SARA)
+    Server.objects.filter(pk=box.server.pk).update(client=None)
+    assert go(url(box.server, "add"), {"key_id": str(sara.pk)}, status=409)["code"] == "server_state"
+    go(url(box.server, "refresh"), step_up=False)  # no name is known: it ends, and says so
+    assert page(boss, box.server)["state"] == "unreachable" and not box.calls
+
+
+@pytest.mark.parametrize("gone", [{"archived_at": timezone.now()}, {"status": "decommissioned"}])
+def test_an_archived_server_that_keeps_the_key_is_an_alert_and_never_no_server(boss, box, go, gone):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    Server.objects.filter(pk=box.server.pk).update(**gone)
+    assert servers_of(boss, "sara") == ["box-one"]
+    assert [one["archived"] for one in leaves(go, sara)] == [True]
+    assert servers_of(boss, "sara") == ["box-one"] and print_of(SARA) in box.prints()
+    alert = Alert.objects.get(kind="server.access_not_removed")
+    assert alert.resolved_at is None and "archived server" in alert.text and len(box.calls) == 1
+    user, _ = make_user("seen@example.test")
+    Alert.objects.filter(pk=alert.pk).update(acknowledged_by=user, acknowledged_at=timezone.now())
+    server_logins.tick(), server_logins.tick()
+    alert.refresh_from_db()
+    assert alert.resolved_at and Alert.objects.filter(kind=alert.kind).count() == 1
+    Server.objects.filter(pk=box.server.pk).update(archived_at=None, status="ready")
+    leaves(go, sara)  # restored: now it works
+    assert print_of(SARA) not in box.prints()
+
+
+def test_an_unclear_removal_on_a_server_archived_meanwhile_ends_as_one_alert(boss, box, go, queue):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    box.says = "lost after"
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint}, work=False)
+    server_login_jobs.run(queue.waiting.pop(0))
+    Server.objects.filter(pk=box.server.pk).update(archived_at=timezone.now())
+    server_logins.tick(), server_logins.tick()
+    assert ServerLoginJob.objects.get(action="remove").state == J.FAILED
+    assert Alert.objects.filter(kind="server.access_not_removed").count() == 1
+
+
+def test_an_alert_on_a_server_in_service_stays_when_seen(boss, box, go):
+    sara = listed("sara", SARA)
+    box.rows.append(row(SARA))
+    box.says = ("refused", "last_key", 6)
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
+    server_logins.tick()
+    user, _ = make_user("seen@example.test")
+    Alert.objects.filter(kind="server.access_not_removed").update(acknowledged_by=user, acknowledged_at=timezone.now())
+    server_logins.tick()
+    assert Alert.objects.get(kind="server.access_not_removed").resolved_at is None
+
+
+def test_a_key_taken_off_one_server_does_not_come_back_when_it_is_prepared_again(boss, box, go):
+    sara, omar = listed("sara", SARA), listed("omar", OMAR)
+    other = make_server(label="box-two")
+
+    def gets(server) -> set:
+        return {pk for pk, _line in server_logins.lines_for(server.pk)}
+
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    assert gets(box.server) == {sara.pk, omar.pk}
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint}, work=False)
+    assert gets(box.server) == {omar.pk} and gets(other) == {sara.pk, omar.pk}  # from the moment it is asked for
+    box.says = transport.ConnectFailed("timeout")
+    go(url(box.server, "refresh"), step_up=False)
+    assert ServerLoginJob.objects.get(action="remove").state == J.FAILED and gets(box.server) == {omar.pk}
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    assert gets(box.server) == {sara.pk, omar.pk}
+    leaves(go, sara)
+    assert gets(box.server) == {omar.pk}
+    again = listed("sara", SARA)  # listed anew: she is meant to be there
+    assert gets(box.server) == {omar.pk, again.pk}
+
+
+def test_somebody_who_left_stays_on_the_page_while_the_key_may_be_there(boss, box, go, queue):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)}, work=False)
+    assert server_logins.claim(queue.waiting.pop(0))  # the add runs, and the answer is lost for good
+    leaves_now = f"/api/server-access/{sara.pk}/remove-everywhere/"
+    box.says = transport.ConnectFailed("timeout")
+    go(leaves_now)
+    assert ServerLoginJob.objects.get(action="remove").state == J.FAILED
+    (person,) = page(boss, box.server)["people"]  # never read, and off the list
+    assert (person["name"], person["on_list"], person["state"]) == ("sara", False, "unknown") and person["can_remove"]
+    box.rows.append(row(SARA))
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint})
+    assert page(boss, box.server)["people"] == [] and servers_of_all(boss) == []
+
+
+def servers_of_all(boss) -> list:
+    data = boss.get("/api/server-access/").json()
+    return [server for person in [*data["keys"], *data["removed"]] for server in person["servers"]]
+
+
+def test_trying_an_unclear_removal_again_never_closes_its_alert(boss, box, go, queue):
+    sara = listed("sara", SARA)
+    go(url(box.server, "add"), {"key_id": str(sara.pk)})
+    box.says = "lost after"
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint}, work=False)
+    server_login_jobs.run(queue.waiting.pop(0))
+    queue.waiting.clear()
+    ServerLoginJob.objects.filter(action="remove").update(finished_at=timezone.now() - timedelta(hours=2))
+    server_logins.tick()
+    alert = Alert.objects.get(kind="server.access_not_removed")
+    queue.waiting.clear()
+    go(url(box.server, "remove"), {"fingerprint": sara.fingerprint}, work=False)
+    server_logins.tick()
+    alert.refresh_from_db()
+    assert alert.resolved_at is None  # the first one is replaced; the key may still be there
+    queue.work()
+    server_logins.tick()
+    alert.refresh_from_db()
+    assert alert.resolved_at is not None
+
+
+def test_lines_written_by_hand_hide_nobody(boss, box, go):
+    listed("sara", SARA)
+    junk = {**row(HAND, managed=False), "type": "ssh-Ed25519", "label": "a b"}
+    box.rows = [junk, *({**junk, "fingerprint": None, "type": None} for _ in range(600)), row(SARA)]
+    go(url(box.server, "refresh"), step_up=False)
+    data = page(boss, box.server)
+    assert data["state"] == "known" and states(data) == {"sara": "on"}
+    assert (len(data["other_keys"]), data["other_keys_more"], data["other_keys"][0]["type"]) == (500, 101, None)
+
+
+def test_add_and_leave_take_their_locks_in_one_order(box, go):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def locks(call) -> list[str]:
+        with CaptureQueriesContext(connection) as seen:
+            call()
+        held = [one["sql"] for one in seen if "FOR " in one["sql"] and "UPDATE" in one["sql"]]
+        names = [name for sql in held for name in ("fleet_accesskey", "fleet_server") if f'FROM "{name}"' in sql]
+        return list(dict.fromkeys(names))
+
+    sara = listed("sara", SARA)
+    order = ["fleet_accesskey", "fleet_server"]
+    assert locks(lambda: go(url(box.server, "add"), {"key_id": str(sara.pk)}, work=False)) == order
+    assert locks(lambda: go(f"/api/server-access/{sara.pk}/remove-everywhere/", work=False)) == order

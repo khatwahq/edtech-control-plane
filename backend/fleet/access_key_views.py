@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import access_keys
-from .models import AccessKey, AccessKeyPlacement
+from .models import AccessKey, AccessKeyPlacement, Server
 from .views import HoldsAny
 
 
@@ -33,11 +33,11 @@ def _rows(user, keys) -> list[dict]:
         entry__fingerprint__in=[key.fingerprint for key in keys]  # by the key: somebody listed again has it still
     )
     for placement in placements.select_related("server", "entry").order_by("server__label", "server_id"):
-        if placement.server.archived_at is None:
-            found = servers[placement.entry.fingerprint]
-            one = {"id": str(placement.server_id), "label": placement.server.label}
-            if one not in found:
-                found.append(one)
+        server, found = placement.server, servers[placement.entry.fingerprint]
+        gone = server.archived_at is not None or server.status == Server.Status.DECOMMISSIONED
+        one = {"id": str(server.pk), "label": server.label, "archived": gone}  # the key may open it all the same
+        if one not in found:
+            found.append(one)
     return [
         {
             "id": str(key.pk),

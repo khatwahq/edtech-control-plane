@@ -55,6 +55,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit import services as audit
+from deployments import services as deployments
 from deployments.models import (
     DemoPurgeServer,
     EndpointsJob,
@@ -718,12 +719,11 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             raise RemoteRefused("no_key")
         try:
             extra: dict[str, bytes] = {}
-            people: list = []
             if step == RemoteAction.PREPARE_BASELINE:  # the release lists server-baseline.sh: _prepare_files checked it
                 command = actions.prepare_baseline_command()
             elif step == RemoteAction.PREPARE_APP:
                 command = actions.prepare_app_command(target.slug)
-                people = fleet.access_keys.listed_lines()
+                people = deployments.server_logins.lines_for(server_id, sending=True)
                 extra = {actions.PREPARE_OWNER_KEYS: actions.owner_key_lines([line for _pk, line in people])}
             elif step == RemoteAction.PREPARE_ENV:
                 command, extra = _env_command(target)
@@ -742,8 +742,6 @@ def _prepare_session(step: str, server_id, prepare_id, release_id) -> transport.
             stdin = actions.check_prepare_stdin(_tar(scripts, ops_key.public_key, files, extra))
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
-        if people:
-            fleet.access_keys.record_placements(server_id, [pk for pk, _line in people])
         result = _connect_and_run(target, action=step, username=actions.BOOTSTRAP_USER, command=command, stdin=stdin)
     except RemoteRefused as exc:
         _prepare_event(server_id, prepare_id, step, refusal=exc.code, root=True)
@@ -1037,25 +1035,24 @@ def _access(server_id, job_id, action: str, remote_action: str) -> transport.Out
     try:
         _require_ssh_worker()
         # guard: unscoped-ok: the ssh-worker re-reads the job it was asked to run (a system action)
-        rows = ServerLoginJob.objects.select_related("entry")
+        rows = ServerLoginJob.objects.select_related("entry", "client")
         row = rows.filter(pk=job_id, server_id=server_id, action=action).first()
-        if row is None or row.state != ServerLoginJob.State.RUNNING:
+        if row is None or row.state != ServerLoginJob.State.RUNNING or row.client is None:
             raise RemoteRefused("job_not_found")
         target = _target(server_id, remote_action, ServerCredential.Kind.SSH_EDTECH_OPS, states=DEPLOY_STATES)
+        slug = row.client.slug  # for a read or a removal it may be a former client (``server_logins._names``)
         try:
             if action == "add":
-                stdin = actions.access_add_stdin(
-                    str(row.pk), target.slug, row.entry.public_line, row.label, row.asked_by
-                )
+                stdin = actions.access_add_stdin(str(row.pk), slug, row.entry.public_line, row.label, row.asked_by)
             elif action == "remove":
-                stdin = actions.access_remove_stdin(str(row.pk), target.slug, row.fingerprint)
+                stdin = actions.access_remove_stdin(str(row.pk), slug, row.fingerprint)
             else:
-                stdin = actions.access_show_stdin(str(row.pk), target.slug)
+                stdin = actions.access_show_stdin(str(row.pk), slug)
         except actions.InvalidArgument as exc:
             raise RemoteRefused(f"invalid_{exc.what.replace(' ', '_')}") from None
         result = _connect_and_run(
             target, action=remote_action, username=actions.EDTECH_OPS_USER, command=actions.access_command(action),
-            stdin=stdin, max_line=actions.CLIENT_CONFIG_LINE_MAX,
+            stdin=stdin, max_line=actions.ACCESS_LINE_MAX,
         )  # fmt: skip
     except RemoteRefused as exc:
         _record_command(server_id, remote_action, "", outcome=audit.REFUSED, refusal=exc.code)
