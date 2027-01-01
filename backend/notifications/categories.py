@@ -32,6 +32,8 @@ KINDS: dict[str, str] = {
     "server.prepare_failed": NEEDS_ACTION,
     "server.prepare_root_key_left": NEEDS_ACTION,
     "server.endpoints_failed": NEEDS_ACTION,
+    "server.access_added": NEEDS_ACTION,  # until an Owner marks it seen
+    "server.access_not_removed": NEEDS_ACTION,  # somebody who left may still log in
     "server.site_settings_unsure": NEEDS_ACTION,  # students may see a payment number nobody is sure of
     "maintenance.excess": NEEDS_ACTION,
     "video.library_unsure": NEEDS_ACTION,  # a library may be at the video service and with no client

@@ -93,6 +93,15 @@ CLIENT_CONFIG_LINE_MAX = 64 * 1024
 SERVER_ENV_SEAL = "server-env seal"  # one literal, nothing after it
 SERVER_ENV_SEAL_MAX = 512  # bytes: the platform's limit for its request line
 
+ACCESS_SHOW = "access show"
+ACCESS_ADD = "access add"
+ACCESS_REMOVE = "access remove"
+ACCESS_FORM = re.compile(r"access (show|add|remove)")  # the second check: exactly a literal, nothing after it
+ACCESS_MAX = 1024  # bytes: the platform's limit for the request line
+ACCESS_KEY = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]{40,400}={0,2}")
+ACCESS_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,39}")
+ACCESS_FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
+
 EDTECH_OPS_USER = "edtech-ops"  # the login the dispatcher runs as (decision 25)
 BOOTSTRAP_USER = "root"  # only with the one-time bootstrap key, only for BOOTSTRAP_FORM
 
@@ -122,6 +131,9 @@ class RemoteAction(models.TextChoices):
     SET_STAGE_CHECK = "set_stage_check"  # before any purge: can this server be marked Live; changes nothing
     CLIENT_CONFIG_SHOW = "client_config_show"  # the site's contact and payment values, read only
     CLIENT_CONFIG_CHANGE = "client_config_change"  # the same values changed; the site's backend restarts
+    ACCESS_SHOW = "access_show"  # whose SSH key may log in as ``deploy``, read only
+    ACCESS_ADD = "access_add"  # one person's public key put there
+    ACCESS_REMOVE = "access_remove"  # one taken off, by its fingerprint
     SERVER_ENV_SEAL = "server_env_seal"  # the server's env files, sealed to the recovery key: ciphertext comes back
 
 
@@ -675,6 +687,41 @@ def client_config_change_stdin(request_id: str, client_slug: str, expect_sha256:
     if len(line) > CLIENT_CONFIG_SET_MAX:
         raise InvalidArgument("client config values")
     return line
+
+
+def access_command(action: str) -> str:
+    command = {"show": ACCESS_SHOW, "add": ACCESS_ADD, "remove": ACCESS_REMOVE}.get(action, "")
+    if not ACCESS_FORM.fullmatch(command):
+        raise InvalidArgument("command")
+    return command
+
+
+def _access_line(action: str, request_id: str, client_slug: str, more: dict) -> bytes:
+    data = {"schema": "edtech-access/1", "request_id": request_id, "client": check_slug(client_slug), **more}
+    line = (json.dumps(data, separators=(",", ":")) + "\n").encode("ascii")
+    if len(line) > ACCESS_MAX:
+        raise InvalidArgument(f"access {action}")
+    return line
+
+
+def access_show_stdin(request_id: str, client_slug: str) -> bytes:
+    return _access_line("show", request_id, client_slug, {})
+
+
+def access_add_stdin(request_id: str, client_slug: str, public_line: str, label: str, asked_by: str) -> bytes:
+    """One public key without options or comment; whose it is and who asked, as two short words."""
+    if not (isinstance(public_line, str) and ACCESS_KEY.fullmatch(public_line)):
+        raise InvalidArgument("public key")
+    for word in (label, asked_by):
+        if not (isinstance(word, str) and ACCESS_LABEL.fullmatch(word)):
+            raise InvalidArgument("label")
+    return _access_line("add", request_id, client_slug, {"key": public_line, "label": label, "added_by": asked_by})
+
+
+def access_remove_stdin(request_id: str, client_slug: str, fingerprint: str) -> bytes:
+    if not (isinstance(fingerprint, str) and ACCESS_FINGERPRINT.fullmatch(fingerprint)):
+        raise InvalidArgument("fingerprint")
+    return _access_line("remove", request_id, client_slug, {"fingerprint": fingerprint})
 
 
 def server_env_seal_stdin(request_id: str, client_slug: str, recipient_public_key: str) -> bytes:

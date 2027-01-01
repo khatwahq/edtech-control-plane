@@ -92,6 +92,7 @@ SURFACE = {
     "prepare", "prepare_app", "prepare_env", "prepare_sites", "prepare_harden", "prepare_close", "endpoints_show",
     "endpoints_update", "purge_demo_dry_run", "purge_demo_apply", "set_stage_live",
     "set_stage_check", "client_config_show", "client_config_change", "server_env_seal",
+    "access_show", "access_add", "access_remove",
 }  # fmt: skip
 
 
@@ -137,6 +138,9 @@ def test_the_surface_is_exactly_deploy_dry_run_bootstrap_install_features_rotate
         (remote.client_config_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.client_config_change, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
         (remote.server_env_seal, {"server_id": uuid.UUID, "row_id": uuid.UUID}),
+        (remote.access_show, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (remote.access_add, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
+        (remote.access_remove, {"server_id": uuid.UUID, "job_id": uuid.UUID}),
     ],
 )
 def test_parameters_are_model_ids_and_enums_never_a_free_string(function, expected):
@@ -701,6 +705,36 @@ def test_the_prepare_command_carries_only_a_known_stage(stage):
     for bad in ("LIVE", "uat ", "live; id", None):
         with pytest.raises(actions.InvalidArgument):
             actions.prepare_command("client-a", "203.0.113.5", bad)
+
+
+def test_access_is_three_literals_and_one_line_of_stdin():
+    request, print_ = str(uuid.UUID(int=7)), "SHA256:" + "a" * 43
+    assert [actions.access_command(word) for word in ("show", "add", "remove")] == [
+        "access show", "access add", "access remove",
+    ]  # fmt: skip
+    for word in ("", "set", "show ", "add;id"):
+        with pytest.raises(actions.InvalidArgument):
+            actions.access_command(word)
+    head = f'{{"schema":"edtech-access/1","request_id":"{request}","client":"client-a"'
+    assert actions.access_show_stdin(request, "client-a").decode() == head + "}\n"
+    line = "ssh-ed25519 " + "A" * 68
+    assert actions.access_add_stdin(request, "client-a", line, "sara-1", "boss").decode() == (
+        f'{head},"key":"{line}","label":"sara-1","added_by":"boss"}}\n'
+    )
+    assert actions.access_remove_stdin(request, "client-a", print_).decode() == (f'{head},"fingerprint":"{print_}"}}\n')
+    longest = actions.access_add_stdin(request, "a" * 63, "ecdsa-sha2-nistp521 " + "A" * 232, "l" * 40, "b" * 40)
+    assert len(longest) <= actions.ACCESS_MAX
+    for bad in (line + " comment", 'command="id" ' + line, line + "\n" + line, "ssh-rsa " + "A" * 400, "", None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.access_add_stdin(request, "client-a", bad, "sara-1", "boss")
+    for bad in ("", "a b", "-a", "a:b", "a" * 41, "سارة", None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.access_add_stdin(request, "client-a", line, bad, "boss")
+        with pytest.raises(actions.InvalidArgument):
+            actions.access_add_stdin(request, "client-a", line, "sara-1", bad)
+    for bad in ("", "SHA256:x", print_ + "\n", print_ + "a", None):
+        with pytest.raises(actions.InvalidArgument):
+            actions.access_remove_stdin(request, "client-a", bad)
 
 
 def test_client_config_is_two_literals_and_one_line_of_stdin():

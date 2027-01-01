@@ -6,6 +6,7 @@ from . import (
     golive_views,
     panel_checks_views,
     prepare_views,
+    server_login_views,
     server_page,
     site_settings_views,
     views,
@@ -43,6 +44,23 @@ urlpatterns = [
     # the suspension's state (PR 3i): the actions are features' clients/<id>/suspend/ and unsuspend/
     path("clients/<uuid:pk>/suspension/", views.ClientSuspensionView.as_view(), name="client-suspension"),
     # GAP 4, prepare a new server (Owners only): no route returns a private key, stdin or an unscrubbed line
+    path("servers/<uuid:pk>/access/", server_login_views.ServerLoginsView.as_view(), name="server-logins"),
+    path(
+        "servers/<uuid:pk>/access/refresh/",
+        server_login_views.ServerLoginsRefreshView.as_view(),
+        name="server-logins-refresh",
+    ),
+    path("servers/<uuid:pk>/access/add/", server_login_views.ServerLoginsAddView.as_view(), name="server-logins-add"),
+    path(
+        "servers/<uuid:pk>/access/remove/",
+        server_login_views.ServerLoginsRemoveView.as_view(),
+        name="server-logins-remove",
+    ),
+    path(
+        "server-access/<uuid:pk>/remove-everywhere/",
+        server_login_views.RemoveEverywhereView.as_view(),
+        name="server-access-remove-everywhere",
+    ),
     path("servers/<uuid:pk>/prepare/", prepare_views.PrepareView.as_view(), name="server-prepare"),
     path("servers/<uuid:pk>/prepare/keys/", prepare_views.KeysView.as_view(), name="server-prepare-keys"),
     path(
