@@ -119,6 +119,12 @@ describe("Contracts", () => {
     expect(requestsOf(fetch).filter((line) => line.includes("/business"))).toEqual([]);
   });
 
+  it("a contract whose end is still ahead says it ends then, not that it ended", async () => {
+    const ended = serve().state.contracts[1]!;
+    renderApp("/finance/contracts/c2", meWith("finance.manage"), serve({ contracts: [{ ...ended, ends_on: "2999-12-31" }] }).handler);
+    expect(await screen.findByRole("note")).toHaveTextContent("Ends on 31 Dec 2999: Moved to another plan");
+  });
+
   it("an ended contract shows its end and reason, and takes no new version", async () => {
     renderApp("/finance/contracts/c2", meWith("finance.manage"), serve().handler);
     expect(await screen.findByRole("note")).toHaveTextContent("Ended on 31 Dec 2021: Moved to another plan");

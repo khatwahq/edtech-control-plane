@@ -9,7 +9,7 @@ import { ViewButton } from "@/components/crm/ViewButton";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Day } from "@/components/ui/day";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FormError } from "@/components/ui/field";
 import { SegmentField, SheetBody, SheetFooter, SheetForm, SheetFrame } from "@/components/ui/form-sheet";
@@ -21,7 +21,6 @@ import { PHONE_CELL, PHONE_LABEL } from "@/components/crm/stickyColumn";
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { fieldErrors } from "@/lib/api/errorMessages";
 import { useT } from "@/i18n";
 import { formatExactIn } from "@/lib/datetime";
 import type { ApiError } from "@/lib/api/errors";
@@ -29,7 +28,7 @@ import { FINANCE_SETTINGS_PATH } from "@/components/layout/navigation";
 import { useNarrow } from "@/lib/useNarrow";
 
 import {
-  INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, errorCode, invoiceErrorText, labelOf, sendErrorText,
+  INVOICE_STATUS_TEXT, LINE_KIND_TEXT, VOID_REASON_TEXT, invoiceErrorText, labelOf, sendErrorText,
 } from "./codes";
 import {
   type Invoice, type InvoiceSend, type InvoiceStatus, type Recipient, type VoidReason, useAdjustInvoiceMutation, useCreditInvoiceMutation,
@@ -37,6 +36,9 @@ import {
   useRebuildInvoiceMutation, useVoidInvoiceMutation,
 } from "./financeApi";
 import { parseAmount, short } from "./format";
+import { ActionDialog, ASKS_CODE } from "./InvoiceAction";
+import { CorrectionSection } from "./InvoiceCorrection";
+import { PHONE_TABLE } from "./invoiceTable";
 import { type FinanceText, useFinanceText } from "./text";
 
 const STATUS_BADGE: Record<InvoiceStatus, BadgeTone> = {
@@ -59,9 +61,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const HIDDEN = "Hidden: commission";
-
-/** An invoice's small tables on a phone: less padding and words that wrap, so the Amount shows without a sideways scroll. */
-const PHONE_TABLE = "[&_th]:h-8 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-[12px] [&_th]:text-t3 [&_td]:px-2.5 [&_td]:py-2.5 [&_td]:text-[13px] max-[480px]:[&_td]:px-1.5 max-[480px]:[&_th]:px-1.5 w-full! max-[480px]:[&_td:not(.tabular-nums)]:whitespace-normal [&_td]:whitespace-normal [&_td]:px-2 [&_td:last-child]:whitespace-nowrap [&_th]:px-2";
 
 /** An amount as the API gave it: null is a value the reader may not see (the commission's), never computed here. */
 function useAmount() {
@@ -305,6 +304,7 @@ export function InvoiceDetail({ id, canManage, close }: { id: string; canManage:
                 {invoice.commission_notes.map((note) => <li key={note.code}>{Object.hasOwn(MISSING, note.code) && tx(MISSING[note.code]!.why) !== MISSING[note.code]!.why ? tx(MISSING[note.code]!.why) : note.text}</li>)}
               </ul>
             )}
+            {invoice.correction && <CorrectionSection invoice={invoice} correction={invoice.correction} canManage={canManage} />}
             {invoice.snapshot ? <IssuedDocument content={invoice.snapshot} sha={invoice.snapshot_sha256} /> : <Lines invoice={invoice} />}
             {invoice.status !== "draft" && !invoice.snapshot && !hidden && (
               <p className="text-[12.5px] leading-[1.65] text-t3">{tx("The issued document itself shows with clients.business_metrics.")}</p>
@@ -384,84 +384,6 @@ function CreditNotes({ invoice }: { invoice: Invoice }) {
 }
 
 // --- the actions (finance.manage; each a fresh code from the authenticator, step-up finance.invoice) ---------------
-
-/**
- * One action: a side sheet (what will happen, the form, the action button), or a confirmation when it cannot be undone. The write names the
- * invoice's version (409 stale_version reloads it: the next try names the new one); the button is off while it runs,
- * so a double click sends one request, and the server's single-use code refuses a second anyway.
- */
-function ActionDialog({ trigger, icon, title, description, label, danger, children, submit }: {
-  trigger: string;
-  icon: ReactNode;
-  title: string;
-  description: ReactNode;
-  label: string;
-  danger?: boolean;
-  children?: (shown: Record<string, string>, fields: Record<string, string[]>) => ReactNode;
-  /** Reads the form: a field's message stops it there; otherwise the request's result. */
-  submit: () => { errors: Record<string, string> } | Promise<{ error?: unknown }>;
-}) {
-  const { tx } = useFinanceText();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState<Record<string, string>>({});
-  const [error, setError] = useState<unknown>(null);
-  const fields = fieldErrors(error);
-
-  async function run(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setError(null);
-    const outcome = submit();
-    if ("errors" in outcome) {
-      setShown(outcome.errors);
-      return;
-    }
-    setShown({});
-    setBusy(true);
-    const result = await outcome;
-    setBusy(false);
-    if (result.error) {
-      setError(result.error);
-      return;
-    }
-    setOpen(false);
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { setError(null); setShown({}); setOpen(next); }}>
-      <DialogTrigger asChild>
-        <Button type="button" size="sm" variant={danger ? "danger" : "secondary"} className="gap-2">{icon}{trigger}</Button>
-      </DialogTrigger>
-      {open && !danger && (
-        <SheetFrame title={title} description={label}>
-          <SheetForm onSubmit={run} busy={busy} submit={label} note={tx(ASKS_CODE)} error={error && !Object.keys(fields).length ? tx(invoiceErrorText(error)) : null}>
-            <div className="space-y-2 text-[13px] leading-[1.65] text-t2 ar:text-[13.5px] [&_p]:m-0">{description}</div>
-            {children?.(shown, fields)}
-            {errorCode(error) === "stale_version" && <p className="m-0 text-[12.5px] leading-[1.65] text-t3">{tx("The invoice behind this dialog shows it as it is now.")}</p>}
-          </SheetForm>
-        </SheetFrame>
-      )}
-      {open && danger && (
-        <DialogContent>
-          <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
-          <DialogDescription asChild><div className="space-y-2">{description}<p>{tx(ASKS_CODE)}</p></div></DialogDescription>
-          <form onSubmit={run} className="grid gap-4">
-            {children?.(shown, fields)}
-            <FormError message={error && !Object.keys(fields).length ? tx(invoiceErrorText(error)) : null} />
-            {errorCode(error) === "stale_version" && <p className="text-[12.5px] leading-[1.65] text-t3">{tx("The invoice behind this dialog shows it as it is now.")}</p>}
-            <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="secondary">{tx("Cancel")}</Button></DialogClose>
-              <Button type="submit" disabled={busy} variant="dangerConfirm">{label}</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      )}
-    </Dialog>
-  );
-}
-
-const ASKS_CODE = "It asks for a code from your authenticator.";
 
 type Fix = "contract" | "settings";
 /** Why revenue share is not on a draft, as "...because" endings, and where it can be put right (none: nothing to type here). */
