@@ -7,6 +7,7 @@ import { renderApp } from "@/test/renderApp";
 
 import { FAILED, KEY_ERRORS, OTHER_ERRORS, pastedProblem } from "./keyText";
 import type { AccessKey, ServerAccess } from "./serverAccessApi";
+import { LOST, REFUSED_UNKNOWN, SESSION_STAYS } from "./serverKeysText";
 
 const PUB = `ssh-ed25519 ${"AAAAexample".repeat(6)} someone@laptop`;
 const KEEPER = meWith("servers.access.manage");
@@ -16,11 +17,12 @@ const row = (over: Partial<AccessKey>): AccessKey => ({
 const ON = [{ id: "s1", label: "sample-prod-1" }, { id: "s2", label: "sample-prod-2" }];
 
 function open(first: ServerAccess, me = KEEPER, refuse?: Response) {
-  const state = { list: first, sent: [] as [string, unknown][] };
+  const state = { list: first, sent: [] as [string, unknown][], /** The reads fail. */ down: false, /** How the list stands after the next request. */ after: null as ServerAccess | null };
   renderApp("/server-access", me, async (request, url) => {
     if (!url.pathname.startsWith("/api/server-access/")) return undefined;
-    if (request.method === "GET") return Response.json(state.list);
+    if (request.method === "GET") return state.down ? new Response("", { status: 502 }) : Response.json(state.list);
     state.sent.push([url.pathname, await request.json()]);
+    if (state.after) state.list = state.after;
     return refuse?.clone() ?? Response.json(row({}), { status: 201 });
   });
   return state;
@@ -53,6 +55,7 @@ describe("Server access", () => {
     await user.click(sheet.getByLabelText(/^The public key/));
     await user.paste(["-----BEGIN OPENSSH", "PRIVATE KEY-----\nexample"].join(" "));
     expect(sheet.getByText(KEY_ERRORS.private_key!)).toBeVisible(); // at once, before any press
+    expect(sheet.getByLabelText(/^The public key/)).toHaveValue("");
     await user.click(sheet.getByRole("button", { name: "Add the key" }));
     expect(state.sent).toEqual([]);
   });
@@ -69,14 +72,82 @@ describe("Server access", () => {
     expect(await sheet.findByText(KEY_ERRORS.already_listed!)).toBeVisible();
   });
 
-  it("removing names the servers that keep the key, and promises nothing more", async () => {
+  it("a person who leaves goes off the list and off all servers, and the window says what stays open", async () => {
     const user = userEvent.setup();
     const state = open({ keys: [row({ servers: ON })], removed: [] });
     await user.click(await screen.findByRole("button", { name: "Remove" }));
     const dialog = within(screen.getByRole("alertdialog", { name: "Remove the key of Sample Engineer?" }));
-    expect(dialog.getByText(/STAYS on these servers until someone deletes it there by hand: sample-prod-1, sample-prod-2\.$/)).toBeVisible();
+    expect(dialog.getByRole("radio", { name: "Off the list and off all servers" })).toBeChecked();
+    expect(dialog.getByText("For somebody who leaves. The key also comes off: sample-prod-1, sample-prod-2.")).toBeVisible();
+    expect(dialog.getByText(SESSION_STAYS)).toBeVisible();
+    await user.dblClick(dialog.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(state.sent).toEqual([["/api/server-access/k1/remove/", { from_servers: true }]]); // two presses, one request
+  });
+
+  it("only off the list: sends what it always sent, and says that the person can still log in", async () => {
+    const user = userEvent.setup();
+    const state = open({ keys: [row({ servers: ON })], removed: [] });
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = within(screen.getByRole("alertdialog"));
+    await user.click(dialog.getByRole("radio", { name: "Only off the list" }));
+    expect(dialog.getByText("The key stays on these servers, and the person can still log in there: sample-prod-1, sample-prod-2.")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "Remove the key" }));
     await waitFor(() => expect(state.sent).toEqual([["/api/server-access/k1/remove/", {}]]));
+  });
+
+  it("a person on no server is asked nothing more", async () => {
+    const user = userEvent.setup();
+    const state = open({ keys: [row({})], removed: [] });
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = within(screen.getByRole("alertdialog"));
+    expect(dialog.queryByRole("radio")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    await waitFor(() => expect(state.sent).toEqual([["/api/server-access/k1/remove/", {}]]));
+  });
+
+  it("a refusal stays in the window in words; an unknown code is never shown raw", async () => {
+    const user = userEvent.setup();
+    open({ keys: [row({ servers: ON })], removed: [] }, KEEPER, apiError(409, "brand_new_code"));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = within(screen.getByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(REFUSED_UNKNOWN);
+    expect(screen.queryByText(/brand_new_code/)).toBeNull();
+  });
+
+  it("a lost answer: the list is read again first, and only then it can be sent again", async () => {
+    const user = userEvent.setup();
+    const state = open({ keys: [row({ servers: ON })], removed: [] }, KEEPER, new Response("", { status: 502 }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = within(screen.getByRole("alertdialog"));
+    state.down = true;
+    await user.click(dialog.getByRole("button", { name: "Remove the key" }));
+    expect(await dialog.findByText("The list could not be read again either. Until it is read, nothing more can be sent from here.")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Remove the key" })).toBeDisabled();
+    state.down = false;
+    await user.click(dialog.getByRole("button", { name: "Read again" }));
+    expect(await dialog.findByText(LOST.not_taken)).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Remove the key" })).toBeEnabled();
+    expect(state.sent).toHaveLength(1);
+  });
+
+  it("a lost answer of a request that was taken: the person is off the list, and nothing is sent again", async () => {
+    const user = userEvent.setup();
+    const state = open({ keys: [row({ servers: ON })], removed: [] }, KEEPER, new Response("", { status: 502 }));
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    state.after = { keys: [], removed: [row({ servers: ON, removed_by: "Sample Owner", removed_at: "2030-02-01T10:00:00Z" })] };
+    await user.click(screen.getByRole("button", { name: "Remove the key" }));
+    expect(await screen.findByRole("region", { name: "Removed, but still on a server" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(state.sent).toHaveLength(1);
+  });
+
+  it("no sentence says any more that the panel cannot take a key off a running server", async () => {
+    open({ keys: [row({ servers: ON })], removed: [row({ id: "k2", name: "Sample Leaver", servers: ON })] }, meWith("servers.access.manage", "servers.view"));
+    expect(await screen.findByText(/Open a server's page to take the key off there\.$/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "sample-prod-1" })).toHaveAttribute("href", "/servers?server=s1");
+    expect(document.body.textContent).not.toMatch(/cannot take a key off|by hand/);
   });
 
   it("a removed key that is still on a server is shown with where it is", async () => {

@@ -21,6 +21,15 @@ const own = (words: Record<string, string>, code: string | undefined) => (code !
 export const keyError = (error: unknown) => own(KEY_ERRORS, (error as Partial<ApiError>).code);
 export const failure = (error: unknown) => own(OTHER_ERRORS, (error as Partial<ApiError>).code) ?? FAILED;
 
+/** No clear answer came back: whether the request was taken is not known. */
+export const isLost = (error: unknown) => {
+  const { status = 0 } = error as Partial<ApiError>;
+  return status === 0 || status >= 500;
+};
+
+/** A private key in the forms people have it in: OpenSSH and PEM, the body of an OpenSSH one without its first line, PuTTY. */
+export const isPrivateKey = (text: string) => /PRIVATE[ -](?:KEY|LINES)|PuTTY-User-Key-File|b3BlbnNzaC1rZXktdjE/i.test(text);
+
 const TYPES = ["ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521"];
 
 /**
@@ -30,7 +39,7 @@ const TYPES = ["ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nist
 export function pastedProblem(text: string): string | null {
   const line = text.trim();
   if (!line) return null;
-  if (/PRIVATE KEY/i.test(line)) return KEY_ERRORS.private_key!;
+  if (isPrivateKey(line)) return KEY_ERRORS.private_key!;
   const [type = "", body = ""] = line.split(" ");
   if (!TYPES.includes(type)) return /^(ssh-|sk-|ecdsa-)/.test(type) ? KEY_ERRORS.key_type! : KEY_ERRORS.not_a_public_key!;
   return /[\r\n]/.test(line) || !/^[A-Za-z0-9+/]{40,}={0,2}$/.test(body) ? KEY_ERRORS.not_a_public_key! : null;

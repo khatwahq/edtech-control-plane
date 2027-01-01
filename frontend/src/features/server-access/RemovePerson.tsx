@@ -1,0 +1,103 @@
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+
+import { useAppDispatch } from "@/app/hooks";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/field";
+import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
+
+import { isLost } from "./keyText";
+import { LostNote } from "./LostNote";
+import { type AccessKey, listSince, useRemoveAccessKeyMutation } from "./serverAccessApi";
+import { CODE_AND_MAIL, type LostRead, SESSION_STAYS, refusalText } from "./serverKeysText";
+
+function Choice({ checked, onChoose, title, text }: { checked: boolean; onChoose: () => void; title: string; text: string }) {
+  return (
+    <label className={cn("flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-2.5", checked ? "border-primary bg-brand-soft" : "border-line")}>
+      <input type="radio" name="remove-from" checked={checked} onChange={onChoose} aria-label={title} className="mt-1 accent-primary" />
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-[13.5px] font-medium text-t1 ar:text-[14px]">{title}</span>
+        <span className="text-[12px] leading-[1.6] text-t3 [overflow-wrap:anywhere] ar:text-[12.5px]">{text}</span>
+      </span>
+    </label>
+  );
+}
+
+/**
+ * Removes a person from the list; one who is on servers leaves these too, unless only the list is chosen. It sends one
+ * request for a press, and after a lost answer none before the list was read again.
+ */
+export function RemovePerson({ row, onLeaving }: { row: AccessKey; /** The servers take the key off now: the page follows. */ onLeaving: () => void }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const dispatch = useAppDispatch();
+  const [remove] = useRemoveAccessKeyMutation();
+  const [open, setOpen] = useState(false);
+  const [everywhere, setEverywhere] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const under = useRef(false); // at once: several presses may come before `busy` is on the page
+  const [refused, setRefused] = useState<unknown>(null);
+  const [lost, setLost] = useState<LostRead | null>(null);
+  const notKnown = lost === "reading" || lost === "failed";
+  const fromServers = row.servers.length > 0 && everywhere;
+  const servers = row.servers.map((server) => server.label).join(language === "ar" ? "، " : ", ");
+
+  async function once(work: () => Promise<void>) {
+    if (under.current) return;
+    under.current = true;
+    setBusy(true);
+    try { await work(); } finally { under.current = false; setBusy(false); }
+  }
+  async function findOut() {
+    setLost("reading");
+    const now = await dispatch(listSince(Date.now()));
+    if (!now) return setLost("failed");
+    if (now.keys.some((key) => key.id === row.id)) return setLost("not_taken");
+    // off the list, by this request or by somebody else's: what still stands on a server is on the page
+    setLost(null);
+    toast.success(fill("{name}'s key is off the list.", { name: row.name }));
+    onLeaving();
+    setOpen(false);
+  }
+  async function send() {
+    setRefused(null);
+    setLost(null);
+    const { error } = await remove({ id: row.id, fromServers });
+    if (error) return isLost(error) ? findOut() : setRefused(error);
+    toast.success(fill(fromServers ? "{name} is off the list. The servers take the key off now: each server's page shows how it ends." : "{name}'s key is off the list.", { name: row.name }));
+    if (fromServers) onLeaving();
+    setOpen(false);
+  }
+  return (
+    <AlertDialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { setEverywhere(true); setRefused(null); if (!notKnown) setLost(null); } }}>
+      <AlertDialogTrigger asChild><Button variant="danger" size="sm">{fill("Remove · section")}</Button></AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogTitle>{fill("Remove the key of {name}?", { name: row.name })}</AlertDialogTitle>
+        <AlertDialogDescription asChild>
+          <div className="space-y-2.5">
+            {row.servers.length === 0 ? <p className="m-0">{fill("Servers prepared from now on will not have it. It is on no server.")}</p> : (
+              <>
+                <p className="m-0">{fill("Servers prepared from now on will not have it.")}</p>
+                <div role="radiogroup" aria-label={fill("Where to remove it from")} className="grid gap-2">
+                  <Choice checked={everywhere} onChoose={() => setEverywhere(true)} title={fill("Off the list and off all servers")} text={fill("For somebody who leaves. The key also comes off: {servers}.", { servers })} />
+                  <Choice checked={!everywhere} onChoose={() => setEverywhere(false)} title={fill("Only off the list")} text={fill("The key stays on these servers, and the person can still log in there: {servers}.", { servers })} />
+                </div>
+                {everywhere && <p className="m-0 font-semibold text-t1">{fill(SESSION_STAYS)}</p>}
+              </>
+            )}
+            <p className="m-0">{fill(CODE_AND_MAIL)}</p>
+          </div>
+        </AlertDialogDescription>
+        {lost ? <LostNote read={lost} busy={busy} stuck="The list could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void once(findOut)} />
+          : <FormError message={refused ? fill(refusalText(refused)) : null} />}
+        <AlertDialogFooter>
+          <AlertDialogCancel asChild><Button variant="ghost">{fill("Cancel")}</Button></AlertDialogCancel>
+          <Button variant="dangerConfirm" disabled={busy || notKnown} onClick={() => void once(send)}>{fill("Remove the key")}</Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}

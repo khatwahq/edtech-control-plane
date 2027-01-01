@@ -1,3 +1,4 @@
+import type { AppDispatch } from "@/app/store";
 import { api } from "@/lib/api/api";
 
 /** One person's PUBLIC key (backend fleet/access_key_views.py). The panel never sees or keeps a private key. */
@@ -10,7 +11,7 @@ export interface AccessKey {
   added_at: string;
   removed_by: string | null;
   removed_at: string | null;
-  /** The servers it was put on. A removed key stays there until someone deletes it by hand: the panel cannot do it yet. */
+  /** The servers it was put on. A key taken off the list only stays there until it is taken off that server too. */
   servers: { id: string; label: string }[];
 }
 
@@ -20,20 +21,28 @@ export interface ServerAccess {
   removed: AccessKey[];
 }
 
-const serverAccessApi = api.enhanceEndpoints({ addTagTypes: ["ServerAccess"] }).injectEndpoints({
+export const serverAccessApi = api.enhanceEndpoints({ addTagTypes: ["ServerAccess"] }).injectEndpoints({
   endpoints: (build) => ({
-    getServerAccess: build.query<ServerAccess, void>({ query: () => "server-access/", providesTags: ["ServerAccess"] }),
+    getServerAccess: build.query<ServerAccess, void>({ query: () => "server-access/", providesTags: ["ServerAccess", { type: "ServerAccess", id: "LIST" }] }),
     addAccessKey: build.mutation<AccessKey, { name: string; public_key: string }>({
       query: (body) => ({ url: "server-access/", method: "POST", body }),
       extraOptions: { silent: true },
       invalidatesTags: (_result, error) => (error ? [] : ["ServerAccess"]),
     }),
-    removeAccessKey: build.mutation<AccessKey, string>({
-      query: (id) => ({ url: `server-access/${encodeURIComponent(id)}/remove/`, method: "POST", body: {} }),
+    removeAccessKey: build.mutation<unknown, { id: string; /** Somebody leaves: also one removal per server where the key is or may be. */ fromServers: boolean }>({
+      query: ({ id, fromServers }) => ({ url: `server-access/${encodeURIComponent(id)}/remove/`, method: "POST", body: fromServers ? { from_servers: true } : {} }),
       extraOptions: { silent: true },
       invalidatesTags: ["ServerAccess"], // someone else may have removed it already
     }),
   }),
 });
+
+/** The list by a read that began after `since` (see keysSince in serverKeysApi.ts). null: it could not be read. */
+export const listSince = (since: number) => async (dispatch: AppDispatch): Promise<ServerAccess | null> => {
+  for (;;) {
+    const read = await dispatch(serverAccessApi.endpoints.getServerAccess.initiate(undefined, { forceRefetch: true, subscribe: false }));
+    if ((read.startedTimeStamp ?? since) >= since) return read.isSuccess ? read.data : null;
+  }
+};
 
 export const { useGetServerAccessQuery, useAddAccessKeyMutation, useRemoveAccessKeyMutation } = serverAccessApi;

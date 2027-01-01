@@ -1,0 +1,190 @@
+import { Loader2, Plus } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/field";
+import { QueryError } from "@/components/ui/query-error";
+import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
+import { Mono } from "@/features/finance/expenses/bits";
+import { LoadingLine } from "@/features/finance/expenses/states";
+import { Code, Part, PartNote } from "@/features/fleet/sheetParts";
+import { useT } from "@/i18n";
+import { formatDayIn, formatExactIn } from "@/lib/datetime";
+import { useFilledBoardText } from "@/pages/designV2/useBoardText";
+
+import { isLost } from "./keyText";
+import { LostNote } from "./LostNote";
+import { AddServerKey, RemoveServerKey, type Target } from "./ServerKeyWindows";
+import { type OtherKey, type ServerKeys, type ServerPerson, useGetServerKeysQuery, useRefreshServerKeysMutation } from "./serverKeysApi";
+import { GIVES_SHELL, READ_LOST, SESSION_STAYS, isWorking, paceOf, reasonText, refusalText, whyNot } from "./serverKeysText";
+import { useKeyChange } from "./useKeyChange";
+
+const SMALL = "text-[12px] leading-[1.6] text-t3";
+const BADGE = "h-auto min-h-5 whitespace-normal";
+
+const STATE: Record<ServerPerson["state"], [BadgeTone, string]> = {
+  on: ["ok", "On this server"], off: ["neutral", "Not on this server"], pending: ["warn", "Waits for a second Owner"], adding: ["blue", "Being added"], removing: ["blue", "Being removed"],
+  unclear: ["warn", "Not known yet"], unknown: ["neutral", "Not read yet"],
+};
+
+/** One key: whose, how it stands, its fingerprint and kind, and its button. */
+function KeyRow({ name, badges, fingerprint, type, meta, action }: { name: string; badges: ReactNode; fingerprint: string | null; type: string | null; meta: string | null; action: ReactNode }) {
+  const fill = useFilledBoardText();
+  return (
+    <li className="flex items-start gap-3 border-t border-line py-2.5 first:border-t-0 first:pt-0">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1"><span dir="auto" className="max-w-full truncate text-[13.5px] font-semibold text-t1">{name}</span>{badges}</span>
+        {fingerprint ? <Code>{fingerprint}</Code> : <span className={SMALL}>{fill("Fingerprint not known")}</span>}
+        {(type || meta) && <span className={`flex flex-wrap gap-x-3 ${SMALL}`}>{type && <Mono>{type}</Mono>}{meta && <span>{meta}</span>}</span>}
+      </div>
+      {action}
+    </li>
+  );
+}
+
+function PersonRow({ person, remove }: { person: ServerPerson; remove: ReactNode }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const [tone, text] = STATE[person.state];
+  const stillThere = !person.on_list && person.state === "on";
+  return (
+    <KeyRow name={person.name} fingerprint={person.fingerprint} type={person.type} meta={person.added_on && fill("Added {day}", { day: formatDayIn(person.added_on, language) })}
+      badges={stillThere ? <StatusBadge tone="warn" dot className={BADGE}>{fill("Off the list, still on this server")}</StatusBadge>
+        : <><StatusBadge tone={tone} dot className={BADGE}>{fill(text)}</StatusBadge>{!person.on_list && <StatusBadge tone="warn" className={BADGE}>{fill("Off the list")}</StatusBadge>}</>}
+      action={(person.state === "on" || person.state === "pending") && remove} />
+  );
+}
+
+function OtherRow({ row, remove }: { row: OtherKey; remove: ReactNode }) {
+  const fill = useFilledBoardText();
+  return (
+    <KeyRow name={row.label || fill("Key without a name")} fingerprint={row.fingerprint} type={row.type}
+      meta={fill(row.can_remove ? "Put there from the panel, which has lost its own record of it" : "Not put there from the panel")}
+      badges={null} action={row.can_remove && row.fingerprint && remove} />
+  );
+}
+
+/** What is at work now, or how the last change ended. An unclear one is never called done or failed. */
+function Latest({ data }: { data: ServerKeys }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const change = data.last_change;
+  const name = change ? change.name ?? change.fingerprint : "";
+  const running = change?.state === "queued" || change?.state === "running";
+  if (isWorking(data)) {
+    const text = running ? fill(change.action === "add" ? "The key of {name} is being added…" : "The key of {name} is being taken off…", { name })
+      : fill(data.job?.action === "show" ? "Reading the server" : "A change is at work on this server");
+    return (
+      <p role="status" className="m-0 flex items-start gap-2 text-[13px] leading-[1.6] text-t2">
+        <Loader2 aria-hidden="true" className="mt-0.5 size-4 flex-none animate-spin motion-reduce:animate-none" /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+      </p>
+    );
+  }
+  if (!change) return null;
+  const add = change.action === "add";
+  const [tone, title, text] = change.state === "done"
+    ? ["ok", add ? "The key of {name} was put on this server." : "The key of {name} was taken off this server.", add ? null : SESSION_STAYS] as const
+    : change.state === "failed"
+      ? ["bad", add ? "The key of {name} was not added." : "The key of {name} was not taken off.", reasonText(change.reason)] as const
+      : ["warn", add ? "It is not known yet whether the key of {name} was added." : "It is not known yet whether the key of {name} was taken off.",
+        "The server's answer was lost. The panel reads the server again by itself, and that read decides. Until then nothing more can be changed here."] as const;
+  return (
+    <div className="[overflow-wrap:anywhere]">
+      <PartNote tone={tone} title={fill(title, { name })}>
+        {text && <p className="m-0">{fill(text)}</p>}
+        <p className={`m-0 ${SMALL}`}>{fill("Asked for by {person}, {time}", { person: change.by, time: formatExactIn(change.at, language) })}</p>
+      </PartNote>
+    </div>
+  );
+}
+
+/** Why the list below is not what stands on the server now. */
+function StateNote({ data }: { data: ServerKeys }) {
+  const fill = useFilledBoardText();
+  if (data.state === "never_read") return <PartNote tone="info"><p className="m-0">{fill("Nobody has read this server yet, so it is not known who can log in. Press “Read again” first.")}</p></PartNote>;
+  if (data.state === "not_offered") {
+    return <PartNote tone="warn" title={fill("Not on this server yet")}><p className="m-0">{fill("The scripts on this server are too old for this. They have to be refreshed first. Until then a technical person adds keys and takes them off by hand, on the server.")}</p></PartNote>;
+  }
+  if (data.state === "unreachable") {
+    return <PartNote tone="warn" title={fill("The server could not be read.")}><p className="m-0">{fill(data.read_at ? "This is how it stood at the last read. It may have changed since." : "So it is not known who can log in.")}</p></PartNote>;
+  }
+  return null;
+}
+
+/**
+ * Who can log in to one running server over SSH: the people of the list with how their key stands there, and the keys
+ * that are nobody's of the list. Adding and taking off is a job on the server; the card follows it. Only for somebody
+ * with servers.access.manage (the caller checks). A panel whose API does not have it yet (404) shows no card.
+ */
+export function ServerKeysCard({ server }: { server: { id: string; label: string } }) {
+  const fill = useFilledBoardText();
+  const { language } = useT();
+  const [poll, setPoll] = useState(0);
+  const query = useGetServerKeysQuery(server.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
+  const [refresh, refreshing] = useRefreshServerKeysMutation();
+  const [readRefused, setReadRefused] = useState<unknown>(null);
+  const asking = useRef(false);
+  const [open, setOpen] = useState<"add" | Target | null>(null);
+  const data = query.currentData;
+  const change = useKeyChange(server.id, data);
+  const pace = data ? paceOf(data) : 0;
+  useEffect(() => setPoll(pace), [pace]);
+
+  const part = (children: ReactNode) => <Part id="ssh-keys" title={fill("Who can log in (SSH)")} hint={fill(GIVES_SHELL)}>{children}</Part>;
+  if (!data) {
+    const error = query.error as { status?: number } | undefined;
+    if (error?.status === 404) return null;
+    // the panel's own words for a code it knows, a general sentence for the others
+    return part(error ? <QueryError compact title={fill("Could not load who can log in")} error={error.status === 0 ? error : { message: fill(refusalText(error)) }} retry={query.refetch} /> : <LoadingLine>{fill("Loading")}</LoadingLine>);
+  }
+
+  async function readAgain() {
+    if (asking.current) return; // several presses may come before the button is off
+    asking.current = true;
+    const result = await refresh({ serverId: server.id });
+    asking.current = false;
+    setReadRefused(result.error ?? null);
+  }
+  const show = (next: "add" | Target) => { change.clear(); setOpen(next); };
+  const close = () => setOpen(null);
+  const off = whyNot(data) !== null || change.busy || change.notKnown;
+  const problem = change.lost
+    ? <LostNote read={change.lost} busy={change.busy} stuck="The card could not be read again either. Until it is read, nothing more can be sent from here." lookAgain={() => void change.lookAgain().then((taken) => { if (taken) close(); })} />
+    : change.refused ? <FormError message={fill(refusalText(change.refused))} /> : null;
+  const removeButton = (target: Target) => (
+    <Button type="button" variant="danger" size="compact" className="flex-none" disabled={off} aria-label={target.name ? fill("Take the key of {name} off", { name: target.name }) : fill("Take the key {fingerprint} off", { fingerprint: target.fingerprint })}
+      onClick={() => show(target)}>{fill("Remove · section")}</Button>
+  );
+  const window = { label: server.label, data, change, problem, close };
+  return part(
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {data.read_at && <span className={`me-auto ${SMALL}`}>{fill("Read: {when}", { when: formatExactIn(data.read_at, language) })}</span>}
+        <span className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" disabled={refreshing.isLoading || isWorking(data) || change.busy || change.notKnown} onClick={() => void readAgain()}>{fill("Read again")}</Button>
+          <Button type="button" size="sm" disabled={off} onClick={() => show("add")}><Plus aria-hidden="true" strokeWidth={1.75} className="size-3.5" />{fill("Add a key")}</Button>
+        </span>
+      </div>
+      <FormError message={readRefused ? fill(isLost(readRefused) ? READ_LOST : refusalText(readRefused)) : query.isError ? fill("The card could not be read again. This is how it stood before.") : null} />
+      {open === null && problem}
+      <Latest data={data} />
+      <StateNote data={data} />
+      {data.people.length > 0 && (
+        <ul aria-label={fill("People and their keys")} className="m-0 flex list-none flex-col p-0">
+          {data.people.map((person) => <PersonRow key={person.id} person={person} remove={removeButton({ fingerprint: person.fingerprint, name: person.name, onList: person.on_list })} />)}
+        </ul>
+      )}
+      {data.state === "known" && data.people.length === 0 && data.other_keys.length === 0 && <p className="m-0 text-[13px] text-t2">{fill("No one is on the list, and there is no other key on this server.")}</p>}
+      {data.other_keys.length > 0 && (
+        <div className="flex flex-col gap-2 border-t border-line pt-3">
+          <h4 className="m-0 text-[12.5px] font-semibold text-t2">{fill("Other keys on this server")}</h4>
+          <ul aria-label={fill("Other keys on this server")} className="m-0 flex list-none flex-col p-0">
+            {data.other_keys.map((row, index) => <OtherRow key={row.fingerprint ?? index} row={row} remove={row.fingerprint && removeButton({ fingerprint: row.fingerprint, name: row.label, onList: false })} />)}
+          </ul>
+        </div>
+      )}
+      {open === "add" && <AddServerKey {...window} />}
+      {open !== null && open !== "add" && <RemoveServerKey key={open.fingerprint} target={open} {...window} />}
+    </>,
+  );
+}

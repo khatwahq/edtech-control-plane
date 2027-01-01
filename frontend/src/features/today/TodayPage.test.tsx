@@ -308,6 +308,22 @@ describe("Today: actions use the existing endpoints and reload the page", () => 
     await waitFor(() => expect(todayReads(fetch).length).toBeGreaterThan(before));
   });
 
+  // server.access_key_added: Today's API sends the sentence and not the kind, and the server's exact sentence is still to come
+  it.each([["en", "Acknowledge"], ["ar", "شُفته"]] as const)("(%s) the alert of an added SSH key stands with its button, and is marked as seen on its version", async (language, button) => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const text = "Placeholder: an SSH key was added to server sample-prod-1.";
+    const alerts = { ...FULL.sections.alerts!, count: 1, results: [{ ...ALERT, id: "a9", severity: "warning" as const, subject_type: "server" as const, text, link: "/servers?server=s1", version: 3 }] };
+    open({ sections: { alerts } }, { ...ME, language }, async (request, url) => {
+      if (url.pathname !== "/api/alerts/a9/acknowledge/") return undefined;
+      bodies.push(await request.json());
+      return Response.json({});
+    });
+    const row = within((await screen.findAllByText(exact(text))).map((element) => element.closest<HTMLElement>("[role=listitem]")).find(Boolean)!);
+    await user.click(row.getByRole("button", { name: button }));
+    await waitFor(() => expect(bodies).toEqual([{ version: 3 }]));
+  });
+
   it("a refused Acknowledge says why next to the alert", async () => {
     const user = userEvent.setup();
     open(FULL, ME, (_request, url) => (url.pathname === "/api/alerts/a1/acknowledge/" ? apiError(409, "already_acknowledged") : undefined));
