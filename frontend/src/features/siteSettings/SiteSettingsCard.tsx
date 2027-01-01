@@ -15,7 +15,7 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import { JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useGetSiteSettingsQuery, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
-import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, hasArabicDigits, isWorking, valueOf, valuesOn } from "./siteSettingsRules";
+import { CONTACT_FIELDS, DIGITS_HINT, PAYMENT_FIELDS, type SiteField, WHO_FINISHES, hasArabicDigits, isWorking, takesEdits, valueOf, valuesOn } from "./siteSettingsRules";
 import { SiteSettingsSheet } from "./SiteSettingsSheet";
 import { namesOf, useWhen } from "./text";
 
@@ -41,8 +41,30 @@ function Fields({ title, fields, server }: { title: string; fields: SiteField[];
   );
 }
 
+/** The sheet that is open: the normal form, or one of the two ways on for a server whose last change was cut off. */
+type Open = { way: "edit" } | { way: "finish" | "correct"; server: string };
+
+/** An earlier change was cut off: what that means for the values below, and the two ways on, or who has them. */
+function CutOff({ server, mayFinish, open }: { server: SiteServer; /** null: nobody, since the client is archived. */ mayFinish: boolean | null; open: (sheet: Open) => void }) {
+  const fill = useFilledBoardText();
+  const waits = server.state !== "known" || isWorking(server.job);
+  return (
+    <div className="flex flex-col items-start gap-2.5 rounded-lg bg-warn-tint px-3.5 py-3 text-[12.5px] leading-[1.7] text-warn-text">
+      <p className="m-0">{fill("An earlier change on this server was cut off. The values here are those in its file. The site may still run with the ones before.")}</p>
+      {mayFinish ? (
+        <span className="flex flex-wrap gap-2">
+          <Button type="button" size="compact" disabled={waits} aria-label={fill("Finish the change: {server}", { server: server.name })} onClick={() => open({ way: "finish", server: server.server })}>{fill("Finish the change")}</Button>
+          <Button type="button" variant="secondary" size="compact" disabled={waits} aria-label={fill("Correct the change: {server}", { server: server.name })} onClick={() => open({ way: "correct", server: server.server })}>{fill("Correct it")}</Button>
+        </span>
+      ) : mayFinish === false && <p className="m-0 flex items-start gap-2"><Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none" />{fill(WHO_FINISHES)}</p>}
+    </div>
+  );
+}
+
 /** One server: where its values stand, then the values it had when it was last read. */
-function ServerPart({ server, seesPayment, seesState, first }: { server: SiteServer; seesPayment: boolean; seesState: boolean; first: boolean }) {
+function ServerPart({ server, seesPayment, seesState, mayFinish, open, first }: {
+  server: SiteServer; seesPayment: boolean; seesState: boolean; mayFinish: boolean | null; open: (sheet: Open) => void; first: boolean;
+}) {
   const fill = useFilledBoardText();
   const when = useWhen();
   // a change that went well is said until the next read: from then on the values and "Last changed" say it
@@ -63,6 +85,7 @@ function ServerPart({ server, seesPayment, seesState, first }: { server: SiteSer
       </div>
       {change && <JobLine job={change} server={server} seesState={seesState} />}
       {server.job?.action === "show" && <JobLine job={server.job} server={server} />}
+      {server.unfinished_change === true && <CutOff server={server} mayFinish={mayFinish} open={open} />}
       {server.state === "never_read" && !isWorking(server.job) && <NotAvailable>{fill("Nobody has read this server yet, so what students see is not known here. Press Read again.")}</NotAvailable>}
       {server.state === "not_offered" && <p className="m-0 text-[12.5px] leading-[1.7] text-t2">{fill("It needs a newer release, and its server scripts refreshed once after it. Until then these values are changed on the server itself.")}</p>}
       {server.state === "unreachable" && hasValues && <p className="m-0 text-[12.5px] leading-[1.7] text-warn-text">{fill("These are the values of the last read. They may have changed since.")}</p>}
@@ -79,7 +102,6 @@ function ServerPart({ server, seesPayment, seesState, first }: { server: SiteSer
           )}
         </div>
       )}
-      {server.contact_supported === false && <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("The release on this server does not know contact details yet, so only payment can be changed on it.")}</p>}
     </section>
   );
 }
@@ -112,7 +134,7 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
   const settings = useGetSiteSettingsQuery(client.id, { pollingInterval: poll, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: true });
   const [refresh, refreshing] = useRefreshSiteSettingsMutation();
   const [refused, setRefused] = useState<unknown>(null);
-  const [editing, setEditing] = useState(false);
+  const [sheet, setSheet] = useState<Open | null>(null);
   const data = settings.currentData;
   // an unclear change is read again by the panel itself: the card follows until that read came
   const follows = !settings.isError && (data?.servers.some((server) => isWorking(server.job) || (server.last_change?.state === "unclear" && server.job?.action !== "show")) ?? false);
@@ -126,7 +148,8 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
   const seesPayment = data.can_edit.payment || data.servers.some((server) => server.payment !== null);
   const reading = refreshing.isLoading || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
   const changing = data.servers.some((server) => isWorking(server.job) && server.job?.action === "set");
-  const anyKnown = data.servers.some((server) => server.state === "known");
+  const mayFinish = client.status === "archived" ? null : data.can_edit.contact && data.can_edit.payment;
+  const anyOpen = data.servers.some(takesEdits);
   async function readAgain() {
     const result = await refresh(client.id);
     setRefused(result.error ?? null);
@@ -135,15 +158,15 @@ export function SiteSettingsCard({ client, seesState }: { client: ClientDetail; 
     <Card title={title} action={data.servers.length > 0 && (
       <span className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" size="compact" disabled={reading || changing} onClick={() => void readAgain()}>{fill(reading ? "Reading…" : "Read again")}</Button>
-        {mayEdit && <Button type="button" size="compact" disabled={changing || !anyKnown} onClick={() => setEditing(true)}>{fill("Edit")}</Button>}
+        {mayEdit && <Button type="button" size="compact" disabled={changing || !anyOpen} onClick={() => setSheet({ way: "edit" })}>{fill("Edit")}</Button>}
       </span>
     )}>
       <p className="m-0 text-[12.5px] leading-[1.7] text-t3">{fill("Contact details stand at the foot of the site and on its legal pages. Payment numbers stand on the page of an order that is not paid yet.")}</p>
       <FormError message={refused ? describeApiError(refused) : settings.isError ? describeApiError(settings.error) : null} />
       {data.servers.length === 0 && <NotAvailable>{fill("This client has no server yet.")}</NotAvailable>}
       <Differences data={data} seesPayment={seesPayment} />
-      {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} seesState={seesState} first={index === 0} />)}
-      {editing && <SiteSettingsSheet clientId={client.id} clientName={client.name} data={data} close={() => setEditing(false)} />}
+      {data.servers.map((server, index) => <ServerPart key={server.server} server={server} seesPayment={seesPayment} seesState={seesState} mayFinish={mayFinish} open={setSheet} first={index === 0} />)}
+      {sheet && <SiteSettingsSheet clientId={client.id} clientName={client.name} data={data} start={sheet.way} only={sheet.way === "edit" ? undefined : sheet.server} close={() => setSheet(null)} />}
     </Card>
   );
 }

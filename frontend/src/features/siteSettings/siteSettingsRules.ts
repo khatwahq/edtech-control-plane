@@ -163,17 +163,18 @@ export function openExams(server: SiteServer, readAgain: boolean): number | null
 
 interface ReasonText {
   /** What it means for the site. */
-  site: "unchanged" | "old" | "down" | "unknown";
+  site: "unchanged" | "untouched" | "old" | "down" | "unknown";
   text: string;
   /** What "Try again" opens: the fields, the confirm step, or nothing (there is no point in asking again). */
   again: "edit" | "confirm" | null;
 }
 const REASONS: Record<string, ReasonText> = {
-  changed_meanwhile: { site: "unchanged", again: "edit", text: "Somebody changed this value on the server since it was read. The new value is shown now: look, then save again." },
+  changed_meanwhile: { site: "unchanged", again: "edit", text: "Somebody changed a value on the server since it was read. The new one is shown now: look, then send it again." },
   open_timed_exams: { site: "unchanged", again: "confirm", text: "Students came into a timed exam, so the change stopped." },
   bad_value: { site: "unchanged", again: "edit", text: "The server did not accept the value." },
-  contact_unsupported: { site: "unchanged", again: "edit", text: "The release on this server does not know contact details yet. Its payment numbers can be changed." },
-  not_offered: { site: "unchanged", again: null, text: "This server's scripts are older. They are refreshed once, after a release that has this function." },
+  unfinished_change: { site: "untouched", again: null, text: "An earlier change on this server was cut off, so this one stopped. Finish that one or correct it, on this server's own line." },
+  config: { site: "unchanged", again: null, text: "The settings file on the server is broken, or its site does not answer. Somebody has to look at the server." },
+  not_offered: { site: "unchanged", again: null, text: "This server runs an older release or older scripts. It needs a newer release, and its scripts refreshed once after it." },
   deploy_running: { site: "unchanged", again: "confirm", text: "A deployment is running on this server. Wait until it ends." },
   unfinished_deploy: { site: "unchanged", again: null, text: "The last deployment on this server did not finish. It has to be settled first." },
   not_healthy_before: { site: "unchanged", again: "confirm", text: "The site was not healthy before the change, so nothing was touched." },
@@ -185,6 +186,7 @@ const REASONS: Record<string, ReasonText> = {
 };
 export const SITE_TEXT: Record<ReasonText["site"], string | null> = {
   unchanged: "This server keeps its old values.",
+  untouched: "This change did not touch the server.",
   old: "The old values are back on the site.",
   down: "Call whoever looks after the servers now, and open the site to check it.",
   unknown: null,
@@ -194,6 +196,18 @@ export function reasonOf(job: SiteJob): ReasonText {
   if (job.reason && Object.hasOwn(REASONS, job.reason)) return REASONS[job.reason]!;
   return job.state === "unclear" ? REASONS.no_answer! : { site: "unchanged", again: "confirm", text: "It stopped before the change." };
 }
+
+/** Whether the normal form may write to it. A cut-off change is finished or corrected first, alone; "not known" closes nothing. */
+export const takesEdits = (server: SiteServer) => server.state === "known" && server.unfinished_change !== true;
+
+/** What a job says about the site. On a server with a cut-off change nobody can say that it "keeps its old values". */
+export const siteOf = (job: SiteJob, server: SiteServer) => {
+  const { site } = reasonOf(job);
+  return site === "unchanged" && job.action === "set" && server.unfinished_change === true ? "untouched" : site;
+};
+
+/** Who may finish or correct a cut-off change: either block may be in it. */
+export const WHO_FINISHES = "Only a person who may change both the contact details and the payment numbers can finish it or correct it.";
 
 const HOUR = 3_600_000;
 /**
@@ -209,8 +223,8 @@ export const REFUSED: Record<string, string> = {
   nothing_changed: "Nothing was changed.",
   permission_denied: "You may not change this.",
   stale_version: "The values or the servers changed meanwhile. The new ones are shown now: look, then go on.",
-  contact_unsupported: "The release on {server} does not know contact details yet. Nothing was sent.",
-  not_offered: "The scripts on {server} are older. Nothing was sent.",
+  unfinished_change: "An earlier change on {server} was cut off. Nothing was sent. Finish it or correct it on its own line first.",
+  not_offered: "{server} runs an older release or older scripts. Nothing was sent.",
   deployment_in_progress: "A deployment is running on {server}. Wait until it ends. Nothing was sent.",
   settings_job_running: "Another change or read is running on {server}. Wait until it ends. Nothing was sent.",
   client_archived: "This client is archived. Nothing was sent.",

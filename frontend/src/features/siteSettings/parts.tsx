@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { type FilledText, useFilledBoardText } from "@/pages/designV2/useBoardText";
 
 import type { SiteJob, SiteServer } from "./siteSettingsApi";
-import { FIELDS, SITE_TEXT, type SiteField, hintsOf, inOrder, isPastAlarm, isWorking, reasonOf } from "./siteSettingsRules";
+import { FIELDS, SITE_TEXT, type SiteField, hintsOf, inOrder, isPastAlarm, isWorking, reasonOf, siteOf } from "./siteSettingsRules";
 import { useWhen } from "./text";
 
 /** A value as students see it, or in words what stands in its place: never an empty space, never a built-in value as if it were typed here. */
@@ -26,9 +26,9 @@ export function Hints({ field, value }: { field: SiteField; value: string | null
   return hintsOf(field, value).map((hint) => <span key={hint} className="block text-[12px] leading-[1.6] text-warn-text">{fill(hint)}</span>);
 }
 
-const reasonText = (job: SiteJob, fill: FilledText) => {
+const reasonText = (job: SiteJob, server: SiteServer, fill: FilledText) => {
   const reason = reasonOf(job);
-  const site = SITE_TEXT[reason.site];
+  const site = SITE_TEXT[siteOf(job, server)];
   const field = job.reason === "bad_value" ? FIELDS.find((item) => item.key === job.field) : undefined;
   return [field && `${fill(field.label)}:`, fill(reason.text), site && fill(site)].filter(Boolean).join(" ");
 };
@@ -45,7 +45,7 @@ export function JobLine({ job, server, seesState = false }: { job: SiteJob; serv
     if (job.action === "show") return null;
     return (
       <span className="flex flex-wrap items-center gap-2">
-        <StatusBadge tone="ok" dot>{fill(job.result === "unchanged" ? "It already had these values" : "Confirmed by the server")}</StatusBadge>
+        <StatusBadge tone="ok" dot>{fill(job.result === "finished" ? "The change was finished" : job.result === "unchanged" ? "It already had these values" : "Confirmed by the server")}</StatusBadge>
         <span className="text-[12px] text-t3">{when(job.at)}</span>
       </span>
     );
@@ -70,7 +70,7 @@ export function JobLine({ job, server, seesState = false }: { job: SiteJob; serv
         <StatusBadge tone={down ? "bad" : "warn"} dot>{fill(down ? "The site may be down" : unclear ? "Not clear" : job.action === "show" ? "Could not be read" : "Not changed")}</StatusBadge>
         <span className="text-[12px] text-t3">{when(job.at)}</span>
       </span>
-      <span className={cn("text-[12.5px] leading-[1.7]", down ? "text-bad" : "text-t2")}>{reasonText(job, fill)}</span>
+      <span className={cn("text-[12.5px] leading-[1.7]", down ? "text-bad" : "text-t2")}>{reasonText(job, server, fill)}</span>
     </div>
   );
 }

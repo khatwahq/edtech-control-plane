@@ -9,14 +9,15 @@ import { api } from "@/lib/api/api";
 export interface SiteContact { phone: string | null; whatsapp: string | null; email: string | null; address: string | null; address_en: string | null }
 export interface SitePayment { instapay: string | null; wallet: string | null; instructions: string | null }
 
-export type SiteJobReason = "changed_meanwhile" | "open_timed_exams" | "bad_value" | "contact_unsupported" | "not_offered" | "deploy_running" | "unfinished_deploy"
+export type SiteJobReason = "changed_meanwhile" | "open_timed_exams" | "bad_value" | "unfinished_change" | "config" | "not_offered" | "deploy_running" | "unfinished_deploy"
   | "not_healthy_before" | "unreachable" | "rolled_back" | "rollback_failed" | "no_answer" | "not_applied" | "internal";
 
 export interface SiteJob {
   id: string;
   action: "show" | "set";
   state: "queued" | "running" | "done" | "failed" | "unclear";
-  result: "updated" | "unchanged" | null;
+  /** `finished`: a change that had been cut off is in force now. */
+  result: "updated" | "unchanged" | "finished" | null;
   /** A SiteJobReason; a newer API may add one, which is then said in general words. */
   reason: string | null;
   /** The value the server refused, such as "contact.phone". */
@@ -30,8 +31,11 @@ export interface SiteServer {
   stage: "uat" | "live";
   /** `not_offered`: the server's scripts or its release are older than this function. */
   state: "known" | "never_read" | "not_offered" | "unreachable";
-  /** false: its release does not know contact details, payment can still be changed; null: not known. */
-  contact_supported: boolean | null;
+  /**
+   * true: an earlier change was cut off. The values are those in the server's file, and the site may still run with the
+   * ones before. Every change to this server then needs both edit permissions and goes to it alone. null: not known.
+   */
+  unfinished_change: boolean | null;
   read_at: string | null;
   /** In it, null is "not set here: the site shows what was built into it", and "" is "nothing is shown". */
   contact: SiteContact | null;
@@ -54,7 +58,7 @@ export interface SiteSettings {
   servers: SiteServer[];
 }
 
-/** One change: only the changed keys, to the servers the person was shown. */
+/** One change: only the changed keys, to the servers the person was shown. With no key it finishes the cut-off change of its one server. */
 export interface SiteChange {
   version: number;
   servers: string[];

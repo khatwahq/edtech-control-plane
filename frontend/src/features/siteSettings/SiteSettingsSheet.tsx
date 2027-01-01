@@ -17,8 +17,8 @@ import { useFilledBoardText } from "@/pages/designV2/useBoardText";
 import { Hints, JobLine, SiteValue } from "./parts";
 import { type SiteServer, type SiteSettings, useChangeSiteSettingsMutation, useRefreshSiteSettingsMutation } from "./siteSettingsApi";
 import {
-  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, changeOf, clean, hasArabicDigits, hintsOf, inOrder, latinDigits, isWorking, linesOf, openExams, problemOf,
-  reasonOf, sameValue, secondAgrees, valueOf, valuesOn,
+  CONTACT_FIELDS, type Draft, type FieldKey, type Line, PAYMENT_FIELDS, REFUSED, type Second, type SiteField, WHO_FINISHES, changeOf, clean, hasArabicDigits, hintsOf, inOrder, latinDigits, isWorking, linesOf, openExams, problemOf,
+  reasonOf, sameValue, secondAgrees, takesEdits, valueOf, valuesOn,
 } from "./siteSettingsRules";
 import { namesOf } from "./text";
 
@@ -122,16 +122,34 @@ function EditField({ field, servers, typed, error, pressed, onType, onUndo }: {
   );
 }
 
+/** Every value that comes into force although the person did not type it here: it stands in the server's file already. */
+function InForce({ title, fields, server }: { title: string; fields: SiteField[]; server: SiteServer }) {
+  const fill = useFilledBoardText();
+  return (
+    <section aria-label={title} className="flex flex-col gap-1">
+      <h3 className="m-0 text-[13px] font-semibold text-t1">{title}</h3>
+      <dl className="m-0 flex flex-col">
+        {fields.map((field, index) => (
+          <div key={field.key} className={cn("flex items-baseline gap-3 py-2", index > 0 && "border-t border-line")}>
+            <dt className="w-[112px] flex-none text-[12px] text-t3">{fill(field.label)}</dt>
+            <dd className="m-0 flex min-w-0 flex-1 flex-col items-start gap-1"><SiteValue field={field} value={valueOf(server, field.key)} className={field.money && "font-medium"} /><Hints field={field} value={valueOf(server, field.key)} /></dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 /** The old value, then the new one; with several servers and several old values, one old line per server. */
-function ChangeLine({ line, children }: { line: Line; children?: ReactNode }) {
+function ChangeLine({ line, inFile, children }: { line: Line; /** The old value is the one in the file of a cut-off change: nobody knows whether students see it. */ inFile: boolean; children?: ReactNode }) {
   const fill = useFilledBoardText();
   const { language } = useT();
   return (
     <li className="flex flex-col gap-2.5 border-t border-line py-3.5 first:border-t-0 first:pt-0">
       <span className="text-[13px] font-semibold text-t1">{fill(line.field.label)}</span>
-      <dl className="m-0 grid grid-cols-[52px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
         {line.from.map((group) => [
-          <dt key={`t${group.servers[0]!.server}`} className="text-[12px] text-t3">{fill("Now")}</dt>,
+          <dt key={`t${group.servers[0]!.server}`} className="min-w-[52px] text-[12px] text-t3">{fill(inFile ? "In the file" : "Now")}</dt>,
           <dd key={`d${group.servers[0]!.server}`} className="m-0 flex min-w-0 flex-col items-start">
             {line.from.length > 1 && <Mono className="text-[12px] text-t3">{namesOf(group.servers, language)}</Mono>}
             <SiteValue field={line.field} value={group.value} className="text-t2" />
@@ -170,22 +188,31 @@ function SecondStep({ line, second, error, pressed, onGive }: { line: Line; seco
   );
 }
 
+/** What the person looked at: the stored values, the servers, and whether a change there is cut off. */
+const stampOf = (data: SiteSettings, servers: SiteServer[]) => `${data.version} ${servers.map((server) => `${server.server}${server.unfinished_change === true ? "!" : ""}`).join(" ")}`;
+
 interface Sent { servers: string[]; jobs: Record<string, string | undefined> }
 
 /**
  * The one sheet that changes them: the fields, then old and new line by line with the second typing of money values, then
  * what each server did. The servers are read again when it opens. What was typed is kept here only, until it closes.
+ * For the one server (`only`) whose last change was cut off it has two more ways: `finish` shows every value of the file
+ * and sends no key, `correct` is the form with the file's values. Both show all that comes into force.
  */
-export function SiteSettingsSheet({ clientId, clientName, data, close }: { clientId: string; clientName: string; data: SiteSettings; close: () => void }) {
+export function SiteSettingsSheet({ clientId, clientName, data, start, only, close }: {
+  clientId: string; clientName: string; data: SiteSettings; start: "edit" | "finish" | "correct"; only?: string; close: () => void;
+}) {
   const fill = useFilledBoardText();
   const { language } = useT();
   const [refresh, refreshing] = useRefreshSiteSettingsMutation();
   const [send] = useChangeSiteSettingsMutation();
   const [draft, setDraft] = useState<Draft>({});
   const [left, setLeft] = useState<string[]>([]); // servers the person took out
-  const [step, setStep] = useState<"edit" | "confirm" | "sent">("edit");
+  const [way, setWay] = useState(start);
+  const finishes = way === "finish";
+  const [step, setStep] = useState<"edit" | "confirm" | "sent">(finishes ? "confirm" : "edit");
   /** The version and servers the confirm step was opened on: when they move, the person looks again. */
-  const [seen, setSeen] = useState("");
+  const [seen, setSeen] = useState(() => stampOf(data, data.servers.filter((server) => server.server === only)));
   const [second, setSecond] = useState<Second>({});
   const [accepted, setAccepted] = useState<string | null>(null);
   const [pressed, setPressed] = useState(false);
@@ -204,16 +231,18 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
   const reading = refreshing.isUninitialized || refreshing.isLoading || data.servers.some((server) => isWorking(server.job) && server.job?.action === "show");
   const readAgain = refreshing.isSuccess;
 
-  const known = data.servers.filter((server) => server.state === "known");
-  const others = data.servers.filter((server) => server.state !== "known");
+  const known = data.servers.filter(only ? (server) => server.server === only && server.state === "known" : takesEdits);
+  const others = only ? [] : data.servers.filter((server) => !takesEdits(server));
+  const onlyName = data.servers.find((server) => server.server === only)?.name ?? "";
   const targets = known.filter((server) => !left.includes(server.server));
-  const old = targets.filter((server) => server.contact_supported === false); // their release does not know contact details
-  const allowed = { contact: data.can_edit.contact && old.length === 0, payment: data.can_edit.payment };
-  const lines = linesOf(draft, targets, allowed);
+  const allowed = data.can_edit;
+  const lines = finishes ? [] : linesOf(draft, targets, allowed);
+  const cut = only ? targets.find((server) => server.unfinished_change === true) : undefined; // its whole file comes into force
+  const nothingLeft = finishes && !cut;
   const problems = lines.filter((line) => problemOf(line.field.key, line.value));
-  const now = `${data.version} ${targets.map((server) => server.server).join(" ")}`;
+  const now = stampOf(data, targets);
   const moved = step === "confirm" && !busy && seen !== now;
-  const shown = moved ? "edit" : step;
+  const shown = moved && !finishes ? "edit" : step;
   const fields = fieldErrors(refused);
   const code = refused?.code;
 
@@ -256,7 +285,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
   async function confirm(event: FormEvent) {
     event.preventDefault();
     setPressed(true);
-    if (busy || reading || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
+    if (busy || reading || (finishes && (moved || nothingLeft)) || !lines.every((line) => secondAgrees(line, second)) || (asksTick && !agreed)) return;
     setRefused(null);
     setBusy(true);
     const result = await send({ clientId, change: changeOf(lines, targets, data.version, second, asksTick && agreed) });
@@ -265,9 +294,9 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
       const error = result.error as Partial<ApiError>;
       setRefused(error);
       const names = Object.keys(fieldErrors(error));
-      if (error.code === "stale_version" || error.code === "contact_unsupported" || error.code === "not_offered" || names.some((name) => !name.startsWith("confirm_payment."))) {
+      if (error.code === "stale_version" || error.code === "unfinished_change" || error.code === "not_offered" || names.some((name) => !name.startsWith("confirm_payment."))) {
         setPressed(false);
-        setStep("edit");
+        if (!finishes) setStep("edit");
       }
       return;
     }
@@ -278,11 +307,14 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
   }
 
   const refusedServer = data.servers.find((server) => server.server === refused?.server)?.name;
-  const refusedText = !refused || Object.keys(fields).some((name) => name !== "servers") ? null
+  const refusedText = !refused ? null
+    : only && code === "permission_denied" ? fill(WHO_FINISHES)
+    : !finishes && Object.keys(fields).some((name) => name !== "servers") ? null
     : fields.servers ? fill(REFUSED.stale_version!)
     : code && Object.hasOwn(REFUSED, code) ? fill(REFUSED[code]!, { server: refusedServer ?? fill("a server") }) : describeApiError(refused);
 
-  const title = fill("Contact and payment: {client}", { client: clientName });
+  const title = way === "edit" ? fill("Contact and payment: {client}", { client: clientName })
+    : fill(finishes ? "Finish the change: {server}" : "Correct the change: {server}", { server: onlyName });
   const frame = (children: ReactNode) => (
     <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
       <SheetFrame title={title} description={fill("Changes what this client's students see on its site.")}>{children}</SheetFrame>
@@ -296,7 +328,7 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
       const change = server.last_change;
       if (!change) return { working: true, again: null, body: <span className="text-[12.5px] text-t3">…</span> };
       if (change.id !== sent.jobs[server.server]) return { working: false, again: null, body: <span className="text-[12.5px] text-t2">{fill("Another change came after yours. The card shows how it stands.")}</span> };
-      return { working: isWorking(change), again: change.state === "failed" ? reasonOf(change).again : null, body: <JobLine job={change} server={server} /> };
+      return { working: isWorking(change), again: change.state !== "failed" || (!only && server.unfinished_change === true) ? null : reasonOf(change).again, body: <JobLine job={change} server={server} /> };
     };
     const states = rows.map((server) => ({ server, ...stateOf(server) }));
     const settled = states.every((row) => !row.working);
@@ -306,13 +338,13 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
       setSent(null);
       setRefused(null);
       void refresh(clientId); // what stands there now, and who is inside an exam
-      if (how === "edit") toEdit();
-      else toConfirm(`${data.version} ${server.server}`);
+      if (how === "edit" && !finishes) toEdit();
+      else toConfirm(stampOf(data, [server]));
     };
     return frame(
       <>
         <SheetBody>
-          <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill("Each server changes by itself. You may close this: the card shows the same.")}</p>
+          <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill(only ? "You may close this: the card shows the same." : "Each server changes by itself. You may close this: the card shows the same.")}</p>
           <ul aria-live="polite" className="m-0 flex list-none flex-col p-0">
             {states.map(({ server, body, again: how }) => (
               <li key={server.server} className="flex flex-col items-start gap-2 border-t border-line py-3.5 first:border-t-0 first:pt-0">
@@ -336,22 +368,41 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
       <form onSubmit={(event) => void confirm(event)} noValidate className="flex min-h-0 flex-1 flex-col">
         <SheetBody>
           {readingLine}
-          <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill("Goes to: {servers}. Every other field stays as it is on each server.", { servers: namesOf(targets, language) })}</p>
-          <ul className="m-0 list-none p-0">
+          {finishes && moved && !reading && (
+            <Note tone="warn">
+              <p className="m-0">{fill(REFUSED.stale_version!)}</p>
+              {cut && <Button type="button" variant="secondary" size="compact" className="mt-1.5" onClick={() => toConfirm()}>{fill("I have looked at them")}</Button>}
+            </Note>
+          )}
+          {finishes && !reading && refreshing.isError && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
+          {nothingLeft && !reading && <Note>{fill(targets.length > 0 ? "No change is cut off on this server any more, so there is nothing to finish." : "The server could not be read, so it is not known what would come into force. Nothing can be sent now.")}</Note>}
+          {finishes ? cut && (
+            <>
+              <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill("The change on {server} was cut off. These are the values in its file, and all of them come into force on the site. Look at each one, the payment numbers first.", { server: cut.name })}</p>
+              <InForce title={fill("Comes into force")} fields={[...PAYMENT_FIELDS, ...CONTACT_FIELDS]} server={cut} />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] leading-[1.7] text-t2">
+                <span>{fill("Is a value wrong? Then do not finish it.")}</span>
+                <Button type="button" variant="secondary" size="compact" onClick={() => { setWay("correct"); setRefused(null); toEdit(); }}>{fill("Correct it")}</Button>
+              </div>
+            </>
+          ) : cut ? <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill("Goes to: {servers}. All the values below come into force on the site, also the ones you did not change.", { servers: cut.name })}</p>
+          : <p className="m-0 text-[13px] leading-[1.7] text-t2">{fill("Goes to: {servers}. Every other field stays as it is on each server.", { servers: namesOf(targets, language) })}</p>}
+          {lines.length > 0 && <ul className="m-0 list-none p-0">
             {lines.map((line) => (
-              <ChangeLine key={line.field.key} line={line}>
+              <ChangeLine key={line.field.key} line={line} inFile={cut !== undefined}>
                 {line.field.money && <SecondStep line={line} second={second} pressed={pressed} error={secondError(line)}
                   onGive={(value) => setSecond((before) => ({ ...before, [line.field.money!]: value }))} />}
               </ChangeLine>
             ))}
-          </ul>
-          <Note tone={asksTick ? "warn" : "plain"}>
+          </ul>}
+          {cut && !finishes && <InForce title={fill("Also comes into force")} fields={[...PAYMENT_FIELDS, ...CONTACT_FIELDS].filter((field) => !lines.some((line) => line.field === field))} server={cut} />}
+          {!nothingLeft && <Note tone={asksTick ? "warn" : "plain"}>
             <p className="m-0">{fill("The site is away for under a minute on each server.")}</p>
             {inside.map(({ server, count }) => <p key={server.server} className="m-0 font-medium">{fill("Students inside a timed exam now on {server}: {n}.", { server: server.name, n: count! })}</p>)}
             {unknown.map(({ server }) => <p key={server.server} className="m-0 font-medium">{fill("Whether students are inside a timed exam now on {server} is not known.", { server: server.name })}</p>)}
             {!asksTick && <p className="m-0">{fill("No student is inside a timed exam now.")}</p>}
-          </Note>
-          {asksTick && (
+          </Note>}
+          {asksTick && !nothingLeft && (
             <div className="flex flex-col gap-1.5">
               <Tick checked={agreed} onChange={(on) => setAccepted(on ? examsNow : null)}>{fill("I have read this. Change it now all the same.")}</Tick>
               {pressed && !agreed && <FormError message={fill("Tick this first, or wait until the exam is over.")} />}
@@ -362,21 +413,21 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
           <FormError message={refusedText} />
           <div className="flex items-start gap-2.5 text-meta leading-[1.6] text-t2">
             <Lock aria-hidden="true" strokeWidth={1.75} className="mt-1 size-3 flex-none text-t3" />
-            <div className="min-w-0">{fill("Asks for a fresh code from your authenticator app, and is recorded with your name.")}{lines.some((line) => line.field.key.startsWith("payment.")) && ` ${fill("Every Owner gets an email about a changed payment value.")}`}</div>
+            <div className="min-w-0">{fill("Asks for a fresh code from your authenticator app, and is recorded with your name.")}{finishes ? ` ${fill("Every Owner gets an email when a payment value was in that change, or when that is not known.")}` : lines.some((line) => line.field.key.startsWith("payment.")) && ` ${fill("Every Owner gets an email about a changed payment value.")}`}</div>
           </div>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" size="large" onClick={() => toEdit()}>{fill("Back")}</Button>
-            <Button type="submit" size="large" disabled={busy || reading}>{fill("Change it on the site")}</Button>
+            <Button type="button" variant="secondary" size="large" onClick={() => (finishes ? close() : toEdit())}>{fill(finishes ? "Cancel" : "Back")}</Button>
+            <Button type="submit" size="large" disabled={busy || reading || (finishes && (moved || nothingLeft))}>{fill(finishes ? "Finish the change" : "Change it on the site")}</Button>
           </div>
         </SheetFooter>
       </form>,
     );
   }
 
-  const group = (heading: string, list: SiteField[], locked: ReactNode) => (
+  const group = (heading: string, list: SiteField[]) => (
     <section className="flex flex-col gap-4">
       <h3 className="m-0 text-[13.5px] font-semibold text-t1">{heading}</h3>
-      {locked ?? list.map((field) => (
+      {list.map((field) => (
         <EditField key={field.key} field={field} servers={targets} typed={draft[field.key]} pressed={pressed} error={fields[field.key] && (language === "ar" ? fill("The server did not accept the value.") : fields[field.key]!.join(" "))}
           onType={(value) => type(field.key, value)} onUndo={() => type(field.key, undefined)} />
       ))}
@@ -388,7 +439,8 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
         {(moved || behind) && <Note tone="warn">{fill(REFUSED.stale_version!)}</Note>}
         {readingLine}
         {!reading && refreshing.isError && <Note tone="warn">{fill("The servers could not be read again. You see the values of the last read.")}</Note>}
-        {data.servers.length > 1 && (
+        {cut && <Note tone="warn">{fill("An earlier change on this server was cut off. You start from the values in its file. What you send goes to this server alone.")}</Note>}
+        {!only && data.servers.length > 1 && (
           <div role="group" aria-label={fill("Servers")} className="flex flex-col gap-2">
             <span className="text-[12.5px] font-medium text-t2">{fill("Change it on")}</span>
             {known.map((server) => (
@@ -396,21 +448,20 @@ export function SiteSettingsSheet({ clientId, clientName, data, close }: { clien
             ))}
             {others.map((server) => (
               <span key={server.server} className="text-[12.5px] leading-[1.6] text-t3">
-                {fill(server.state === "not_offered" ? "{server}: not on this server yet, so it is left out." : server.state === "unreachable" ? "{server}: it does not answer, so it is left out." : "{server}: not read yet, so it is left out.", { server: server.name })}
+                {fill(server.state === "known" ? "{server}: an earlier change there was cut off, so it is left out. Finish it or correct it on its own line." : server.state === "not_offered" ? "{server}: not on this server yet, so it is left out." : server.state === "unreachable" ? "{server}: it does not answer, so it is left out." : "{server}: not read yet, so it is left out.", { server: server.name })}
               </span>
             ))}
           </div>
         )}
         {targets.length === 0 ? <Note>{fill("No server to change. Choose one, or close this and read the servers again.")}</Note> : (
           <>
-            {data.can_edit.contact && group(fill("Contact details"), CONTACT_FIELDS, old.length > 0
-              ? <Note>{fill("Locked: the release on {servers} does not know contact details yet.", { servers: namesOf(old, language) })}{known.length > old.length && ` ${fill("Take it out above to change the others.")}`}</Note> : undefined)}
-            {data.can_edit.payment && group(fill("Payment details · section"), PAYMENT_FIELDS, undefined)}
+            {data.can_edit.contact && group(fill("Contact details"), CONTACT_FIELDS)}
+            {data.can_edit.payment && group(fill("Payment details · section"), PAYMENT_FIELDS)}
           </>
         )}
       </SheetBody>
       <SheetFooter>
-        <FormError message={refusedText ?? (pressed && problems.length > 0 ? fill("Some fields need a look before you go on.") : pressed && lines.length === 0 ? fill("Nothing was changed.") : null)} />
+        <FormError message={refusedText ?? (pressed && problems.length > 0 ? fill("Some fields need a look before you go on.") : pressed && lines.length === 0 ? fill(cut ? "Nothing was changed. To bring these values into force as they are, close this and choose Finish the change." : "Nothing was changed.") : null)} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" size="large" onClick={close}>{fill("Cancel")}</Button>
           <Button type="submit" size="large" disabled={reading || targets.length === 0}>{fill("Continue · control")}</Button>

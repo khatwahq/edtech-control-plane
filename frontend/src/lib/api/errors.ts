@@ -23,7 +23,7 @@ export interface ApiError {
   missing_commission?: string[];
   /** Only on `409 order_credit_open`: what the client's next invoice still gives back for reversed orders, in minor units. */
   open_minor?: number;
-  /** Only on a site-settings 409 (contact_unsupported, not_offered, deployment_in_progress, settings_job_running): the server it is about. */
+  /** Only on a site-settings 409 (unfinished_change, not_offered, deployment_in_progress, settings_job_running): the server it is about. */
   server?: string;
   /**
    * Only on a deploy request's `409 features_file_not_confirmed` (GAP 11b): whether an Owner may ship the client's

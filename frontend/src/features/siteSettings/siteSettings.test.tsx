@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 
 import type { ClientDetail } from "@/features/fleet/fleetApi";
 import { BOARD_AR } from "@/i18n/designBoards";
+import { SITE_AR } from "@/i18n/designBoardsSite";
 import { type Me, api } from "@/lib/api/api";
 import { NOT_SUSPENDED, apiError, meWith, requestsOf } from "@/test/api";
 import { readSources } from "@/test/files";
@@ -21,7 +22,7 @@ const CLIENT = {
   update_eligibility: { allowed: true, reason: "support_active" }, created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:00:00Z", contacts: [],
 } as unknown as ClientDetail;
 const server = (id: string, over: Partial<SiteServer> = {}): SiteServer => ({
-  server: id, name: `sample-${id}`, stage: "live", state: "known", contact_supported: true, read_at: "2026-12-31T10:00:00Z",
+  server: id, name: `sample-${id}`, stage: "live", state: "known", unfinished_change: false, read_at: "2026-12-31T10:00:00Z",
   contact: { phone: null, whatsapp: "+00 000 000 0000", email: "", address: "1 Sample street", address_en: null },
   payment: { instapay: OLD_PAY, wallet: WALLET, instructions: "" }, open_timed_exams: 0, changed_at: "2026-12-30T09:00:00Z", changed_by: "Sample Owner", job: null, last_change: over.job?.action === "set" ? over.job : null, ...over,
 });
@@ -109,13 +110,6 @@ describe("the card", () => {
     open(world(settings([server("1"), server("2", { payment: { instapay: NEW_PAY, wallet: WALLET, instructions: null } })])));
     const note = within(within((await card()).getByRole("note")).getByRole("list"));
     expect(note.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["InstaPay: another value on sample-2."]);
-  });
-
-  it("a server whose release does not know contact details is not said to have other ones", async () => {
-    open(world(settings([server("1"), server("2", { contact_supported: false, contact: null })])));
-    const box = await card();
-    expect(box.getByText("The release on this server does not know contact details yet, so only payment can be changed on it.")).toBeVisible();
-    expect(box.queryByText(/another value/)).toBeNull();
   });
 
   it("only a failed way back is an alarm; another failure says that the old values stay", async () => {
@@ -355,17 +349,6 @@ describe("the sheet", () => {
     await waitFor(() => expect(it_.state.sent[0]).toMatchObject({ accept_open_exams: true, contact: { email: "new@example.test" } }));
   });
 
-  it("a release that does not know contact details: they are locked with the reason, payment stays open; without that server they open", async () => {
-    const user = userEvent.setup();
-    open(world(settings([server("1"), server("2", { contact_supported: false, contact: null })])));
-    const sheet = await openSheet(user);
-    expect(sheet.queryByLabelText("Phone")).toBeNull();
-    expect(sheet.getByText(/^Locked: the release on sample-2/)).toBeVisible();
-    expect(sheet.getByLabelText("Mobile wallet")).toBeEnabled();
-    await user.click(sheet.getByRole("checkbox", { name: "sample-2" }));
-    expect(sheet.getByLabelText("Phone")).toBeEnabled();
-  });
-
   it("servers that differ: a value is chosen for all, and only then sent, with every server named", async () => {
     const user = userEvent.setup();
     const it_ = world(settings([server("1"), server("2", { payment: { instapay: NEW_PAY, wallet: WALLET, instructions: "" } }), server("3", { state: "unreachable" })]));
@@ -473,14 +456,263 @@ describe("the sheet", () => {
   });
 });
 
+const BOTH = ["en", "ar"] as const;
+/** The sentence as the person reads it; the marks around a name in Arabic are not compared. */
+const plainText = (text: string) => text.replace(/[\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
+function speaks(language: "en" | "ar") {
+  const say = (text: string, values: Record<string, string> = {}) => {
+    if (language === "ar") expect(Object.hasOwn(BOARD_AR, text), text).toBe(true);
+    const words = language === "ar" ? BOARD_AR[text]! : text.replace(/ · (section|state|control|rule)$/, "");
+    return plainText(words.replace(/\{(\w+)\}/g, (_, key: string) => values[key]!));
+  };
+  const is = (text: string, values?: Record<string, string>) => { const words = say(text, values); return (content: string) => plainText(content) === words; };
+  const has = (text: string, values?: Record<string, string>) => { const words = say(text, values); return (_: string, element: Element | null) => element?.children.length === 0 && plainText(element.textContent).includes(words); };
+  return { say, is, has };
+}
+
+describe.each(BOTH)("a change that was cut off (%s)", (language) => {
+  const { say, is, has } = speaks(language);
+  const me = (...keys: string[]): Me => ({ ...meWith("clients.view", ...(keys.length > 0 ? keys : ["clients.contact_edit", "clients.payment_edit"])), language });
+  const CUT = "An earlier change on this server was cut off. The values here are those in its file. The site may still run with the ones before.";
+  const WHO = "Only a person who may change both the contact details and the payment numbers can finish it or correct it.";
+  const cutOff = (id: string, over: Partial<SiteServer> = {}) => server(id, { unfinished_change: true, ...over });
+  const named = () => card(say("Contact and payment: what students see"));
+  const dialog = async (title: string, name = "sample-1") => within(await screen.findByRole("dialog", { name: is(title, { server: name }) }));
+  const ready = (button: HTMLElement) => waitFor(() => expect(button).toBeEnabled());
+
+  it("says so on that server's line only, with two ways on", async () => {
+    open(world(settings([cutOff("1"), server("2")])), me());
+    const box = await named();
+    expect(box.getAllByText(is(CUT))).toHaveLength(1);
+    const line = within(box.getByRole("region", { name: "sample-1" }));
+    expect(line.getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) })).toBeEnabled();
+    expect(line.getByRole("button", { name: is("Correct the change: {server}", { server: "sample-1" }) })).toBeEnabled();
+    expect(box.queryByText(is(WHO))).toBeNull();
+  });
+
+  it.each([false, null])("%s says nothing and closes nothing", async (unfinished_change) => {
+    open(world(settings([server("1", { unfinished_change })])), me());
+    const box = await named();
+    expect(box.queryByText(is(CUT))).toBeNull();
+    expect(box.getByRole("button", { name: say("Edit") })).toBeEnabled();
+  });
+
+  it.each([["contact", { contact: true, payment: false }], ["payment", { contact: false, payment: true }]] as const)("with the %s permission alone: no button, but who can do it", async (block, can_edit) => {
+    open(world(settings([cutOff("1")], { can_edit })), me(`clients.${block}_edit`));
+    const box = await named();
+    expect(box.getByText(is(CUT))).toBeVisible();
+    expect(box.getByText(is(WHO))).toBeVisible();
+    expect(within(box.getByRole("region", { name: "sample-1" })).queryByRole("button")).toBeNull();
+    expect(box.getByRole("button", { name: say("Edit") })).toBeDisabled();
+  });
+
+  it("Finish: shows every value that comes into force, then sends no key, to that server alone", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([cutOff("1"), server("2")]));
+    const { store } = open(it_, me());
+    await user.click((await named()).getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) }));
+    const sheet = await dialog("Finish the change: {server}");
+    for (const field of FIELDS) expect(sheet.getByText(say(field.label), { selector: "dt" })).toBeVisible();
+    for (const value of [OLD_PAY, WALLET, "+00 000 000 0000", "1 Sample street"]) expect(sheet.getByText(value)).toBeVisible();
+    const send = sheet.getByRole("button", { name: say("Finish the change") });
+    await ready(send);
+    await user.click(send);
+    await waitFor(() => expect(it_.state.sent).toEqual([{ version: 7, servers: ["1"], contact: {}, payment: {}, confirm_payment: {}, accept_open_exams: false }]));
+    expect(await sheet.findByText(say("Waiting · state"))).toBeVisible();
+    it_.state.now = settings([server("1", { job: job({ result: "finished" }) }), server("2")]);
+    act(() => { store.dispatch(api.util.invalidateTags(["SiteSettings"])); });
+    expect(await sheet.findByText(say("The change was finished"))).toBeVisible();
+  });
+
+  it("Finish that stopped: it says so, and Try again shows every value again before it sends", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([cutOff("1")]), { onSend: () => settings([cutOff("1", { job: job({ state: "failed", result: null, reason: "deploy_running" }) })]) });
+    open(it_, me());
+    await user.click((await named()).getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) }));
+    const sheet = await dialog("Finish the change: {server}");
+    const press = async () => { const send = await sheet.findByRole("button", { name: say("Finish the change") }); await ready(send); await user.click(send); };
+    await press();
+    expect(await sheet.findByText(`${say("A deployment is running on this server. Wait until it ends.")} ${say("This change did not touch the server.")}`)).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: `${say("Try again")}: sample-1` }));
+    expect(sheet.getByText(WALLET)).toBeVisible();
+    await press();
+    await waitFor(() => expect(it_.state.sent).toHaveLength(2));
+    expect(it_.state.sent[1]).toMatchObject({ servers: ["1"], contact: {}, payment: {} });
+  });
+
+  it("an archived client: it is said, and nobody is offered a way on", async () => {
+    open(world(settings([cutOff("1")]), { client: { ...CLIENT, status: "archived" } as ClientDetail }), me());
+    const box = await named();
+    expect(box.getByText(is(CUT))).toBeVisible();
+    expect(box.queryByText(is(WHO))).toBeNull();
+    expect(within(box.getByRole("region", { name: "sample-1" })).queryByRole("button")).toBeNull();
+  });
+
+  it("Finish: students in an exam are said and ticked first", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([cutOff("1", { open_timed_exams: 2 })]));
+    open(it_, me());
+    await user.click((await named()).getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) }));
+    const sheet = await dialog("Finish the change: {server}");
+    const send = sheet.getByRole("button", { name: say("Finish the change") });
+    await ready(send);
+    await user.click(send);
+    expect(it_.state.sent).toEqual([]);
+    await user.click(sheet.getByRole("checkbox"));
+    await user.click(send);
+    await waitFor(() => expect(it_.state.sent[0]).toMatchObject({ accept_open_exams: true, contact: {}, payment: {} }));
+  });
+
+  it("Finish: a value that moved under the dialog is looked at before anything is sent", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([cutOff("1")]), { afterRefresh: settings([cutOff("1", { payment: { instapay: NEW_PAY, wallet: WALLET, instructions: "" } })], { version: 8 }) });
+    open(it_, me());
+    await user.click((await named()).getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) }));
+    const sheet = await dialog("Finish the change: {server}");
+    expect(await sheet.findByText(NEW_PAY)).toBeVisible();
+    const send = sheet.getByRole("button", { name: say("Finish the change") });
+    expect(sheet.getByText(has("The values or the servers changed meanwhile. The new ones are shown now: look, then go on."))).toBeVisible();
+    expect(send).toBeDisabled();
+    await user.click(sheet.getByRole("button", { name: say("I have looked at them") }));
+    await ready(send);
+    await user.click(send);
+    await waitFor(() => expect(it_.state.sent[0]).toMatchObject({ version: 8, payment: {} }));
+  });
+
+  it("Finish: nothing to finish any more, so nothing can be sent", async () => {
+    const user = userEvent.setup();
+    open(world(settings([cutOff("1")]), { afterRefresh: settings([server("1")]) }), me());
+    await user.click((await named()).getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) }));
+    const sheet = await dialog("Finish the change: {server}");
+    expect(await sheet.findByText(has("No change is cut off on this server any more, so there is nothing to finish."))).toBeVisible();
+    expect(sheet.getByRole("button", { name: say("Finish the change") })).toBeDisabled();
+  });
+
+  it("Correct: the file's values to edit, then old and new and every other value that comes into force, to that server alone", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([cutOff("1"), server("2")]));
+    open(it_, me());
+    await user.click((await named()).getByRole("button", { name: is("Correct the change: {server}", { server: "sample-1" }) }));
+    const sheet = await dialog("Correct the change: {server}");
+    expect(sheet.queryByRole("checkbox")).toBeNull(); // no other server to choose
+    const next = sheet.getByRole("button", { name: say("Continue · control") });
+    await ready(next);
+    expect(sheet.getByLabelText(say("InstaPay"))).toHaveValue(OLD_PAY);
+    await user.click(next);
+    expect(sheet.getByText(has("Nothing was changed. To bring these values into force as they are, close this and choose Finish the change."))).toBeVisible();
+    await retype(user, sheet.getByLabelText(say("InstaPay")), NEW_PAY);
+    await user.click(next);
+    expect(sheet.getByText(NEW_PAY)).toBeVisible();
+    expect(sheet.getByText(say("In the file"), { selector: "dt" })).toBeVisible();
+    const rest = within(sheet.getByRole("region", { name: say("Also comes into force") }));
+    for (const field of FIELDS) expect(rest.queryByText(say(field.label), { selector: "dt" }) === null).toBe(field.key === "payment.instapay");
+    expect(rest.getByText(WALLET)).toBeVisible();
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    expect(it_.state.sent).toEqual([]);
+    await user.type(sheet.getByLabelText(is("Type it again: {field}", { field: say("InstaPay") })), NEW_PAY);
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    await waitFor(() => expect(it_.state.sent).toEqual([{ version: 7, servers: ["1"], contact: {}, payment: { instapay: NEW_PAY }, confirm_payment: { instapay: NEW_PAY }, accept_open_exams: false }]));
+  });
+
+  it("from Finish to Correct, when a value there is wrong", async () => {
+    const user = userEvent.setup();
+    open(world(settings([cutOff("1")])), me());
+    await user.click((await named()).getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) }));
+    await user.click((await dialog("Finish the change: {server}")).getByRole("button", { name: say("Correct it") }));
+    expect((await dialog("Correct the change: {server}")).getByLabelText(say("Mobile wallet"))).toHaveValue(WALLET);
+  });
+
+  it("the normal form leaves that server out and says so", async () => {
+    const user = userEvent.setup();
+    const it_ = world(settings([cutOff("1"), server("2"), server("3", { unfinished_change: null })]));
+    open(it_, me());
+    await user.click((await named()).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog", { name: is("Contact and payment: {client}", { client: "Client A" }) }));
+    expect(sheet.getByText(is("{server}: an earlier change there was cut off, so it is left out. Finish it or correct it on its own line.", { server: "sample-1" }))).toBeVisible();
+    expect(sheet.getAllByRole("checkbox").map((box) => (box as HTMLElement).id).length).toBe(2);
+    const next = sheet.getByRole("button", { name: say("Continue · control") });
+    await ready(next);
+    await retype(user, sheet.getByLabelText(say("Email")), "new@example.test");
+    await user.click(next);
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    await waitFor(() => expect(it_.state.sent[0]!.servers).toEqual(["2", "3"]));
+  });
+
+  it("409 unfinished_change: names the server, goes back to the fields, and that server is then left out", async () => {
+    const user = userEvent.setup();
+    const it_: ReturnType<typeof world> = world(settings([server("1"), server("2")]), {
+      onSend: () => { it_.state.now = settings([cutOff("1"), server("2")]); return apiError(409, "unfinished_change", { server: "1" }); },
+    });
+    open(it_, me());
+    await user.click((await named()).getByRole("button", { name: say("Edit") }));
+    const sheet = within(await screen.findByRole("dialog"));
+    const next = sheet.getByRole("button", { name: say("Continue · control") });
+    await ready(next);
+    await retype(user, sheet.getByLabelText(say("Email")), "new@example.test");
+    await user.click(next);
+    await user.click(sheet.getByRole("button", { name: say("Change it on the site") }));
+    expect(await sheet.findByText(has("An earlier change on {server} was cut off. Nothing was sent. Finish it or correct it on its own line first.", { server: "sample-1" }))).toBeVisible();
+    expect(await sheet.findByText(is("{server}: an earlier change there was cut off, so it is left out. Finish it or correct it on its own line.", { server: "sample-1" }))).toBeVisible();
+    expect(sheet.getByLabelText(say("Email"))).toHaveValue("new@example.test");
+  });
+
+  it("403 on such a server says who can", async () => {
+    const user = userEvent.setup();
+    open(world(settings([cutOff("1")]), { onSend: () => apiError(403, "permission_denied", { block: "contact" }) }), me());
+    await user.click((await named()).getByRole("button", { name: is("Finish the change: {server}", { server: "sample-1" }) }));
+    const sheet = await dialog("Finish the change: {server}");
+    const send = sheet.getByRole("button", { name: say("Finish the change") });
+    await ready(send);
+    await user.click(send);
+    expect(await sheet.findByText(has(WHO))).toBeVisible();
+  });
+
+  it("a finished change is called finished, never unchanged", async () => {
+    open(world(settings([server("1", { job: job({ result: "finished" }) })])), me());
+    const box = await named();
+    expect(box.getByText(say("The change was finished"))).toBeVisible();
+    expect(box.queryByText(say("It already had these values"))).toBeNull();
+  });
+
+  it.each([
+    ["unfinished_change", "An earlier change on this server was cut off, so this one stopped. Finish that one or correct it, on this server's own line.", "This change did not touch the server."],
+    ["config", "The settings file on the server is broken, or its site does not answer. Somebody has to look at the server.", "This server keeps its old values."],
+  ])("the reason %s has its words", async (reason, words, site) => {
+    open(world(settings([server("1", { job: job({ state: "failed", result: null, reason }) })])), me());
+    expect((await named()).getByText(`${say(words)} ${say(site)}`)).toBeVisible();
+  });
+
+  it("new values in the file with the change still cut off stay unclear: the card adds nothing of its own", async () => {
+    open(world(settings([cutOff("1", { job: job({ id: "r1", action: "show", result: null }), last_change: job({ state: "unclear", result: null, reason: "no_answer" }) })])), me());
+    const box = await named();
+    expect(box.getByText(say("Not clear"))).toBeVisible();
+    expect(box.getByText(is(CUT))).toBeVisible();
+    expect(box.queryByText(say("Confirmed by the server"))).toBeNull();
+  });
+
+  it("an older release is one state for both blocks: nothing to read or change", async () => {
+    open(world(settings([server("1", { state: "not_offered", contact: null, payment: null, unfinished_change: null, read_at: null })])), me());
+    const box = await named();
+    expect(box.getByText(say("Not on this server yet"))).toBeVisible();
+    expect(box.getByRole("button", { name: say("Edit") })).toBeDisabled();
+    expect(box.queryByText(say("Phone"))).toBeNull();
+  });
+});
+
 describe("in Arabic", () => {
+  it("no Latin word is left in it, and no و stands against a Latin word, a digit or a name", () => {
+    const words = Object.values(SITE_AR);
+    expect(words.filter((text) => /[A-Za-z]/.test(text.replace(/\{\w+\}/g, "").replace(/name@example\.com/g, "")))).toEqual([]);
+    expect(words.filter((text) => /(^|[^\u0621-\u064a])و[A-Za-z0-9{]/.test(text))).toEqual([]);
+  });
+
   it("every sentence of the card, the sheet and the rules has its Arabic", () => {
     const source = readSources([".tsx"]).filter(([path]) => /features\/siteSettings\/(?!.*\.test)/.test(path)).map(([, text]) => text).join("\n");
     const called = [...source.matchAll(/\bfill\(((?:[^()"]|"(?:[^"\\]|\\.)*")*)/g)].flatMap(([, inside]) => [...inside!.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]!))
       .filter((text) => /^[A-Z{a].*[a-z]/.test(text) && !/^(ar|a|address|again|live|edit|confirm)$/.test(text));
     expect(called.length).toBeGreaterThan(60);
     const base = { id: "j", action: "set", state: "failed", result: null, field: null, at: "" } as const;
-    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "contact_unsupported", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal"]
+    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal"]
       .map((reason) => reasonOf({ ...base, reason }).text);
     const fields = FIELDS.flatMap((field) => [field.label, field.help, field.emptying]);
     const all = [...called, ...reasons, ...fields, DIGITS_HINT, ...["payment.wallet", "payment.instructions"].flatMap((key) => hintsOf(FIELDS.find((field) => field.key === key)!, "0 0")), ...Object.values(SITE_TEXT), ...Object.values(REFUSED)].filter((text): text is string => Boolean(text));

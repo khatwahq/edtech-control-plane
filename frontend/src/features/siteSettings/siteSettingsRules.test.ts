@@ -3,7 +3,7 @@ import { FIELDS, type FieldKey, changeOf, clean, hintsOf, inOrder, isPastAlarm, 
 
 const ALL = { contact: true, payment: true };
 const server = (id: string, over: Partial<SiteServer> = {}): SiteServer => ({
-  server: id, name: `sample-${id}`, stage: "live", state: "known", contact_supported: true, read_at: "2026-12-31T10:00:00Z",
+  server: id, name: `sample-${id}`, stage: "live", state: "known", unfinished_change: false, read_at: "2026-12-31T10:00:00Z",
   contact: { phone: null, whatsapp: "+20 000 000 0000", email: "", address: null, address_en: null },
   payment: { instapay: "sample@example", wallet: null, instructions: "" }, open_timed_exams: 0, changed_at: null, changed_by: null, job: null, last_change: null, ...over,
 });
@@ -127,7 +127,7 @@ describe("Arabic digits", () => {
 describe("what is said", () => {
   const job = { id: "j", action: "set" as const, state: "failed" as const, result: null, field: null, at: "2026-12-31T10:00:00Z" };
   it("only a failed way back sounds like the site may be down", () => {
-    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "contact_unsupported", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal", "something_new", null];
+    const reasons = ["changed_meanwhile", "open_timed_exams", "bad_value", "unfinished_change", "config", "not_offered", "deploy_running", "unfinished_deploy", "not_healthy_before", "unreachable", "rolled_back", "rollback_failed", "no_answer", "not_applied", "internal", "something_new", null];
     expect(reasons.filter((reason) => reasonOf({ ...job, reason }).site === "down")).toEqual(["rollback_failed"]);
   });
   it("a failed way back speaks of the past after an hour, or once the server was read after it", () => {
