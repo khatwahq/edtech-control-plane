@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { type BadgeTone, StatusBadge } from "@/components/ui/status-badge";
 import { hasPermission } from "@/features/auth/permissions";
 import { useMe } from "@/features/auth/useMe";
+import { ServerKeysCard } from "@/features/server-access/ServerKeysCard";
 import { useT } from "@/i18n";
 import { describeApiError } from "@/lib/api/errorMessages";
 import type { ApiError } from "@/lib/api/errors";
@@ -45,7 +46,7 @@ import { PanelEndpoints } from "./PanelEndpoints";
 import { PrepareServer } from "./PrepareServer";
 import { Code, Fact, Facts, Part, PartNote } from "./sheetParts";
 
-/** Servers that may hold panel endpoints (deployments.prechecks.IN_SERVICE). */
+/** Servers that run: they may hold panel endpoints (deployments.prechecks.IN_SERVICE) and people's SSH keys. */
 const IN_SERVICE = ["provisioned", "ready", "maintenance"];
 
 const isLive = (client?: ClientChoice) =>
@@ -223,6 +224,7 @@ export function ServerSheet({
                   <PanelEndpoints serverId={server.id} />
                 </Part>
               )}
+              {hasPermission(me, "servers.access.manage") && open && IN_SERVICE.includes(server.status) && <ServerKeysCard server={server} />}
               <InstalledSection server={server} canManage={canManage} />
               <ReportTokens server={server} canChange={holdsSecrets} />
               {readsReportKeys && <ReportKeys serverId={server.id} />}

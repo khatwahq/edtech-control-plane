@@ -6,7 +6,7 @@ import { STATUS_NAMES_AR } from "./statusRows";
 /**
  * Arabic for the sentence the server writes in an alert. The API sends the sentence, not its parts, so each fixed one is
  * known here by its shape: "{s}" stands for what the server fills in (a name, a version, a code) and stays as it came;
- * "{n:days}" is a number with its noun, "{d:date}" a day, "{m:month}" a month, "{r:rule}" a limit's own name and "{k:copy}" a kind of backup. "|" marks
+ * "{n:days}" is a number with its noun, "{d:date}" a day, "{m:month}" a month, "{r:rule}" a limit's own name and "{k:copy}" a kind of backup, "{f:key}" a key's fingerprint, "{p:person}" a name or the words for a key that is nobody's of the list. "|" marks
  * where the server puts two phrases together (alertText.test.ts looks for every phrase in the backend's source). A
  * sentence that is not here, and everything a person typed, stays as it was sent.
  */
@@ -34,6 +34,13 @@ export const ALERT_TEXTS: [en: string, ar: string][] = [
   ["Contabo lists no server with the panel's tag any more, so the provider list is now empty. If the servers still exist, put the tag back on them in Contabo.", "Contabo مبقتش مظهرة أي سيرفر عليه علامة اللوحة، فقايمة المزوّد بقت فاضية. لو السيرفرات لسه موجودة، رجّع العلامة عليها في Contabo."],
   ["Server {s} is prepared. The setup finished without a problem.", "سيرفر {s} جاهز. التجهيز خلص من غير مشاكل."],
   ["The panel's root key is still on a prepared server.", "مفتاح root بتاع اللوحة لسه على سيرفر اتجهّز."],
+  // people's SSH keys on a server; only Owners get these
+  ["{s} put the SSH key of {p} ({f:key}) on the server {x}. Did you expect it? Then mark this as seen. If not: remove the key on the server's page now, and change your panel password.",
+    "{s} حط مفتاح SSH بتاع {p} ({f:key}) على سيرفر {x}. لو كنت متوقّع ده، علّم إنك شفته. لو لأ: شيل المفتاح من صفحة السيرفر دلوقتي، وغيّر كلمة السر بتاعتك في اللوحة."],
+  ["The SSH key of {p:person} ({f:key}) was to come off the server {x}, and that is not done: this person may still be able to log in there. |Open the server's page, read its keys again and remove the key once more.",
+    "مفتاح SSH بتاع {p:person} ({f:key}) كان المفروض يتشال من سيرفر {x}، وده لسه ما تمّش: ممكن الشخص ده لسه يقدر يدخل هناك. افتح صفحة السيرفر، اقرا مفاتيحه تاني، وشيل المفتاح مرة كمان."],
+  ["The SSH key of {p:person} ({f:key}) was to come off the server {x}, and that is not done: this person may still be able to log in there. |The panel does not connect to an archived server. If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine. If it is gone, mark this as seen.",
+    "مفتاح SSH بتاع {p:person} ({f:key}) كان المفروض يتشال من سيرفر {x}، وده لسه ما تمّش: ممكن الشخص ده لسه يقدر يدخل هناك. اللوحة مش بتتصل بسيرفر متأرشف. لو الجهاز لسه شغّال، رجّع السيرفر من الأرشيف في اللوحة وشيل المفتاح تاني، أو امسح سطر المفتاح من الجهاز نفسه. لو الجهاز مبقاش موجود، علّم إنك شفته."],
   // the monitoring agent
   ["The agent of server {s} has sent no report for {n:minutes} minutes; the server still answers.", "الإيجنت بتاع سيرفر {s} مبعتش تقرير من {n:minutes}، والسيرفر لسه بيرد."],
   ["The agent of server {s} has not reported for {n:minutes} minutes.", "الإيجنت بتاع سيرفر {s} مبعتش تقرير من {n:minutes}."],
@@ -108,7 +115,8 @@ const RULE = new Intl.PluralRules("ar");
 
 /** What fills a place, or null when it is not of its kind: then the sentence is another one. */
 function filled(value: string, kind: string | undefined): string | null {
-  if (kind === undefined) return `\u2068${value}\u2069`;
+  if (kind === "person" && value === "somebody who is not on the list") return "حد مش في القايمة";
+  if (kind === undefined || kind === "key" || kind === "person") return `\u2068${value}\u2069`;
   if (kind === "rule") return Object.hasOwn(STATUS_NAMES_AR, value) ? STATUS_NAMES_AR[value]! : null;
   if (kind === "copy") {
     const copies = value.split(", ");
@@ -125,9 +133,11 @@ function filled(value: string, kind: string | undefined): string | null {
 
 const PLACE = /\{(\w+)(?::(\w+))?\}/g;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A fingerprint is looked for by its own shape: a name before it may hold brackets. */
+const SPOT: Record<string, string> = { key: "(SHA256:[A-Za-z0-9+/=]+)" };
 const SHAPES = ALERT_TEXTS.map(([en, ar]) => {
   const plain = en.replaceAll("|", "");
-  return { ar, places: [...plain.matchAll(PLACE)].map(([, name, kind]) => ({ name: name!, kind })), shape: new RegExp(`^${plain.split(/\{\w+(?::\w+)?\}/).map(escape).join("(.+?)")}$`) };
+  return { ar, places: [...plain.matchAll(PLACE)].map(([, name, kind]) => ({ name: name!, kind })), shape: new RegExp(`^${plain.split(/(\{\w+(?::\w+)?\})/).map((part, index) => (index % 2 ? SPOT[part.slice(1, -1).split(":")[1] ?? ""] ?? "(.+?)" : escape(part))).join("")}$`) };
 });
 
 /** The server's sentence in the reader's language, or null when Arabic has none: show the sentence as it came. */

@@ -14,12 +14,16 @@ const SOURCE = readdirSync(BACKEND, { withFileTypes: true }).filter((entry) => e
 
 const bare = (text: string | null) => text?.replace(/[\u2068\u2069]/g, "");
 
+/** Agreed with the backend, and written in its own branch (server.access_added, server.access_not_removed). Once it is in this one, the test says to take it out here. */
+const AWAITED = /^(?:\{s\} put|The) (?:the )?SSH key of /;
+
 describe("the server's alert sentences in Arabic", () => {
   it("knows only sentences the server writes: a changed one fails here", () => {
     expect(SOURCE.length).toBeGreaterThan(100_000); // the scan bites
     const pieces = ALERT_TEXTS.flatMap(([en]) => en.split(/\||\{\w+(?::\w+)?\}/).filter((piece) => /[a-z]{2}/i.test(piece)).map((piece) => [en, piece] as const));
     expect(pieces.length).toBeGreaterThan(120);
-    expect(pieces.filter(([, piece]) => !SOURCE.includes(piece)).map(([en, piece]) => `${piece} (${en})`)).toEqual([]);
+    expect(pieces.filter(([en]) => AWAITED.test(en)).some(([, piece]) => !SOURCE.includes(piece))).toBe(true);
+    expect(pieces.filter(([en, piece]) => !AWAITED.test(en) && !SOURCE.includes(piece)).map(([en, piece]) => `${piece} (${en})`)).toEqual([]);
   });
 
   it("keeps every value, and says each sentence in Arabic", () => {
@@ -44,6 +48,30 @@ describe("the server's alert sentences in Arabic", () => {
   ])("says %s", (en, ar) => {
     expect(bare(alertTextAr(en))).toBe(ar);
     expect(alertText(en, "en")).toBe(en);
+  });
+
+  it.each([
+    ["Sample Owner", "Sample Engineer", "sample-prod-1"], ["owner@example.test", "Sample (Ops) Jr.", "sample-prod-1 (Sample Client)"], ["مالك تجريبي", "مهندس (تجريبي)", "sample.prod.1"],
+  ])("says who put whose key where, whatever the names hold: %s, %s, %s", (who, person, server) => {
+    const arabic = alertTextAr(`${who} put the SSH key of ${person} (SHA256:Example+Fingerprint/0) on the server ${server}. Did you expect it? Then mark this as seen. If not: remove the key on the server's page now, and change your panel password.`);
+    // each value whole, in its own direction
+    for (const value of [who, person, "SHA256:Example+Fingerprint/0", server]) expect(arabic).toContain(`\u2068${value}\u2069`);
+    expect(arabic).not.toMatch(/expect|remove|password/);
+  });
+
+  it.each(["Sample Engineer", "Sample (Ops) Jr.", "مهندس (تجريبي)", "somebody who is not on the list"])("says whose key did not come off: %s", (person) => {
+    const arabic = alertTextAr(`The SSH key of ${person} (SHA256:Example+Fingerprint/0) was to come off the server sample.prod-1 (Sample), and that is not done: this person may still be able to log in there. Open the server's page, read its keys again and remove the key once more.`);
+    expect(arabic).toContain(person === "somebody who is not on the list" ? "بتاع حد مش في القايمة (" : `بتاع \u2068${person}\u2069 (`);
+    for (const value of ["SHA256:Example+Fingerprint/0", "sample.prod-1 (Sample)"]) expect(arabic).toContain(`\u2068${value}\u2069`);
+    expect(arabic).not.toMatch(/somebody|come off|remove/);
+  });
+
+  it.each(["Sample Engineer", "Sample (Ops) Jr.", "somebody who is not on the list"])("the same on an archived server, where the panel cannot go: %s", (person) => {
+    const arabic = alertTextAr(`The SSH key of ${person} (SHA256:Example+Fingerprint/0) was to come off the server sample.prod-1, and that is not done: this person may still be able to log in there. The panel does not connect to an archived server. If the machine still runs, restore the server in the panel and remove the key again, or delete its line on the machine. If it is gone, mark this as seen.`);
+    expect(arabic).toContain(person === "somebody who is not on the list" ? "بتاع حد مش في القايمة (" : `بتاع \u2068${person}\u2069 (`);
+    expect(arabic).toContain("متأرشف");
+    expect(arabic).not.toContain("اقرا مفاتيحه تاني"); // the other ending
+    expect(arabic).not.toMatch(/somebody|come off|archived/);
   });
 
   it("leaves a sentence it does not know as the server sent it", () => {
